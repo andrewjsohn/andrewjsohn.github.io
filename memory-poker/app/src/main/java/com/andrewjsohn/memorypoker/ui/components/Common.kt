@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.CircleShape
@@ -40,7 +41,13 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -98,12 +105,12 @@ fun PrimaryButton(
     Row(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale }
-            .height(56.dp)
+            .heightIn(min = 56.dp)
             .clip(shape)
             .background(if (enabled) Palette.GoldGradient else Brush.linearGradient(listOf(Palette.SurfaceHigh, Palette.SurfaceHigh)))
             .border(1.dp, if (enabled) Palette.GoldBright.copy(alpha = 0.6f) else Palette.Stroke, shape)
             .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 22.dp),
+            .padding(horizontal = 22.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -112,6 +119,10 @@ fun PrimaryButton(
             text.uppercase(),
             style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.6.sp),
             color = if (enabled) Palette.Ink else Palette.TextFaint,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -123,6 +134,8 @@ fun SecondaryButton(
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
     accent: Color = Palette.Gold,
+    /** Toggle buttons: shown filled while their panel is open. */
+    active: Boolean = false,
     leading: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -131,12 +144,13 @@ fun SecondaryButton(
     Row(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else 0.4f }
-            .height(52.dp)
+            .heightIn(min = 52.dp)
             .clip(shape)
-            .background(Color.White.copy(alpha = 0.035f))
-            .border(1.dp, accent.copy(alpha = 0.45f), shape)
+            .background(if (active) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.035f))
+            .border(if (active) 1.5.dp else 1.dp, accent.copy(alpha = if (active) 0.9f else 0.45f), shape)
             .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 18.dp),
+            .semantics { if (active) selected = true }
+            .padding(horizontal = 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
@@ -145,6 +159,10 @@ fun SecondaryButton(
             text.uppercase(),
             style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.4.sp),
             color = accent,
+            textAlign = TextAlign.Center,
+            maxLines = 1,
+            softWrap = false,
+            overflow = TextOverflow.Ellipsis,
         )
     }
 }
@@ -189,28 +207,25 @@ fun PlayerAvatar(name: String, index: Int, modifier: Modifier = Modifier, size: 
             .border(1.5.dp, Color.White.copy(alpha = 0.35f), CircleShape),
         contentAlignment = Alignment.Center,
     ) {
+        val fs = with(LocalDensity.current) { (size * 0.46f).toSp() }
         Text(
             name.trim().take(1).uppercase().ifEmpty { "?" },
-            fontFamily = Cinzel,
-            fontWeight = FontWeight.Black,
-            fontSize = (size.value * 0.46f).sp,
-            color = Palette.Ink,
-            textAlign = TextAlign.Center,
+            style = TextStyle(fontFamily = Cinzel, fontWeight = FontWeight.Black, fontSize = fs, lineHeight = fs, color = Palette.Ink, textAlign = TextAlign.Center),
         )
     }
 }
 
 /**
- * Remaining milliseconds until [endsAtUptime] (SystemClock.uptimeMillis based), updated each frame.
+ * Remaining milliseconds until [endsAtUptime] (SystemClock.elapsedRealtime based), updated each frame.
  * Returns null when there is no deadline.
  */
 @Composable
 fun rememberRemainingMillis(endsAtUptime: Long?): Long? {
     if (endsAtUptime == null) return null
-    var now by remember { mutableLongStateOf(SystemClock.uptimeMillis()) }
+    var now by remember { mutableLongStateOf(SystemClock.elapsedRealtime()) }
     LaunchedEffect(endsAtUptime) {
         while (true) {
-            withFrameMillis { now = SystemClock.uptimeMillis() }
+            withFrameMillis { now = SystemClock.elapsedRealtime() }
             if (now >= endsAtUptime) break
         }
     }
@@ -246,12 +261,12 @@ fun TimerRing(
                 style = Stroke(stroke, cap = StrokeCap.Round),
             )
         }
+        val fs = with(LocalDensity.current) { (size * 0.36f).toSp() }
         Text(
             "$secs",
-            fontFamily = Cinzel,
-            fontWeight = FontWeight.Black,
-            fontSize = (size.value * 0.36f).sp,
+            style = TextStyle(fontFamily = Cinzel, fontWeight = FontWeight.Black, fontSize = fs, lineHeight = fs),
             color = if (warn) Palette.Ember else Palette.Text,
+            modifier = Modifier.semantics { contentDescription = "$secs seconds left" },
         )
     }
 }

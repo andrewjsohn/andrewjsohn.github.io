@@ -153,6 +153,7 @@ fun RoundIntroScreen(game: GameState, round: RoundState, onBegin: () -> Unit) {
             s.memorizeStyle == MemorizeStyle.TOGETHER -> "Everyone studies the board together. Then $first picks first, in private."
             else -> "$first goes first. Each player memorizes and picks in private."
         }
+        Spacer(Modifier.height(12.dp))
         Text(note, style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim, textAlign = TextAlign.Center)
         Spacer(Modifier.height(14.dp))
         PrimaryButton("Begin", onBegin, Modifier.fillMaxWidth().padding(bottom = 16.dp))
@@ -224,10 +225,12 @@ private fun Scoreboard(game: GameState, round: RoundState, modifier: Modifier = 
 @Composable
 private fun SoloRecap(game: GameState, modifier: Modifier = Modifier) {
     val played = game.history.size
-    val nuts = game.history.count { r ->
-        val pick = r.picks.values.single()
-        val solver = com.andrewjsohn.memorypoker.poker.PickSolver(r.deal.grid, r.deal.shared)
-        r.deal.handFor(pick.slots).ties(solver.best)
+    val nuts = remember(game.history) {
+        game.history.count { r ->
+            val pick = r.picks.values.single()
+            val solver = com.andrewjsohn.memorypoker.poker.PickSolver(r.deal.grid, r.deal.shared)
+            r.deal.handFor(pick.slots).ties(solver.best)
+        }
     }
     Column(modifier, horizontalAlignment = Alignment.CenterHorizontally) {
         Text(
@@ -247,9 +250,9 @@ private fun DuelCard(game: GameState, round: RoundState, modifier: Modifier = Mo
     val d = ladder.defender ?: return
     Column(modifier.fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally) {
         Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceEvenly) {
-            Duelist(game, c, ladder.positionOf(c) + 1, "Challenger", Palette.Ember)
-            Text("VS", fontFamily = Cinzel, fontWeight = FontWeight.Black, fontSize = 26.sp, color = Palette.Gold)
-            Duelist(game, d, ladder.positionOf(d) + 1, "Defender", Palette.TextDim)
+            Duelist(game, c, ladder.positionOf(c) + 1, "Challenger", Palette.Ember, Modifier.weight(1f))
+            Text("VS", modifier = Modifier.padding(horizontal = 8.dp), fontFamily = Cinzel, fontWeight = FontWeight.Black, fontSize = 26.sp, color = Palette.Gold)
+            Duelist(game, d, ladder.positionOf(d) + 1, "Defender", Palette.TextDim, Modifier.weight(1f))
         }
         Spacer(Modifier.height(20.dp))
         Text(
@@ -263,12 +266,19 @@ private fun DuelCard(game: GameState, round: RoundState, modifier: Modifier = Mo
 }
 
 @Composable
-private fun Duelist(game: GameState, id: Int, place: Int, role: String, roleColor: Color) {
+private fun Duelist(game: GameState, id: Int, place: Int, role: String, roleColor: Color, modifier: Modifier = Modifier) {
     val p = game.player(id)
-    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.width(120.dp)) {
+    Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = modifier) {
         PlayerAvatar(p.name, game.players.indexOf(p), size = 64.dp)
         Spacer(Modifier.height(10.dp))
-        Text(p.name, style = MaterialTheme.typography.titleLarge, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text(
+            p.name,
+            style = if (p.name.length > 10) MaterialTheme.typography.titleMedium else MaterialTheme.typography.titleLarge,
+            color = Palette.Text,
+            maxLines = 2,
+            overflow = TextOverflow.Ellipsis,
+            textAlign = TextAlign.Center,
+        )
         Text(ordinal(place) + " place", style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint)
         Spacer(Modifier.height(6.dp))
         Tag(role, roleColor)
@@ -354,7 +364,7 @@ fun PassScreen(game: GameState, playerId: Int?, memorizeNext: Boolean, onReady: 
             }
         }
         PrimaryButton(
-            if (playerId != null) "I'm ${game.player(playerId).name} — ready" else "Reveal",
+            if (playerId != null) "I'm ready" else "Reveal",
             onReady,
             Modifier.fillMaxWidth().padding(bottom = 16.dp),
         )
@@ -426,7 +436,8 @@ fun LadderScreen(game: GameState, update: LadderUpdate, onContinue: () -> Unit) 
                     Text(p.name, style = MaterialTheme.typography.titleMedium, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                     when {
                         isChallenger -> Tag("Challenger", Palette.Ember, filled = true)
-                        id in ladder.queue -> Tag("Up next", Palette.Ember)
+                        id == ladder.queue.firstOrNull() -> Tag("Up next", Palette.Ember)
+                        id in ladder.queue -> Tag("Queued", Palette.TextDim)
                         done -> Tag("Challenged", Palette.TextFaint)
                         inZone -> Tag("Danger", Palette.Crimson)
                     }

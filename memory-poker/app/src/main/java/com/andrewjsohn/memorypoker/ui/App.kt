@@ -117,16 +117,19 @@ private fun GameContent(g: GameState, board: BoardUi?, vm: GameViewModel) {
         },
         label = "game",
     ) { state ->
+        // Every callback names the state it was rendered from, so a tap on a screen that is
+        // already fading out (or a second tap of a double tap) can't act on the next screen.
+        val next = { vm.advance(from = state) }
         when {
-            state.isOver -> GameOverScreen(state, onPlayAgain = vm::playAgain, onHome = vm::goHome)
-            state.ladderUpdate != null -> LadderScreen(state, state.ladderUpdate, onContinue = vm::advance)
+            state.isOver -> GameOverScreen(state, onPlayAgain = vm::playAgain, onHome = vm::leaveFinishedGame)
+            state.ladderUpdate != null -> LadderScreen(state, state.ladderUpdate, onContinue = next)
             else -> {
                 val round = state.round!!
                 when (val step = round.step) {
-                    Step.Intro -> RoundIntroScreen(state, round, onBegin = vm::advance)
+                    Step.Intro -> RoundIntroScreen(state, round, onBegin = next)
                     is Step.Pass -> {
                         val nextBoard = round.steps.getOrNull(round.stepIndex + 1) as? Step.Board
-                        PassScreen(state, step.playerId, memorizeNext = nextBoard?.memorize == true, onReady = vm::advance)
+                        PassScreen(state, step.playerId, memorizeNext = nextBoard?.memorize == true, onReady = next)
                     }
                     is Step.Board -> {
                         // Only the live game state drives the board; an outgoing copy keeps its last frame.
@@ -140,14 +143,14 @@ private fun GameContent(g: GameState, board: BoardUi?, vm: GameViewModel) {
                                 round = round,
                                 step = step,
                                 board = ui,
-                                onToggle = vm::toggleSlot,
-                                onLockIn = vm::lockIn,
-                                onFinishMemorizing = vm::finishMemorizing,
-                                onStartPicking = vm::advance,
+                                onToggle = { if (live != null) vm.toggleSlot(it) },
+                                onLockIn = { if (live != null) vm.lockIn() },
+                                onFinishMemorizing = { if (live != null) vm.finishMemorizing() },
+                                onStartPicking = next,
                             )
                         }
                     }
-                    Step.Reveal -> ShowdownScreen(state, round, round.outcome!!, onContinue = vm::advance)
+                    Step.Reveal -> ShowdownScreen(state, round, round.outcome!!, onContinue = next)
                 }
             }
         }

@@ -22,6 +22,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.systemBarsPadding
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -43,6 +45,9 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
@@ -87,21 +92,33 @@ fun SetupScreen(
                 .padding(horizontal = 20.dp),
         ) {
             Section("Players")
-            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.SpaceBetween) {
+            Row(Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 for (n in 1..MAX_PLAYERS) {
                     val selected = n == setup.playerCount
                     val bg by animateColorAsState(if (selected) Palette.Gold else Color.White.copy(alpha = 0.04f), label = "count")
+                    // 48dp-tall touch target around a circle that shrinks to fit narrow phones.
                     Box(
                         Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(bg)
-                            .border(1.dp, if (selected) Palette.GoldBright else Palette.StrokeSoft, CircleShape)
+                            .weight(1f)
+                            .height(48.dp)
+                            .clip(RoundedCornerShape(12.dp))
                             .clickable(role = Role.RadioButton) { onChange { it.copy(playerCount = n) } }
+                            .semantics { contentDescription = "$n player${if (n == 1) "" else "s"}"; this.selected = selected }
                             .testTag("count_$n"),
                         contentAlignment = Alignment.Center,
                     ) {
-                        Text("$n", fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = if (selected) Palette.Ink else Palette.TextDim)
+                        Box(
+                            Modifier
+                                .widthIn(max = 40.dp)
+                                .fillMaxWidth()
+                                .aspectRatio(1f)
+                                .clip(CircleShape)
+                                .background(bg)
+                                .border(1.dp, if (selected) Palette.GoldBright else Palette.StrokeSoft, CircleShape),
+                            contentAlignment = Alignment.Center,
+                        ) {
+                            Text("$n", fontFamily = Inter, fontWeight = FontWeight.Bold, fontSize = 15.sp, color = if (selected) Palette.Ink else Palette.TextDim)
+                        }
                     }
                 }
             }
@@ -158,7 +175,8 @@ fun SetupScreen(
                 Spacer(Modifier.height(10.dp))
                 ModeCard(
                     title = "Ladder — show format",
-                    body = "1-on-1 duels. The bottom player challenges the one above: win and keep climbing, lose and the run ends. Last place is eliminated.",
+                    body = "1-on-1 duels. Players in the danger zone challenge the one above: win and keep climbing, lose and the run ends. " +
+                        if (s.eliminationSpots == 1 || setup.playerCount < 4) "Last place is eliminated." else "The bottom ${s.eliminationSpots} are eliminated.",
                     selected = mode == GameMode.LADDER,
                     enabled = setup.playerCount >= 3,
                     onClick = { onChange { it.copy(multiMode = GameMode.LADDER) } },
@@ -255,7 +273,12 @@ fun TopBar(title: String, onBack: () -> Unit, onRules: (() -> Unit)? = null) {
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Box(
-            Modifier.size(44.dp).clip(CircleShape).clickable(role = Role.Button, onClick = onBack).testTag("back"),
+            Modifier
+                .size(48.dp)
+                .clip(CircleShape)
+                .clickable(role = Role.Button, onClick = onBack)
+                .semantics { contentDescription = "Back" }
+                .testTag("back"),
             contentAlignment = Alignment.Center,
         ) {
             Text("←", fontSize = 22.sp, color = Palette.Text)
@@ -264,14 +287,16 @@ fun TopBar(title: String, onBack: () -> Unit, onRules: (() -> Unit)? = null) {
         if (onRules != null) {
             Box(
                 Modifier
-                    .padding(end = 8.dp)
-                    .size(36.dp)
+                    .padding(end = 4.dp)
+                    .size(48.dp)
                     .clip(CircleShape)
-                    .border(1.dp, Palette.Gold.copy(alpha = 0.5f), CircleShape)
-                    .clickable(role = Role.Button, onClick = onRules),
+                    .clickable(role = Role.Button, onClick = onRules)
+                    .semantics { contentDescription = "How to play" },
                 contentAlignment = Alignment.Center,
             ) {
-                Text("?", fontFamily = Cinzel, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Palette.Gold)
+                Box(Modifier.size(36.dp).border(1.dp, Palette.Gold.copy(alpha = 0.5f), CircleShape), contentAlignment = Alignment.Center) {
+                    Text("?", fontFamily = Cinzel, fontWeight = FontWeight.Bold, fontSize = 17.sp, color = Palette.Gold)
+                }
             }
         }
     }

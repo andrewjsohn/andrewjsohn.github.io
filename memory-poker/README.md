@@ -23,7 +23,8 @@ Pass-and-play styles:
 - **Private turns** (default): each player memorizes and picks alone, then passes the phone, so everyone gets identical timing.
 - **All together**: everyone studies the board at once. Then each player, in private, sees the shared cards and picks.
 
-Screenshots are blocked while the board is face-up, and the screen stays awake during a game.
+Screenshots are blocked while the board is face-up, timers keep running with the screen off (no pausing to think),
+the screen stays awake during a game, and a game in progress survives Android killing the app in the background.
 
 ## Rule sources
 
@@ -34,6 +35,9 @@ write-ups) is checked by unit tests:
   best possible hand for each set.
 - `LadderTest.reproducesBroadcastLadder` replays the episode's duel sequence and gets the same two eliminations.
 - `HandEvaluatorTest` checks all 2,598,960 five-card hands against the textbook category counts.
+- `DoubleTapTest` drives the real UI and checks that a double tap can never skip a privacy curtain, someone's
+  memorize time, the results, or (Together mode) the private reveal of the shared cards.
+- `SessionLogTest` checks that a game in progress survives process death (it is rebuilt from a compact action log).
 
 House rules that are not from the show: the Showdown and Solo modes, pass-and-play turns, random picks when time runs
 out, the "Royal Flush" name, and adjustable timers and zone size.

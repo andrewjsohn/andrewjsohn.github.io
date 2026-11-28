@@ -280,7 +280,11 @@ private fun StandingRow(
             Column(Modifier.weight(1f)) {
                 Text(p.name, style = MaterialTheme.typography.titleMedium, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Text(
-                    "$scoreText · best hand found ${recall.nuts}/${recall.rounds}",
+                    when {
+                        recall.rounds == 0 && game.mode == GameMode.LADDER -> "Safe · never had to duel"
+                        recall.rounds == 0 -> scoreText
+                        else -> "$scoreText · ${recall.nuts}/${recall.rounds} perfect"
+                    },
                     style = MaterialTheme.typography.bodySmall,
                     color = Palette.TextFaint,
                     maxLines = 1,

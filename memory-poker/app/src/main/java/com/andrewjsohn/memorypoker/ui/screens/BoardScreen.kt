@@ -22,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -41,8 +42,12 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
 import androidx.compose.ui.semantics.contentDescription
-import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.selected
+import androidx.compose.ui.semantics.stateDescription
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.Dp
@@ -109,7 +114,8 @@ fun BoardScreen(
 
     // While the cards are face-up, block screenshots and screen recording (no photographing the board).
     val activity = LocalActivity.current
-    val secure = stage == BoardStage.MEMORIZE
+    // FLIP too: the faces stay drawn until every card has turned over.
+    val secure = stage == BoardStage.MEMORIZE || stage == BoardStage.FLIP
     DisposableEffect(activity, secure) {
         val window = activity?.window
         if (secure) window?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
@@ -141,7 +147,11 @@ fun BoardScreen(
                         Spacer(Modifier.width(8.dp))
                         Text(viewer.name, style = MaterialTheme.typography.titleSmall, color = Palette.TextDim, maxLines = 1)
                     } else {
-                        Text("Everyone — eyes on the board", style = MaterialTheme.typography.titleSmall, color = Palette.TextDim)
+                        Text(
+                            if (stage == BoardStage.READY) "Next: private picks, one at a time" else "Everyone — eyes on the board",
+                            style = MaterialTheme.typography.titleSmall,
+                            color = Palette.TextDim,
+                        )
                     }
                 }
             }
@@ -188,8 +198,12 @@ fun BoardScreen(
             }
         }
 
-        // Footer actions
-        Box(Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp)) {
+        // Footer actions. A fixed-height slot keeps the board exactly the same size and position
+        // from memorize to pick: moving cards would undermine spatial memory.
+        Box(
+            Modifier.fillMaxWidth().padding(top = 8.dp, bottom = 16.dp).heightIn(min = 112.dp),
+            contentAlignment = Alignment.BottomCenter,
+        ) {
             when (stage) {
                 BoardStage.MEMORIZE -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     Hint("The board turns face-down when time runs out. Three shared cards follow.")
@@ -198,9 +212,9 @@ fun BoardScreen(
                         SecondaryButton("I've got it — flip now", onFinishMemorizing, Modifier.fillMaxWidth())
                     }
                 }
-                BoardStage.FLIP -> Hint("Remember where everything was…", Modifier.padding(vertical = 22.dp))
-                BoardStage.GET_READY -> Hint("The shared cards are coming up…", Modifier.padding(vertical = 22.dp))
-                BoardStage.SHARED -> Hint("Revealing the shared cards…", Modifier.padding(vertical = 22.dp))
+                BoardStage.FLIP -> Hint("Remember where everything was…", Modifier.padding(bottom = 18.dp))
+                BoardStage.GET_READY -> Hint("The shared cards are coming up…", Modifier.padding(bottom = 18.dp))
+                BoardStage.SHARED -> Hint("Revealing the shared cards…", Modifier.padding(bottom = 18.dp))
                 BoardStage.READY -> Column(horizontalAlignment = Alignment.CenterHorizontally, modifier = Modifier.fillMaxWidth()) {
                     Hint("Each player now takes a private turn: the shared cards are revealed, then you pick two.")
                     Spacer(Modifier.height(10.dp))
@@ -303,7 +317,15 @@ private fun GridCell(
                 scaleY = 0.9f + 0.1f * t
             }
             .testTag("slot_$letter")
-            .semantics { contentDescription = if (faceUp) "$letter: ${card.rank.singular} of ${card.suit.displayName}" else "Card $letter" }
+            .clearAndSetSemantics {
+                // Face-down cards never reveal their identity to accessibility services.
+                contentDescription = if (faceUp) "$letter: ${card.rank.singular} of ${card.suit.displayName}" else "Card $letter"
+                if (pickable) {
+                    role = Role.Checkbox
+                    selected = selectedOrder != null
+                    stateDescription = if (selectedOrder != null) "Pick ${selectedOrder + 1}" else "Not picked"
+                }
+            }
             .then(
                 if (pickable) Modifier.clickable(remember { MutableInteractionSource() }, indication = null, onClick = onClick) else Modifier,
             ),

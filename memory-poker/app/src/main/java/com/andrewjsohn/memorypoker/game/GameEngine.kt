@@ -54,7 +54,7 @@ object GameEngine {
         }
         val base = GameState(mode = mode, settings = settings, players = players, seed = seed)
         return when (mode) {
-            GameMode.SOLO, GameMode.SHOWDOWN -> base.withNewRound(RoundKind.REGULAR, 1, players.map { it.id })
+            GameMode.SOLO, GameMode.SHOWDOWN -> base.withNewRound(RoundKind.REGULAR, 1, players.map { it.id }, shift = 0)
             GameMode.LADDER -> {
                 val zone = settings.eliminationSpots.coerceIn(1, players.size - 1)
                 val ladder = LadderState.start(players.map { it.id }, zone)
@@ -107,13 +107,15 @@ object GameEngine {
                 val s = state.recorded(round, outcome, setOf(round.participants.single()))
                     .copy(roundsCompleted = state.roundsCompleted + 1)
                 if (s.roundsCompleted >= s.settings.rounds) s.over()
-                else s.withNewRound(RoundKind.REGULAR, round.number + 1, s.players.map { it.id })
+                else s.withNewRound(RoundKind.REGULAR, round.number + 1, s.players.map { it.id }, shift = round.number)
             }
 
             GameMode.SHOWDOWN -> {
                 if (outcome.isTopTie && state.settings.replayTies) {
-                    state.recorded(round, outcome, emptySet())
-                        .withNewRound(RoundKind.TIEBREAK, round.number, outcome.topGroup)
+                    val s = state.recorded(round, outcome, emptySet())
+                    // Keep the settled round's order for the tied players, rotating once per replay.
+                    val attempts = s.history.count { it.number == round.number && it.kind == RoundKind.TIEBREAK }
+                    s.withNewRound(RoundKind.TIEBREAK, round.number, round.participants.filter { it in outcome.topGroup }, shift = attempts)
                 } else {
                     val winners = outcome.topGroup.toSet()
                     val s = state.recorded(round, outcome, winners).copy(
@@ -121,7 +123,8 @@ object GameEngine {
                         roundsCompleted = state.roundsCompleted + 1,
                     )
                     if (s.roundsCompleted >= s.settings.rounds) s.over()
-                    else s.withNewRound(RoundKind.REGULAR, round.number + 1, s.players.map { it.id })
+                    // Regular rounds rotate by round number, so tiebreaks never disturb the cycle.
+                    else s.withNewRound(RoundKind.REGULAR, round.number + 1, s.players.map { it.id }, shift = round.number)
                 }
             }
 
@@ -152,7 +155,7 @@ object GameEngine {
         val d = checkNotNull(ladder.defender)
         // Alternate who picks first from duel to duel.
         val order = if (ladder.duelsPlayed % 2 == 0) listOf(c, d) else listOf(d, c)
-        return withNewRound(kind, ladder.duelsPlayed + 1, order, rotate = false)
+        return withNewRound(kind, ladder.duelsPlayed + 1, order, shift = 0)
     }
 
     private fun GameState.recorded(round: RoundState, outcome: RoundOutcome, credited: Set<Int>) =
@@ -160,17 +163,17 @@ object GameEngine {
 
     private fun GameState.over() = copy(isOver = true, round = null, ladderUpdate = null)
 
+    /** Starts a round with [participants] rotated left by [shift], so nobody always picks first (or last). */
     private fun GameState.withNewRound(
         kind: RoundKind,
         number: Int,
         participants: List<Int>,
-        rotate: Boolean = true,
+        shift: Int,
     ): GameState {
         val deal = Deal.random(Random(seed + dealsMade * 1_000_003L))
-        // Rotate who goes first so nobody always picks first (or last).
-        val order = if (rotate && participants.size > 1) {
-            val shift = dealsMade % participants.size
-            participants.drop(shift) + participants.take(shift)
+        val order = if (participants.size > 1) {
+            val k = shift.mod(participants.size)
+            participants.drop(k) + participants.take(k)
         } else participants
         return copy(
             dealsMade = dealsMade + 1,

@@ -17,6 +17,8 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.systemBarsPadding
@@ -40,7 +42,11 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.withStyle
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -55,6 +61,9 @@ import com.andrewjsohn.memorypoker.game.slotLetter
 import com.andrewjsohn.memorypoker.poker.Card
 import com.andrewjsohn.memorypoker.poker.HandValue
 import com.andrewjsohn.memorypoker.poker.PickSolver
+import com.andrewjsohn.memorypoker.poker.Rank
+import com.andrewjsohn.memorypoker.poker.decidingIndex
+import com.andrewjsohn.memorypoker.poker.madeRanks
 import com.andrewjsohn.memorypoker.ui.components.CardBack
 import com.andrewjsohn.memorypoker.ui.components.CardFace
 import com.andrewjsohn.memorypoker.ui.components.CardHighlight
@@ -91,6 +100,12 @@ fun ShowdownScreen(
     val solo = game.mode == GameMode.SOLO
     val replay = outcome.isTopTie && (game.mode == GameMode.LADDER || (game.mode == GameMode.SHOWDOWN && game.settings.replayTies))
     val names = { ids: List<Int> -> ids.joinToString(" & ") { game.player(it).name } }
+    // When the winner and the runner-up made the same kind of hand, the first card that separates them.
+    val deciding: Int? = remember(outcome) {
+        if (outcome.standings.size < 2) null
+        else outcome.hands.getValue(outcome.topGroup.first()).decidingIndex(outcome.hands.getValue(outcome.standings[1].first()))
+    }
+    val winnerHand = outcome.hands.getValue(outcome.topGroup.first())
 
     val headline = when {
         solo -> {
@@ -110,7 +125,11 @@ fun ShowdownScreen(
         }
         replay -> "Identical hands at the top. ${names(outcome.topGroup)} replay with new cards."
         outcome.isTopTie -> "${names(outcome.topGroup)} share the round."
-        else -> outcome.hands.getValue(outcome.topGroup.single()).description
+        else -> {
+            val w = outcome.hands.getValue(outcome.topGroup.single())
+            val kicker = deciding?.let { i -> if (i >= w.category.madeRanks) Rank.ofValue(w.tiebreak[i]) else null }
+            if (kicker != null) "${w.description}, won on the ${kicker.singular.lowercase()} kicker" else w.description
+        }
     }
 
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
@@ -140,8 +159,13 @@ fun ShowdownScreen(
                         hand = outcome.hands.getValue(id),
                         place = rank,
                         tied = group.size > 1,
-                        isWinner = gi == 0 && !replay,
+                        isWinner = !solo && gi == 0 && !replay,
                         solver = solver,
+                        decidingRank = deciding?.let { i ->
+                            val h = outcome.hands.getValue(id)
+                            // Light up the deciding kicker for every hand that matched the winner up to it.
+                            if (h.category == winnerHand.category && h.tiebreak.take(i) == winnerHand.tiebreak.take(i)) h.tiebreak.getOrNull(i) else null
+                        },
                         showPlacement = solo || showBest,
                         enterDelay = (rank - 1) * 180,
                     )
@@ -166,15 +190,17 @@ fun ShowdownScreen(
         Column(Modifier.padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 16.dp)) {
             Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                 SecondaryButton(
-                    if (showBest) "Hide best hand" else "Show best hand",
+                    "Best hand",
+                    active = showBest,
                     onClick = {
                         showBest = !showBest
                         if (showBest) scope.launch { delay(280); scroll.animateScrollTo(scroll.maxValue) }
                     },
-                    modifier = Modifier.weight(1.3f).testTag("best_hand_button"),
+                    modifier = Modifier.weight(1f).testTag("best_hand_button"),
                 )
                 SecondaryButton(
-                    if (showBoard) "Hide board" else "Full board",
+                    "Full board",
+                    active = showBoard,
                     onClick = {
                         showBoard = !showBoard
                         if (showBoard) scope.launch { delay(280); scroll.animateScrollTo(scroll.maxValue) }
@@ -221,12 +247,14 @@ private fun ResultCard(
     solver: PickSolver,
     showPlacement: Boolean,
     enterDelay: Int,
+    decidingRank: Int? = null,
 ) {
     val p = game.player(playerId)
     val idx = game.players.indexOf(p)
     val pick = round.picks.getValue(playerId)
     val picked = pick.slots.associateBy { round.deal.grid[it] }
     val isNut = hand.ties(solver.best)
+    val solo = game.mode == GameMode.SOLO
     val enter = rememberEntrance(playerId to round.deal, delay = enterDelay)
     val (title, detail) = hand.titleAndDetail()
     Panel(
@@ -236,8 +264,8 @@ private fun ResultCard(
                 alpha = enter
                 translationY = (1f - enter) * 24.dp.toPx()
             },
-        borderColor = if (isWinner) Palette.Gold.copy(alpha = 0.7f) else Palette.StrokeSoft,
-        background = if (isWinner) Palette.Gold.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.035f),
+        borderColor = if (isWinner || (solo && isNut)) Palette.Gold.copy(alpha = 0.7f) else Palette.StrokeSoft,
+        background = if (isWinner || (solo && isNut)) Palette.Gold.copy(alpha = 0.07f) else Color.White.copy(alpha = 0.035f),
     ) {
         Column(Modifier.padding(16.dp)) {
             Row(verticalAlignment = Alignment.CenterVertically) {
@@ -254,12 +282,11 @@ private fun ResultCard(
                 PlayerAvatar(p.name, idx, size = 30.dp)
                 Spacer(Modifier.width(10.dp))
                 Text(p.name, style = MaterialTheme.typography.titleMedium, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
-                if (pick.autoFilled > 0) Tag("Time out", Palette.Ember, Modifier.padding(start = 6.dp))
                 if (isWinner && game.mode != GameMode.SOLO) Tag(if (tied) "Shared" else "Winner", Palette.Gold, Modifier.padding(start = 6.dp), filled = true)
                 if (game.mode == GameMode.SOLO && isNut) Tag("Perfect", Palette.Gold, Modifier.padding(start = 6.dp), filled = true)
             }
             Spacer(Modifier.height(14.dp))
-            HandRow(hand, picked, revealDelay = enterDelay + 250)
+            HandRow(hand, picked, revealDelay = enterDelay + 250, extraKeyRank = decidingRank)
             Spacer(Modifier.height(12.dp))
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(title, style = MaterialTheme.typography.titleLarge, color = if (isWinner || isNut) Palette.GoldBright else Palette.Text)
@@ -270,10 +297,14 @@ private fun ResultCard(
             }
             Spacer(Modifier.height(4.dp))
             Text(
-                buildString {
+                buildAnnotatedString {
                     append("Picked ")
                     append(pick.slots.joinToString(" + ") { slotLetter(it) })
-                    if (pick.autoFilled > 0) append(" (${pick.autoFilled} random)")
+                    if (pick.autoFilled > 0) {
+                        withStyle(SpanStyle(color = Palette.Ember)) {
+                            append(" · time ran out, ${if (pick.autoFilled == 1) "1 card" else "both cards"} random")
+                        }
+                    }
                     if (showPlacement) {
                         append(" · ")
                         val pl = solver.placementOf(hand)
@@ -289,7 +320,7 @@ private fun ResultCard(
 
 /** The five cards of a hand: made-hand cards bright, kickers dimmed, grid picks tagged with their letter. */
 @Composable
-private fun HandRow(hand: HandValue, picked: Map<Card, Int>, revealDelay: Int) {
+private fun HandRow(hand: HandValue, picked: Map<Card, Int>, revealDelay: Int, extraKeyRank: Int? = null) {
     var revealed by remember(hand) { mutableStateOf(false) }
     LaunchedEffect(hand) {
         delay(revealDelay.toLong())
@@ -301,7 +332,7 @@ private fun HandRow(hand: HandValue, picked: Map<Card, Int>, revealDelay: Int) {
         Row(horizontalArrangement = Arrangement.spacedBy(gap), modifier = Modifier.padding(top = 8.dp)) {
             hand.cards.forEachIndexed { i, card ->
                 val slot = picked[card]
-                val key = card in hand.keyCards
+                val key = card in hand.keyCards || card.rank.value == extraKeyRank
                 Box(Modifier.width(w)) {
                     FlipCard(
                         faceUp = revealed || slot == null,
@@ -314,12 +345,16 @@ private fun HandRow(hand: HandValue, picked: Map<Card, Int>, revealDelay: Int) {
                             Modifier
                                 .align(Alignment.TopCenter)
                                 .offset(y = (-10).dp)
+                                .size(20.dp)
                                 .clip(CircleShape)
                                 .background(Palette.Ink)
-                                .border(1.dp, Palette.Gold, CircleShape)
-                                .padding(horizontal = 7.dp, vertical = 1.dp),
+                                .border(1.dp, Palette.Gold, CircleShape),
+                            contentAlignment = Alignment.Center,
                         ) {
-                            Text(slotLetter(slot), fontFamily = Cinzel, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = Palette.Gold)
+                            Text(
+                                slotLetter(slot),
+                                style = TextStyle(fontFamily = Cinzel, fontWeight = FontWeight.Bold, fontSize = 11.sp, lineHeight = 12.sp, color = Palette.Gold),
+                            )
                         }
                     }
                 }
@@ -360,8 +395,8 @@ private fun BestHandPanel(game: GameState, round: RoundState, outcome: RoundOutc
             Spacer(Modifier.height(4.dp))
             Text(
                 when {
+                    game.mode == GameMode.SOLO -> if (finders.isEmpty()) "You missed it this time." else "You found it."
                     finders.isEmpty() -> "Nobody found it this time."
-                    game.mode == GameMode.SOLO -> "You found it."
                     finders.size == outcome.hands.size -> "Everyone found it."
                     else -> "Found by " + finders.joinToString(", ") { game.player(it).name } + "."
                 },
@@ -375,12 +410,12 @@ private fun BestHandPanel(game: GameState, round: RoundState, outcome: RoundOutc
 /** The whole board face-up, with each player's markers and the best pair outlined. */
 @Composable
 private fun BoardReveal(game: GameState, round: RoundState, solver: PickSolver) {
-    val bestSlots = solver.bestPicks.first().slots.let { setOf(it.first, it.second) }
+    val bestSlots = solver.bestPicks.flatMap { listOf(it.slots.first, it.slots.second) }.toSet()
     Panel(Modifier.fillMaxWidth().testTag("board_panel")) {
         Column(Modifier.padding(16.dp)) {
             Eyebrow("The board", color = Palette.TextDim)
             Spacer(Modifier.height(4.dp))
-            Text("Gold outline = best pair. Dots = who picked it.", style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint)
+            Text("Gold outline = part of a best pair. Dots = who picked it.", style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint)
             Spacer(Modifier.height(12.dp))
             BoxWithConstraints(Modifier.fillMaxWidth()) {
                 val gap = 10.dp
@@ -396,8 +431,12 @@ private fun BoardReveal(game: GameState, round: RoundState, solver: PickSolver) 
                                         CardFace(round.deal.grid[i], Modifier.fillMaxWidth())
                                     }
                                     Spacer(Modifier.height(4.dp))
-                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.height(14.dp)) {
-                                        Text(slotLetter(i), fontFamily = Cinzel, fontWeight = FontWeight.Bold, fontSize = 11.sp, color = if (i in bestSlots) Palette.Gold else Palette.TextFaint)
+                                    Row(verticalAlignment = Alignment.CenterVertically, modifier = Modifier.heightIn(min = 18.dp)) {
+                                        Text(
+                                            slotLetter(i),
+                                            style = TextStyle(fontFamily = Cinzel, fontWeight = FontWeight.Bold, fontSize = 12.sp, lineHeight = 15.sp),
+                                            color = if (i in bestSlots) Palette.Gold else Palette.TextFaint,
+                                        )
                                         pickers.forEach { pi ->
                                             Spacer(Modifier.width(3.dp))
                                             PlayerDot(pi, size = 7.dp)

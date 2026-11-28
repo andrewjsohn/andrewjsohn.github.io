@@ -99,7 +99,7 @@ class ScreensScreenshotTest {
         val g = boardGame()
         val step = g.round!!.step as Step.Board
         shot("05_board_memorize") {
-            BoardScreen(g, g.round!!, step, BoardUi(BoardStage.MEMORIZE, SystemClock.uptimeMillis() + 13_400, 20_000), {}, {}, {}, {})
+            BoardScreen(g, g.round!!, step, BoardUi(BoardStage.MEMORIZE, SystemClock.elapsedRealtime() + 13_400, 20_000), {}, {}, {}, {})
         }
     }
 
@@ -107,7 +107,7 @@ class ScreensScreenshotTest {
         val g = boardGame()
         val step = g.round!!.step as Step.Board
         shot("06_board_pick") {
-            BoardScreen(g, g.round!!, step, BoardUi(BoardStage.PICK, SystemClock.uptimeMillis() + 41_000, 60_000, listOf(2, 9)), {}, {}, {}, {})
+            BoardScreen(g, g.round!!, step, BoardUi(BoardStage.PICK, SystemClock.elapsedRealtime() + 41_000, 60_000, listOf(2, 9)), {}, {}, {}, {})
         }
     }
 
@@ -115,7 +115,7 @@ class ScreensScreenshotTest {
         val g = boardGame(77)
         val step = g.round!!.step as Step.Board
         shot("07_board_pick_warn") {
-            BoardScreen(g, g.round!!, step, BoardUi(BoardStage.PICK, SystemClock.uptimeMillis() + 7_000, 60_000, listOf(5)), {}, {}, {}, {})
+            BoardScreen(g, g.round!!, step, BoardUi(BoardStage.PICK, SystemClock.elapsedRealtime() + 7_000, 60_000, listOf(5)), {}, {}, {}, {})
         }
     }
 
@@ -124,7 +124,7 @@ class ScreensScreenshotTest {
         val g = boardGame()
         val step = g.round!!.step as Step.Board
         shot("08_board_pick_small") {
-            BoardScreen(g, g.round!!, step, BoardUi(BoardStage.PICK, SystemClock.uptimeMillis() + 41_000, 60_000, listOf(2, 9)), {}, {}, {}, {})
+            BoardScreen(g, g.round!!, step, BoardUi(BoardStage.PICK, SystemClock.elapsedRealtime() + 41_000, 60_000, listOf(2, 9)), {}, {}, {}, {})
         }
     }
 

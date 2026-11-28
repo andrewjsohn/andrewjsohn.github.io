@@ -33,6 +33,7 @@ import com.andrewjsohn.memorypoker.ui.components.Eyebrow
 import com.andrewjsohn.memorypoker.ui.components.Panel
 import com.andrewjsohn.memorypoker.ui.theme.Cinzel
 import com.andrewjsohn.memorypoker.ui.theme.Palette
+import com.andrewjsohn.memorypoker.ui.titleAndDetail
 
 private val EXAMPLES = listOf(
     HandCategory.STRAIGHT_FLUSH to cards("9h", "8h", "7h", "6h", "5h"),
@@ -93,7 +94,7 @@ fun RulesScreen(onBack: () -> Unit) {
                 Row(Modifier.fillMaxWidth().padding(vertical = 6.dp), verticalAlignment = Alignment.CenterVertically) {
                     Column(Modifier.weight(1f)) {
                         Text(cat.title, style = MaterialTheme.typography.titleSmall, color = Palette.Text)
-                        Text(v.description, style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint, maxLines = 1)
+                        Text(v.titleAndDetail().second ?: "", style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint, maxLines = 1)
                     }
                     Row(horizontalArrangement = Arrangement.spacedBy(3.dp)) {
                         v.cards.forEach { CardFace(it, Modifier.width(30.dp), dimmed = it !in v.keyCards) }

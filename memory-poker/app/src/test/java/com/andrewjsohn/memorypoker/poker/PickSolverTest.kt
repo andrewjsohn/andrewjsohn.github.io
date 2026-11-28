@@ -54,3 +54,22 @@ class PickSolverTest {
         }
     }
 }
+
+class DecidingKickerTest {
+    @Test fun findsTheKickerThatDecidesSameCategoryHands() {
+        val a = HandEvaluator.evaluate(cards("As", "7d", "3c", "Ah", "Kc"))
+        val b = HandEvaluator.evaluate(cards("As", "7d", "3c", "Ad", "Qs"))
+        assertTrue(a > b)
+        assertEquals(1, a.decidingIndex(b))
+        assertEquals(1, HandCategory.ONE_PAIR.madeRanks)
+        assertEquals(13, a.tiebreak[1])
+        // Different categories or identical hands: nothing to explain.
+        assertEquals(null, a.decidingIndex(HandEvaluator.evaluate(cards("2s", "3d", "4c", "5h", "9c"))))
+        assertEquals(null, a.decidingIndex(HandEvaluator.evaluate(cards("Ac", "7h", "3s", "Ad", "Kd"))))
+        // Two pair decided by the second pair is not a kicker.
+        val tp1 = HandEvaluator.evaluate(cards("Ks", "Kh", "9d", "9c", "2s"))
+        val tp2 = HandEvaluator.evaluate(cards("Kd", "Kc", "8s", "8h", "As"))
+        assertEquals(1, tp1.decidingIndex(tp2))
+        assertEquals(2, HandCategory.TWO_PAIR.madeRanks)
+    }
+}

@@ -39,6 +39,8 @@ import androidx.compose.ui.graphics.drawscope.scale
 import androidx.compose.ui.graphics.drawscope.translate
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -130,7 +132,9 @@ private val StemPath = Path().apply {
 @Composable
 fun CardFace(card: Card, modifier: Modifier = Modifier, dimmed: Boolean = false) {
     BoxWithConstraints(
-        modifier.aspectRatio(CARD_ASPECT),
+        modifier
+            .aspectRatio(CARD_ASPECT)
+            .clearAndSetSemantics { contentDescription = "${card.rank.singular} of ${card.suit.displayName}" },
     ) {
         val w = maxWidth
         val density = LocalDensity.current
@@ -173,10 +177,12 @@ fun CardFace(card: Card, modifier: Modifier = Modifier, dimmed: Boolean = false)
                             .align(Alignment.Center)
                             .size(w * 0.34f, w * 0.54f)
                             .border(1.dp, color.copy(alpha = 0.35f), frame)
-                            .background(color.copy(alpha = 0.06f), frame),
+                            .background(color.copy(alpha = 0.06f), frame)
+                            .clip(frame),
                         contentAlignment = Alignment.Center,
                     ) {
-                        val faceSize = with(density) { (w * 0.30f).toSp() }
+                        // Clipped to the frame so the Q's sweeping tail can't reach the corner pips.
+                        val faceSize = with(density) { (w * 0.26f).toSp() }
                         Text(
                             card.rank.label,
                             style = TextStyle(fontFamily = Cinzel, fontWeight = FontWeight.Black, fontSize = faceSize, lineHeight = faceSize, color = color),
@@ -212,7 +218,11 @@ fun CardBack(
     letter: String? = null,
     tint: Color = Palette.CrimsonDeep,
 ) {
-    BoxWithConstraints(modifier.aspectRatio(CARD_ASPECT)) {
+    BoxWithConstraints(
+        modifier
+            .aspectRatio(CARD_ASPECT)
+            .clearAndSetSemantics { contentDescription = if (letter != null) "Face-down card $letter" else "Face-down card" },
+    ) {
         val w = maxWidth
         val density = LocalDensity.current
         val corner = w * 0.10f

@@ -154,3 +154,20 @@ fun <T> combinations(items: List<T>, k: Int): Sequence<List<T>> = sequence {
         for (j in i + 1 until k) idx[j] = idx[j - 1] + 1
     }
 }
+
+/** How many leading [HandValue.tiebreak] values name the made hand; the rest are kickers. */
+val HandCategory.madeRanks: Int
+    get() = when (this) {
+        HandCategory.TWO_PAIR, HandCategory.FULL_HOUSE -> 2
+        else -> 1
+    }
+
+/**
+ * When two hands share a category, the index of the first tiebreak value that separates them
+ * (e.g. the kicker that decided a pair-vs-pair), or null if they differ by category or tie.
+ */
+fun HandValue.decidingIndex(other: HandValue): Int? {
+    if (category != other.category) return null
+    for (i in tiebreak.indices) if (tiebreak[i] != other.tiebreak.getOrNull(i)) return i
+    return null
+}
