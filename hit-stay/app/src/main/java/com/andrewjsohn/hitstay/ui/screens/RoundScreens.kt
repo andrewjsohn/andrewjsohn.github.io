@@ -14,6 +14,7 @@ import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -35,7 +36,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Brush
@@ -134,7 +137,7 @@ fun RoundIntroScreen(game: GameState, rolled: Boolean, onRoll: () -> Unit, onDea
 
             Box(contentAlignment = Alignment.Center, modifier = Modifier.size(150.dp)) {
                 val glow = rememberInfiniteTransition(label = "glow").animateFloat(0.3f, 0.8f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Reverse), label = "g")
-                Box(Modifier.size(150.dp).background(Brush.radialGradient(listOf(Palette.Crimson.copy(alpha = 0.35f * glow.value), Color.Transparent)), CircleShape))
+                GlowDisc(Palette.Crimson, 0.35f) { glow.value }
                 LimitDie(shown, size = 112.dp, modifier = Modifier.graphicsLayer { rotationZ = spin.value })
             }
             Spacer(Modifier.height(8.dp))
@@ -204,11 +207,11 @@ fun PassScreen(game: GameState, id: Int, onReady: () -> Unit) {
     val p = game.player(id)
     val idx = game.players.indexOf(p)
     val enter = rememberEntrance(id to game.round?.number)
-    val glow by rememberInfiniteTransition(label = "pulse").animateFloat(0.35f, 0.8f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Reverse), label = "g")
+    val glow = rememberInfiniteTransition(label = "pulse").animateFloat(0.35f, 0.8f, infiniteRepeatable(tween(1400, easing = LinearEasing), RepeatMode.Reverse), label = "g")
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 24.dp), horizontalAlignment = Alignment.CenterHorizontally) {
         Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
             Box(contentAlignment = Alignment.Center, modifier = Modifier.rise(enter)) {
-                Box(Modifier.size(150.dp).background(Brush.radialGradient(listOf(Palette.player(idx).copy(alpha = 0.35f * glow), Color.Transparent)), CircleShape))
+                GlowDisc(Palette.player(idx), 0.35f) { glow.value }
                 PlayerAvatar(p.name, idx, size = 96.dp)
             }
             Spacer(Modifier.height(24.dp))
@@ -240,7 +243,7 @@ fun ChooseScreen(game: GameState, id: Int, onChoose: (Int) -> Unit, initialSelec
     val r = game.round ?: return
     val p = game.player(id)
     val hand = r.seat(id).hand
-    var selected by remember(id, r.number) { mutableStateOf(initialSelection) }
+    var selected by rememberSaveable(id, r.number) { mutableStateOf(initialSelection) }
     val haptics = LocalHapticFeedback.current
     Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp)) {
         Row(Modifier.fillMaxWidth().padding(top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
@@ -255,11 +258,13 @@ fun ChooseScreen(game: GameState, id: Int, onChoose: (Int) -> Unit, initialSelec
             }
         }
         Column(Modifier.weight(1f).fillMaxWidth(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
+            BoxWithConstraints(Modifier.fillMaxWidth(), contentAlignment = Alignment.Center) {
+              val cardW = minOf(108.dp, (maxWidth - 28.dp) / 3)
+              Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
                 hand.dealt.forEachIndexed { i, v ->
                     Box(
                         Modifier
-                            .width(100.dp)
+                            .width(cardW)
                             .clickable(remember { MutableInteractionSource() }, indication = null) {
                                 selected = i
                                 if (game.settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick)
@@ -270,6 +275,7 @@ fun ChooseScreen(game: GameState, id: Int, onChoose: (Int) -> Unit, initialSelec
                         CardHighlight(active = selected == i, lift = 14.dp) { NumberCard(v, Modifier.fillMaxWidth()) }
                     }
                 }
+              }
             }
             Spacer(Modifier.height(28.dp))
             Text(
@@ -311,7 +317,7 @@ fun ResultScreen(game: GameState, onContinue: () -> Unit) {
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         Row(Modifier.fillMaxWidth().padding(start = 20.dp, end = 16.dp, top = 14.dp), verticalAlignment = Alignment.CenterVertically) {
             Column(Modifier.weight(1f)) {
-                Eyebrow("Round ${r.number} · showdown")
+                Eyebrow("Round ${r.number} · " + if (res.reason == EndReason.FOLDS) "result" else "showdown")
                 Spacer(Modifier.height(4.dp))
                 Text(title, style = MaterialTheme.typography.headlineMedium, color = Palette.Text, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 Spacer(Modifier.height(4.dp))
@@ -324,7 +330,6 @@ fun ResultScreen(game: GameState, onContinue: () -> Unit) {
         }
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 16.dp)) {
             Spacer(Modifier.height(14.dp))
-            r.order.forEachIndexed { i, id -> ResultRow(game, id, i) }
             res.eliminated.forEach { id ->
                 Spacer(Modifier.height(4.dp))
                 Panel(Modifier.fillMaxWidth(), borderColor = Palette.Crimson.copy(alpha = 0.5f), background = Palette.Crimson.copy(alpha = 0.1f)) {
@@ -342,6 +347,7 @@ fun ResultScreen(game: GameState, onContinue: () -> Unit) {
                 }
                 Spacer(Modifier.height(4.dp))
             }
+            r.order.forEachIndexed { i, id -> ResultRow(game, id, i) }
             Spacer(Modifier.height(12.dp))
         }
         PrimaryButton(
@@ -376,6 +382,7 @@ private fun ResultRow(game: GameState, id: Int, index: Int) {
                 Spacer(Modifier.width(10.dp))
                 Text(p.name, style = MaterialTheme.typography.titleMedium, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis, modifier = Modifier.weight(1f))
                 when {
+                    id in res.eliminated -> Tag("Out", Palette.Crimson, filled = true)
                     won -> Tag(if (res.winners.size > 1) "Split" else "Wins", Palette.Gold, filled = true)
                     seat.folded -> Tag("Folded", Palette.TextFaint)
                     over -> Tag("Over", Palette.Ember)
@@ -395,7 +402,11 @@ private fun ResultRow(game: GameState, id: Int, index: Int) {
             }
             Spacer(Modifier.height(10.dp))
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Row(Modifier.weight(1f).horizontalScrollCompat(), horizontalArrangement = Arrangement.spacedBy(5.dp)) {
+                BoxWithConstraints(Modifier.weight(1f)) {
+                  // Every card stays visible: overlap them when a long hand would not fit.
+                  val n = seat.hand.size
+                  val gap = if (n > 1) ((maxWidth - 36.dp * n) / (n - 1)).coerceIn((-24).dp, 5.dp) else 5.dp
+                  Row(horizontalArrangement = Arrangement.spacedBy(gap)) {
                     seat.hand.cards.forEachIndexed { i, v ->
                         val public = i >= seat.hand.dealt.size || i == seat.hand.revealIndex
                         Box(Modifier.width(36.dp)) {
@@ -403,12 +414,13 @@ private fun ResultRow(game: GameState, id: Int, index: Int) {
                             else CardBack(Modifier.fillMaxWidth(), dimmed = seat.folded)
                         }
                     }
+                  }
                 }
                 Spacer(Modifier.width(8.dp))
                 Column(horizontalAlignment = Alignment.End) {
                     Text(if (shown) "TOTAL" else "CHIPS", style = MaterialTheme.typography.labelSmall, color = Palette.TextFaint)
                     Text(
-                        if (shown) "${seat.hand.total}" else "${game.chips.getValue(id)}",
+                        if (shown) com.andrewjsohn.hitstay.ui.components.cardLabel(seat.hand.total) else "${game.chips.getValue(id)}",
                         fontFamily = Cinzel,
                         fontWeight = FontWeight.Bold,
                         fontSize = 20.sp,
@@ -423,8 +435,15 @@ private fun ResultRow(game: GameState, id: Int, index: Int) {
     }
 }
 
+/** A soft radial glow whose strength is read in the draw phase only (no recomposition per frame). */
 @Composable
-private fun Modifier.horizontalScrollCompat(): Modifier = this.then(Modifier.horizontalScroll(rememberScrollState()))
+private fun GlowDisc(color: Color, maxAlpha: Float, size: androidx.compose.ui.unit.Dp = 150.dp, strength: () -> Float) {
+    Box(
+        Modifier.size(size).drawBehind {
+            drawCircle(Brush.radialGradient(listOf(color.copy(alpha = maxAlpha * strength()), Color.Transparent), center = center, radius = this.size.minDimension / 2))
+        },
+    )
+}
 
 /** Final standings. */
 @Composable
@@ -432,19 +451,19 @@ fun GameOverScreen(game: GameState, onPlayAgain: () -> Unit, onHome: () -> Unit)
     val standings = game.standings
     val champ = standings.first().single()
     val outRound = game.history.flatMap { r -> r.result!!.eliminated.map { it to r.number } }.toMap()
-    val glow by rememberInfiniteTransition(label = "shine").animateFloat(0.4f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Reverse), label = "g")
+    val glow = rememberInfiniteTransition(label = "shine").animateFloat(0.4f, 1f, infiniteRepeatable(tween(1800, easing = LinearEasing), RepeatMode.Reverse), label = "g")
     Column(Modifier.fillMaxSize().systemBarsPadding()) {
         Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = 20.dp), horizontalAlignment = Alignment.CenterHorizontally) {
             Spacer(Modifier.height(28.dp))
             Eyebrow("Hit, Stay · final")
             Box(contentAlignment = Alignment.Center, modifier = Modifier.padding(vertical = 8.dp)) {
-                Box(Modifier.size(140.dp).background(Brush.radialGradient(listOf(Palette.Gold.copy(alpha = 0.28f * glow), Color.Transparent)), CircleShape))
+                GlowDisc(Palette.Gold, 0.28f, size = 140.dp) { glow.value }
                 CrownIcon(Modifier.size(72.dp))
             }
             Text(game.player(champ).name, style = MaterialTheme.typography.displaySmall.copy(brush = Palette.GoldGradient), textAlign = TextAlign.Center)
             Spacer(Modifier.height(6.dp))
             Text(
-                "is the last player standing with all ${game.chips.getValue(champ)} chips after ${game.roundsPlayed} rounds",
+                "is the last player standing with all ${chips(game.chips.getValue(champ))} after ${game.roundsPlayed} round${if (game.roundsPlayed == 1) "" else "s"}",
                 style = MaterialTheme.typography.bodyLarge,
                 color = Palette.TextDim,
                 textAlign = TextAlign.Center,
@@ -469,12 +488,11 @@ fun GameOverScreen(game: GameState, onPlayAgain: () -> Unit, onHome: () -> Unit)
                             Column(Modifier.weight(1f)) {
                                 Text(p.name, style = MaterialTheme.typography.titleMedium, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                                 Text(
-                                    outRound[id]?.let { "Out of chips in round $it" } ?: "Winner",
+                                    outRound[id]?.let { "Out in round $it" } ?: chips(game.chips.getValue(id)),
                                     style = MaterialTheme.typography.bodySmall,
                                     color = Palette.TextFaint,
                                 )
                             }
-                            if (top) Tag("Champion", Palette.Gold, filled = true)
                         }
                     }
                 }

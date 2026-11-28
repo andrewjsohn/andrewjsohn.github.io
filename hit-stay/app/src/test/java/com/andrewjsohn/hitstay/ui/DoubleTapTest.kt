@@ -3,6 +3,7 @@ package com.andrewjsohn.hitstay.ui
 import android.os.Looper
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.test.click
+import androidx.compose.ui.test.hasTestTag
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
@@ -83,6 +84,15 @@ class DoubleTapTest {
         }
         assertEquals(Flow.Revealing, vm.flow.value)
         tap("START BETTING")
+        takeTurn()
+    }
+
+    /** At a hand-off gate: the named player confirms they have the phone. */
+    private fun takeTurn() {
+        val f = vm.flow.value
+        assertTrue("expected a hand-off, got $f", f is Flow.Handoff)
+        val name = vm.game.value!!.player((f as Flow.Handoff).id).name
+        tap("I'M ${name.uppercase()}")
         assertEquals(Flow.Table, vm.flow.value)
     }
 
@@ -112,8 +122,60 @@ class DoubleTapTest {
         doubleTap("FOLD")
         val after = vm.game.value!!.round!!
         assertTrue(after.seat(first).folded)
-        // Only the first player's fold happened: the next player is still to act.
+        // Only the first player's fold happened: the next player is still to act, behind the gate.
         assertEquals(1, after.order.count { after.seat(it).folded })
         assertEquals(Phase.BET1, after.phase)
+        assertEquals(Flow.Handoff(after.toAct!!), vm.flow.value)
+    }
+
+    @Test fun slowRetapAtTheTableNeverActsForTheNextPlayer() {
+        start()
+        toTable()
+        // Everyone calls a 1-chip bet to reach hit/stay.
+        val r0 = vm.game.value!!.round!!
+        vm.raiseTo(vm.game.value!!, r0.toAct!!, 1)
+        settle(700)
+        repeat(2) {
+            vm.takeTurn(vm.game.value!!, vm.game.value!!.round!!.toAct!!)
+            settle(700)
+            vm.call(vm.game.value!!, vm.game.value!!.round!!.toAct!!)
+            settle(700)
+        }
+        assertEquals(Phase.HITS, vm.game.value!!.round!!.phase)
+        takeTurn()
+        val actor = vm.game.value!!.round!!.toAct!!
+        val b = rule.onNodeWithText("STAY", useUnmergedTree = true).fetchSemanticsNode().boundsInRoot
+        val point = Offset(b.center.x, b.center.y)
+        rule.onRoot().performTouchInput { click(point) }
+        settle(700) // well past the input lock
+        rule.onRoot().performTouchInput { click(point) }
+        settle(700)
+        val r = vm.game.value!!.round!!
+        assertTrue(r.seat(actor).stayed)
+        assertEquals(1, r.order.count { r.seat(it).stayed })
+        assertEquals(Flow.Handoff(r.toAct!!), vm.flow.value)
+    }
+
+    @Test fun noPeekUntilTheNextPlayerTakesThePhone() {
+        start()
+        toTable()
+        vm.fold(vm.game.value!!, vm.game.value!!.round!!.toAct!!)
+        settle()
+        assertTrue(vm.flow.value is Flow.Handoff)
+        assertEquals(0, rule.onAllNodes(hasTestTag("peek"), useUnmergedTree = true).fetchSemanticsNodes().size)
+        takeTurn()
+        assertEquals(1, rule.onAllNodes(hasTestTag("peek"), useUnmergedTree = true).fetchSemanticsNodes().size)
+    }
+
+    @Test fun backgroundingHidesPrivateScreens() {
+        start()
+        tap("ROLL THE DIE")
+        settle(2500)
+        tap("DEAL THE CARDS")
+        tap("I'M READY")
+        assertTrue(vm.flow.value is Flow.Choose)
+        vm.onAppStopped()
+        settle()
+        assertTrue("expected the curtain again, got ${vm.flow.value}", vm.flow.value is Flow.Pass)
     }
 }

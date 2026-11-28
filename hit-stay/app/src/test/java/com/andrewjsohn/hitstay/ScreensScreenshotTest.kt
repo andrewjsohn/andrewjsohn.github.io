@@ -34,6 +34,7 @@ import com.andrewjsohn.hitstay.ui.screens.RoundIntroScreen
 import com.andrewjsohn.hitstay.ui.screens.RulesScreen
 import com.andrewjsohn.hitstay.ui.screens.SetupScreen
 import com.andrewjsohn.hitstay.ui.screens.TableActions
+import com.andrewjsohn.hitstay.ui.screens.TableMode
 import com.andrewjsohn.hitstay.ui.screens.TableScreen
 import com.andrewjsohn.hitstay.ui.theme.HitStayTheme
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -143,17 +144,17 @@ class ScreensScreenshotTest {
 
     @Test fun revealing() {
         val g = revealed()
-        shot("07_revealing", settle = 4000) { TableScreen(g, revealing = true, actions = TableActions()) }
+        shot("07_revealing", settle = 4000) { TableScreen(g, TableMode.REVEALING, TableActions()) }
     }
 
     @Test fun betting() {
         val g = midBetting()
-        shot("08_betting") { TableScreen(g, revealing = false, actions = TableActions()) }
+        shot("08_betting") { TableScreen(g, TableMode.PLAY, TableActions()) }
     }
 
     @Test fun hitsWithPeek() {
         val g = hitting()
-        shot("09_hits_peek") { TableScreen(g, revealing = false, actions = TableActions(), peekPreview = true) }
+        shot("09_hits_peek") { TableScreen(g, TableMode.PLAY, TableActions(), peekPreview = true) }
     }
 
     @Test fun secondBetting() {
@@ -161,7 +162,7 @@ class ScreensScreenshotTest {
         g = HitStayEngine.stay(g, 3)
         g = HitStayEngine.stay(g, 1)
         g = HitStayEngine.raiseTo(g, 1, 5)
-        shot("10_bet2") { TableScreen(g, revealing = false, actions = TableActions()) }
+        shot("10_bet2") { TableScreen(g, TableMode.PLAY, TableActions()) }
     }
 
     @Test fun result() {
@@ -210,7 +211,63 @@ class ScreensScreenshotTest {
     @Test @Config(qualifiers = "w360dp-h640dp-xhdpi")
     fun bettingSmallPhone() {
         val g = midBetting()
-        shot("15_betting_small") { TableScreen(g, revealing = false, actions = TableActions()) }
+        shot("15_betting_small") { TableScreen(g, TableMode.PLAY, TableActions()) }
+    }
+
+    @Test fun handoff() {
+        var g = midBetting()
+        g = HitStayEngine.call(g, 3)
+        shot("16_handoff") { TableScreen(g, TableMode.HANDOFF, TableActions()) }
+    }
+
+    /** Six players on a small phone, one of them with many hits: seats switch to the compact layout. */
+    private fun sixPlayersManyHits(): GameState {
+        val six = (1..6).map { Player(it, listOf("Mina", "Jae", "Olivia", "Theo", "Samantha Kowalski", "Rae")[it - 1]) }
+        var g = HitStayEngine.start(HitStaySettings(), six, seed = 3, first = 1)
+        g = g.copy(chips = six.associate { it.id to listOf(30, 112, 7, 45, 30, 64)[it.id - 1] })
+        g = HitStayEngine.beginRound(
+            g, limit = 12,
+            deck = deck(listOf(1, -1, 2), listOf(4, 4, 3), listOf(5, 2, 1), listOf(3, 3, 2), listOf(6, 1, -1), listOf(2, 2, 1), rest = listOf(-1, 1, -1, 2, 1, -1, 1, 4, 3)),
+        )
+        for (id in 1..6) g = HitStayEngine.chooseReveal(g, id, 0)
+        g = HitStayEngine.raiseTo(g, 1, 2)
+        for (id in 2..6) g = HitStayEngine.call(g, id)
+        // Player 1 keeps hitting while the others stay.
+        g = HitStayEngine.hit(g, 1)
+        for (id in 2..6) g = HitStayEngine.stay(g, id)
+        repeat(7) { g = HitStayEngine.hit(g, 1) }
+        return g
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun sixPlayersSmallPhone() {
+        val g = sixPlayersManyHits()
+        shot("17_six_small") { TableScreen(g, TableMode.PLAY, TableActions(), peekPreview = true) }
+    }
+
+    @Test @Config(qualifiers = "w360dp-h640dp-xhdpi")
+    fun cappedBettingSmallPhone() {
+        // The poorest player (7 chips) caps the round.
+        val six = players(4)
+        var g = HitStayEngine.start(HitStaySettings(), six, seed = 3, first = 1)
+        g = g.copy(chips = six.associate { it.id to listOf(40, 7, 45, 31)[it.id - 1] })
+        g = HitStayEngine.beginRound(g, limit = 10)
+        for (id in 1..4) g = HitStayEngine.chooseReveal(g, id, 0)
+        g = HitStayEngine.raiseTo(g, 1, 6) // the cap: 7 minus the base bet
+        shot("18_capped_small") { TableScreen(g, TableMode.PLAY, TableActions()) }
+    }
+
+    @Test fun resultWithElimination() {
+        val p = players(3)
+        var g = HitStayEngine.start(HitStaySettings(), p, seed = 3, first = 1)
+        g = g.copy(chips = p.associate { it.id to listOf(30, 4, 30)[it.id - 1] })
+        g = HitStayEngine.beginRound(g, limit = 8, deck = deck(listOf(4, 3, 1), listOf(6, 5, 2), listOf(3, 3, -1)))
+        for (id in 1..3) g = HitStayEngine.chooseReveal(g, id, 1)
+        g = HitStayEngine.raiseTo(g, 1, 3)
+        g = HitStayEngine.call(g, 2)
+        g = HitStayEngine.call(g, 3)
+        for (id in 1..3) g = HitStayEngine.stay(g, id)
+        shot("19_result_elimination", settle = 4000) { ResultScreen(g, {}) }
     }
 
     @Test @Config(qualifiers = "w411dp-h300dp-xxhdpi")

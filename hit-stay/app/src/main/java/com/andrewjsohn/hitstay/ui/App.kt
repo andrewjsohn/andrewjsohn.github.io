@@ -1,6 +1,8 @@
 package com.andrewjsohn.hitstay.ui
 
+import android.view.WindowManager
 import androidx.activity.compose.BackHandler
+import androidx.activity.compose.LocalActivity
 import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
@@ -15,9 +17,11 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
-import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.platform.LocalView
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.andrewjsohn.hitstay.game.GameState
 import com.andrewjsohn.hitstay.ui.components.AppBackground
@@ -30,6 +34,7 @@ import com.andrewjsohn.hitstay.ui.screens.RoundIntroScreen
 import com.andrewjsohn.hitstay.ui.screens.RulesScreen
 import com.andrewjsohn.hitstay.ui.screens.SetupScreen
 import com.andrewjsohn.hitstay.ui.screens.TableActions
+import com.andrewjsohn.hitstay.ui.screens.TableMode
 import com.andrewjsohn.hitstay.ui.screens.TableScreen
 import com.andrewjsohn.hitstay.ui.theme.Palette
 
@@ -39,7 +44,10 @@ fun HitStayApp(vm: HitStayViewModel) {
     val setup by vm.setup.collectAsStateWithLifecycle()
     val game by vm.game.collectAsStateWithLifecycle()
     val flow by vm.flow.collectAsStateWithLifecycle()
-    var confirmQuit by remember { mutableStateOf(false) }
+    var confirmQuit by rememberSaveable { mutableStateOf(false) }
+
+    // Leaving the app hides private screens behind their curtain again.
+    LifecycleEventEffect(Lifecycle.Event.ON_STOP) { vm.onAppStopped() }
 
     // A game can sit on one player's turn for a while: keep the display awake.
     val view = LocalView.current
@@ -86,7 +94,7 @@ private data class Shown(val game: GameState, val flow: Flow)
 private fun screenKey(s: Shown): String {
     val n = s.game.round?.number ?: 0
     return when (val f = s.flow) {
-        Flow.Table, Flow.Revealing -> "table:$n"
+        Flow.Table, Flow.Revealing, is Flow.Handoff -> "table:$n"
         is Flow.Pass -> "pass:$n:${f.id}"
         is Flow.Choose -> "choose:$n:${f.id}"
         Flow.Intro -> "intro:${s.game.roundsPlayed}"
@@ -98,6 +106,15 @@ private fun screenKey(s: Shown): String {
 
 @Composable
 private fun GameContent(g: GameState, flow: Flow, vm: HitStayViewModel) {
+    // Hidden cards are on screen only while choosing or at the actor's peek: block screenshots,
+    // screen recording and the recent-apps thumbnail then.
+    val activity = LocalActivity.current
+    val secure = flow is Flow.Choose || flow == Flow.Table
+    DisposableEffect(activity, secure) {
+        val w = activity?.window
+        if (secure) w?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { if (secure) w?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
     AnimatedContent(
         targetState = Shown(g, flow),
         contentKey = ::screenKey,
@@ -113,11 +130,16 @@ private fun GameContent(g: GameState, flow: Flow, vm: HitStayViewModel) {
             Flow.Rolled -> RoundIntroScreen(state, rolled = true, onRoll = {}, onDeal = { vm.deal(state) })
             is Flow.Pass -> PassScreen(state, f.id, onReady = { vm.readyToChoose(state, f.id) })
             is Flow.Choose -> ChooseScreen(state, f.id, onChoose = { vm.choose(state, f.id, it) })
-            Flow.Revealing, Flow.Table -> TableScreen(
+            Flow.Revealing, Flow.Table, is Flow.Handoff -> TableScreen(
                 state,
-                revealing = f == Flow.Revealing,
+                mode = when (f) {
+                    Flow.Revealing -> TableMode.REVEALING
+                    is Flow.Handoff -> TableMode.HANDOFF
+                    else -> TableMode.PLAY
+                },
                 actions = TableActions(
                     onStart = { vm.startBetting(state) },
+                    onTakeTurn = { vm.takeTurn(state, it) },
                     onFold = { vm.fold(state, it) },
                     onCall = { vm.call(state, it) },
                     onRaise = { id, to -> vm.raiseTo(state, id, to) },

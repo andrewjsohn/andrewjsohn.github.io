@@ -15,7 +15,11 @@ A pass-and-play Android game based on **Hit, Stay (힛, 스테이)**, the Day 6 
 ## Pass and play
 - Choosing your face-up card happens behind a **"pass the phone"** curtain, one player at a time. Then all the chosen cards flip together.
 - The table (betting, hit/stay) is public. The acting player **presses and holds** the peek panel to see their hidden cards, which disappear on release.
-- Double taps can't act twice (skip a curtain or act for the next player), the screen stays awake, and a game in progress survives Android killing the app in the background.
+- When the turn passes, the panel becomes a **"Pass the phone to X — I'm X"** gate. The next player's peek and buttons
+  only appear after they confirm, so nobody can peek at the next player's cards. A repeated tap lands on an empty area.
+- Double taps can't act twice. Leaving the app returns private screens to their curtain, and screenshots and the recents
+  thumbnail are blocked on private screens. The screen stays awake, and a game in progress survives Android killing the
+  app in the background.
 
 ## How the rules were checked
 `BroadcastReplayTest` replays all 24 rounds played on the show: seats, starting chips, limits, first players, and every

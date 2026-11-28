@@ -12,6 +12,8 @@ import androidx.compose.foundation.interaction.collectIsPressedAsState
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxScope
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.RowScope
 import androidx.compose.foundation.layout.fillMaxSize
@@ -91,12 +93,26 @@ private fun pressScale(source: MutableInteractionSource): Float {
     return s
 }
 
+/** Button label that shrinks to fit rather than truncating (amounts like "CALL 12" must stay whole). */
+@Composable
+private fun ButtonLabel(text: String, color: Color, letterSpacing: androidx.compose.ui.unit.TextUnit) {
+    val style = MaterialTheme.typography.labelLarge.copy(letterSpacing = letterSpacing, color = color, textAlign = TextAlign.Center)
+    BasicText(
+        text.uppercase(),
+        style = style,
+        maxLines = 1,
+        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = style.fontSize, stepSize = 0.5.sp),
+    )
+}
+
 @Composable
 fun PrimaryButton(
     text: String,
     onClick: () -> Unit,
     modifier: Modifier = Modifier,
     enabled: Boolean = true,
+    /** Tighter padding and tracking for rows of several buttons. */
+    compact: Boolean = false,
     leading: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -110,20 +126,12 @@ fun PrimaryButton(
             .background(if (enabled) Palette.GoldGradient else Brush.linearGradient(listOf(Palette.SurfaceHigh, Palette.SurfaceHigh)))
             .border(1.dp, if (enabled) Palette.GoldBright.copy(alpha = 0.6f) else Palette.Stroke, shape)
             .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
-            .padding(horizontal = 22.dp, vertical = 8.dp),
+            .padding(horizontal = if (compact) 8.dp else 22.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         leading?.invoke(this)
-        Text(
-            text.uppercase(),
-            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.6.sp),
-            color = if (enabled) Palette.Ink else Palette.TextFaint,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
+        ButtonLabel(text, if (enabled) Palette.Ink else Palette.TextFaint, if (compact) 0.8.sp else 1.6.sp)
     }
 }
 
@@ -136,6 +144,8 @@ fun SecondaryButton(
     accent: Color = Palette.Gold,
     /** Toggle buttons: shown filled while their panel is open. */
     active: Boolean = false,
+    /** Tighter padding and tracking for rows of several buttons. */
+    compact: Boolean = false,
     leading: (@Composable RowScope.() -> Unit)? = null,
 ) {
     val source = remember { MutableInteractionSource() }
@@ -144,26 +154,18 @@ fun SecondaryButton(
     Row(
         modifier
             .graphicsLayer { scaleX = scale; scaleY = scale; alpha = if (enabled) 1f else 0.4f }
-            .heightIn(min = 52.dp)
+            .heightIn(min = 56.dp)
             .clip(shape)
             .background(if (active) accent.copy(alpha = 0.16f) else Color.White.copy(alpha = 0.035f))
             .border(if (active) 1.5.dp else 1.dp, accent.copy(alpha = if (active) 0.9f else 0.45f), shape)
             .clickable(source, indication = null, enabled = enabled, role = Role.Button, onClick = onClick)
             .semantics { if (active) selected = true }
-            .padding(horizontal = 14.dp, vertical = 8.dp),
+            .padding(horizontal = if (compact) 8.dp else 14.dp, vertical = 8.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.Center,
     ) {
         leading?.invoke(this)
-        Text(
-            text.uppercase(),
-            style = MaterialTheme.typography.labelLarge.copy(letterSpacing = 1.4.sp),
-            color = accent,
-            textAlign = TextAlign.Center,
-            maxLines = 1,
-            softWrap = false,
-            overflow = TextOverflow.Ellipsis,
-        )
+        ButtonLabel(text, accent, if (compact) 0.8.sp else 1.4.sp)
     }
 }
 

@@ -190,7 +190,11 @@ fun SetupScreen(
                 }
             }
             Spacer(Modifier.height(8.dp))
-            Text("Seats go clockwise in this order; the first player moves one seat each round.", style = MaterialTheme.typography.bodySmall, color = Palette.TextFaint)
+            Text(
+                "Seats go clockwise in this order; the first player moves one seat each round." + if (setup.playerCount > 5) " The show had 5 players; 6 is a house rule." else "",
+                style = MaterialTheme.typography.bodySmall,
+                color = Palette.TextFaint,
+            )
             Text(
                 "Shuffle seats",
                 style = MaterialTheme.typography.labelLarge,
@@ -267,7 +271,8 @@ fun RulesScreen(onBack: () -> Unit) {
             Text(
                 "• Choosing your face-up card happens behind a \"pass the phone\" screen.\n" +
                     "• At the table everything shown is public. To check your hidden cards, press and hold the peek panel; they vanish when you let go.\n" +
-                    "• Pass the phone to whoever's name is on the action panel.",
+                    "• Pass the phone to whoever's name is on the action panel; they tap \"I'm …\" before their peek and buttons appear.\n" +
+                    "• Table talk and bluffing are part of the game, as on the show, but nobody ever has to show a folded hand.",
                 style = MaterialTheme.typography.bodyMedium,
                 color = Palette.TextDim,
             )

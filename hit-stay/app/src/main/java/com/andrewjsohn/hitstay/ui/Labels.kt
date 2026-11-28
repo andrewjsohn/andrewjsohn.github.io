@@ -7,9 +7,9 @@ import com.andrewjsohn.hitstay.ui.components.cardLabel
 
 fun phaseTitle(phase: Phase): String = when (phase) {
     Phase.REVEAL -> "Choosing cards"
-    Phase.BET1 -> "First betting round"
+    Phase.BET1 -> "Betting"
     Phase.HITS -> "Hit or stay"
-    Phase.BET2 -> "Second betting round"
+    Phase.BET2 -> "Final betting"
     Phase.DONE -> "Showdown"
 }
 

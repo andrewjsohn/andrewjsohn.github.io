@@ -41,7 +41,10 @@ sealed interface Flow {
     /** Everyone has chosen: the chosen cards flip face-up together. */
     data object Revealing : Flow
 
-    /** Betting and hit/stay at the shared table. */
+    /** At the table, the turn has passed: hand the phone to [id] before their peek and buttons appear. */
+    data class Handoff(val id: Int) : Flow
+
+    /** Betting and hit/stay at the shared table; the acting player holds the phone. */
     data object Table : Flow
 
     /** The round's outcome. */
@@ -66,18 +69,21 @@ private data class Marks(
     val choosing: Int? = null,
     val bettingRound: Int = 0,
     val resultSeen: Int = 0,
+    /** Who confirmed holding the phone at the table, and in which round. */
+    val takenBy: Int? = null,
+    val takenRound: Int = 0,
 ) {
-    fun encode() = "$dealtRound,${choosing ?: -1},$bettingRound,$resultSeen"
+    fun encode() = "$dealtRound,${choosing ?: -1},$bettingRound,$resultSeen,${takenBy ?: -1},$takenRound"
 
     companion object {
         fun decode(s: String?): Marks = runCatching {
             val p = s!!.split(",").map { it.toInt() }
-            Marks(p[0], p[1].takeIf { it >= 0 }, p[2], p[3])
+            Marks(p[0], p[1].takeIf { it >= 0 }, p[2], p[3], p.getOrNull(4)?.takeIf { it >= 0 }, p.getOrNull(5) ?: 0)
         }.getOrDefault(Marks())
     }
 }
 
-fun flowOf(g: GameState, dealtRound: Int, choosing: Int?, bettingRound: Int, resultSeen: Int): Flow {
+fun flowOf(g: GameState, dealtRound: Int, choosing: Int?, bettingRound: Int, resultSeen: Int, takenBy: Int? = null): Flow {
     val r = g.round
     if (r == null || (r.phase == Phase.DONE && resultSeen >= r.number)) return if (g.isOver) Flow.Over else Flow.Intro
     return when (r.phase) {
@@ -86,7 +92,12 @@ fun flowOf(g: GameState, dealtRound: Int, choosing: Int?, bettingRound: Int, res
             dealtRound < r.number -> Flow.Rolled
             else -> r.awaitingReveal.first().let { if (choosing == it) Flow.Choose(it) else Flow.Pass(it) }
         }
-        else -> if (bettingRound < r.number) Flow.Revealing else Flow.Table
+        else -> when {
+            bettingRound < r.number -> Flow.Revealing
+            // Whenever the turn moves to someone else, gate it until they have the phone.
+            r.toAct != null && r.toAct != takenBy -> Flow.Handoff(r.toAct)
+            else -> Flow.Table
+        }
     }
 }
 
@@ -180,7 +191,7 @@ class HitStayViewModel(app: Application, private val handle: SavedStateHandle) :
         if (blocked()) return
         val g = _game.value ?: return
         val seed = Random.nextLong()
-        val first = g.players[Random(seed xor 0x5EED).nextInt(g.players.size)].id
+        val first = if (_setup.value.randomFirst) g.players[Random(seed xor 0x5EED).nextInt(g.players.size)].id else g.players.first().id
         begin(SessionLog(g.settings, g.players, seed, first))
     }
 
@@ -204,6 +215,24 @@ class HitStayViewModel(app: Application, private val handle: SavedStateHandle) :
 
     fun startBetting(from: GameState) = guarded(from, Flow.Revealing) {
         marks = marks.copy(bettingRound = from.round!!.number)
+    }
+
+    /** The next player confirms they hold the phone. */
+    fun takeTurn(from: GameState, id: Int) = guarded(from, Flow.Handoff(id)) {
+        marks = marks.copy(takenBy = id, takenRound = from.round!!.number)
+    }
+
+    /**
+     * The app went to the background: never come back to someone's private screen (and never leave
+     * it in the recent-apps thumbnail). Private choices return to their curtain; the table returns
+     * to the hand-off gate.
+     */
+    fun onAppStopped() {
+        if (_game.value == null) return
+        if (marks.choosing != null || marks.takenBy != null) {
+            marks = marks.copy(choosing = null, takenBy = null)
+            publish()
+        }
     }
 
     fun fold(from: GameState, id: Int) = tableAction(from, id, SessionLog.Action.Fold(id))
@@ -250,7 +279,11 @@ class HitStayViewModel(app: Application, private val handle: SavedStateHandle) :
     /** Recomputes the visible flow, persists everything, and locks input briefly if the screen changed. */
     private fun publish() {
         val g = _game.value ?: return
-        val f = flowOf(g, marks.dealtRound, marks.choosing, marks.bettingRound, marks.resultSeen)
+        val r = g.round
+        if (marks.takenBy != null && (r == null || r.number != marks.takenRound || r.toAct != marks.takenBy)) {
+            marks = marks.copy(takenBy = null)
+        }
+        val f = flowOf(g, marks.dealtRound, marks.choosing, marks.bettingRound, marks.resultSeen, marks.takenBy)
         if (f != _flow.value || f == Flow.Table) lock()
         _flow.value = f
         handle[KEY_LOG] = log?.encode()
@@ -264,7 +297,7 @@ class HitStayViewModel(app: Application, private val handle: SavedStateHandle) :
         if (g != null) {
             log = l
             // Resume at a curtain rather than on someone's private screen.
-            marks = Marks.decode(handle.get<String>(KEY_MARKS)).copy(choosing = null)
+            marks = Marks.decode(handle.get<String>(KEY_MARKS)).copy(choosing = null, takenBy = null)
             _game.value = g
             publish()
         }
