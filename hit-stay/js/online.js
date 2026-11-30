@@ -96,6 +96,9 @@ export class OnlineTable {
 
   set(patch) {
     this.state = { ...this.state, ...patch };
+    // For end-to-end tests: whether a move is waiting for the host's answer, exposed at once
+    // (not after the next render).
+    if ('pending' in patch && typeof document !== 'undefined') document.documentElement.dataset.pending = this.state.pending ? '1' : '0';
     for (const fn of this.listeners) fn(this.state);
   }
 

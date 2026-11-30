@@ -19,8 +19,6 @@ function NameWithYou({ name, you, cls }) {
 /** Everything for online play; `onExit` returns to the main menu. */
 export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backRef }) {
   const { role, snapshot: s, link, code, error, name, opening, resuming, restoring, pending } = state;
-  // For end-to-end tests: whether a move is waiting for the host's answer.
-  useEffect(() => { document.documentElement.dataset.pending = pending ? '1' : '0'; }, [pending]);
   const [joining, setJoining] = useState(!!initialJoin);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [joinCode, setJoinCode] = useState(initialJoin ?? '');
