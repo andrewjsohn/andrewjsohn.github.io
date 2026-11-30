@@ -73,7 +73,7 @@ sealed interface ServerMsg {
     data class Rejected(val reason: String) : ServerMsg
 
     @Serializable @SerialName("closed")
-    data class Closed(val reason: String) : ServerMsg
+    data class Closed(val reason: String, val title: String = "Table closed") : ServerMsg
 
     @Serializable @SerialName("pong")
     data object Pong : ServerMsg
@@ -137,6 +137,21 @@ fun ClientMsg.encode(): String = WireJson.encodeToString(ClientMsg.serializer(),
 fun ServerMsg.encode(): String = WireJson.encodeToString(ServerMsg.serializer(), this)
 fun decodeClient(line: String): ClientMsg? = runCatching { WireJson.decodeFromString(ClientMsg.serializer(), line) }.getOrNull()
 fun decodeServer(line: String): ServerMsg? = runCatching { WireJson.decodeFromString(ServerMsg.serializer(), line) }.getOrNull()
+
+/**
+ * Reads one line of at most [max] characters, or null at the end of the stream. A longer line
+ * throws instead of being buffered, so a misbehaving device can't exhaust the other's memory.
+ */
+fun java.io.Reader.readLineBounded(max: Int): String? {
+    val sb = StringBuilder()
+    while (true) {
+        val c = read()
+        if (c == -1) return if (sb.isEmpty()) null else sb.toString()
+        if (c == '\n'.code) return if (sb.endsWith('\r')) sb.substring(0, sb.length - 1) else sb.toString()
+        if (sb.length >= max) throw java.io.IOException("Line longer than $max characters")
+        sb.append(c.toChar())
+    }
+}
 
 /** "192.168.1.23" or "192.168.1.23:51000" (the port only when it isn't the default). */
 fun joinCode(address: String, port: Int): String = if (port == DEFAULT_PORT) address else "$address:$port"

@@ -82,7 +82,13 @@ class NetworkPlayTest {
                     val truth = server.mutate { game!! }
                     assertEquals(8 * 4, truth.chips.values.sum())
                     games++
-                    if (games < 2) server.mutate { playAgain() }
+                    if (games < 2) {
+                        // A rematch goes back to the lobby with everyone still connected.
+                        assertTrue(server.mutate { playAgain() })
+                        assertEquals(Stage.LOBBY, server.hostView.value.stage)
+                        assertEquals(4, server.hostView.value.table.players.size)
+                        assertTrue(server.mutate { startGame() })
+                    }
                 }
                 Stage.CHOOSING, Stage.TABLE -> {
                     // Whoever is awaited acts from the view on their own device.
@@ -187,6 +193,38 @@ class NetworkPlayTest {
         until(what = "gone") { !server.hostView.value.player(2)!!.connected }
         ana.reconnect(server.port)
         until(what = "back") { server.hostView.value.player(2)!!.connected && ana.conn.snapshot.value?.you == 2 }
+        server.close()
+    }
+
+    @Test fun aSecondPhoneWithTheSameIdTakesTheSeatAndTheFirstStops() = runBlocking {
+        val server = HostServer(HostController("Host", Random(5)), port = 0, bindAddress = "127.0.0.1")
+        server.start()
+        val first = Phone("Ana", server.port).also { it.conn.start() }
+        until(what = "first seated") { first.conn.snapshot.value?.you == 2 }
+        val second = ClientConnection("127.0.0.1", server.port, first.id, "Ana")
+        second.start()
+        until(what = "second seated") { second.snapshot.value?.you == 2 }
+        until(what = "first told") { (first.conn.link.value as? LinkState.Ended)?.title == "Joined elsewhere" }
+        delay(1500) // the first phone must not reconnect and steal the seat back
+        assertEquals(LinkState.Online, second.link.value)
+        assertEquals(2, server.hostView.value.table.players.size)
+        server.close()
+    }
+
+    @Test fun anOverlongLineClosesThatConnectionOnly() = runBlocking {
+        val server = HostServer(HostController("Host", Random(6)), port = 0, bindAddress = "127.0.0.1")
+        server.start()
+        val ana = Phone("Ana", server.port).also { it.conn.start() }
+        until(what = "joined") { server.hostView.value.table.players.size == 2 }
+        val closedByHost = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            java.net.Socket("127.0.0.1", server.port).use { s ->
+                s.soTimeout = 10_000
+                runCatching { s.getOutputStream().apply { write(ByteArray(64 * 1024) { 'a'.code.toByte() }); flush() } }
+                runCatching { s.getInputStream().read() }.getOrDefault(-1) == -1
+            }
+        }
+        assertTrue(closedByHost)
+        assertEquals(LinkState.Online, ana.conn.link.value)
         server.close()
     }
 

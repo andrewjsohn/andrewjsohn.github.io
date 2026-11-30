@@ -471,7 +471,7 @@ private fun ActionPanel(game: GameState, r: Round, actions: TableActions, peekPr
 
 /** Press and hold to see your own hidden cards; they disappear as soon as you let go. */
 @Composable
-private fun PeekArea(seat: SeatState, limit: Int, preview: Boolean, buzz: () -> Unit) {
+internal fun PeekArea(seat: SeatState, limit: Int, preview: Boolean, buzz: () -> Unit) {
     var holding by remember { mutableStateOf(preview) }
     // TalkBack users can't press and hold: a double-tap shows the cards for a few seconds instead.
     var announced by remember { mutableIntStateOf(0) }
@@ -697,23 +697,44 @@ private fun NetWaitingPanel(game: GameState, r: Round, net: NetTable, peekPrevie
             } else {
                 Text("You're out of chips: watching the table.", style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim)
             }
-            if (net.isHost && actor != null && actor in net.absent) {
-                Spacer(Modifier.height(10.dp))
-                SecondaryButton(
-                    when (r.phase) {
-                        Phase.HITS -> "Stay for $actorName"
-                        else -> "Fold for $actorName"
-                    },
-                    { net.onActForAbsent(actor) },
-                    Modifier.fillMaxWidth().testTag("act_for_absent"),
-                    accent = Palette.Ember,
-                )
-                Text(
-                    "$actorName is offline. You can keep the game moving for them.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = Palette.TextFaint,
-                    modifier = Modifier.padding(top = 6.dp),
-                )
+            Spacer(Modifier.height(10.dp))
+            // The space your own controls take on your turn, so the table doesn't jump when the turn
+            // comes round (and nothing appears where you were just tapping).
+            val betting = r.phase == Phase.BET1 || r.phase == Phase.BET2
+            Column(
+                Modifier.fillMaxWidth().heightIn(min = if (betting) 114.dp else 56.dp),
+                verticalArrangement = Arrangement.Center,
+                horizontalAlignment = Alignment.CenterHorizontally,
+            ) {
+                if (net.isHost && actor != null && actor in net.absent) {
+                    SecondaryButton(
+                        when (r.phase) {
+                            Phase.HITS -> "Stay for $actorName"
+                            else -> "Fold for $actorName"
+                        },
+                        { net.onActForAbsent(actor) },
+                        Modifier.fillMaxWidth().testTag("act_for_absent"),
+                        accent = Palette.Ember,
+                    )
+                    Text(
+                        "$actorName is offline. You can keep the game moving for them.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.TextFaint,
+                        textAlign = TextAlign.Center,
+                        modifier = Modifier.padding(top = 6.dp),
+                    )
+                } else {
+                    Text(
+                        when {
+                            mine == null -> ""
+                            mine.folded -> "You folded this round."
+                            else -> "Your buttons appear here on your turn."
+                        },
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.TextFaint,
+                        textAlign = TextAlign.Center,
+                    )
+                }
             }
         }
     }

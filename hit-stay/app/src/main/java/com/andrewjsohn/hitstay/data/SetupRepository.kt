@@ -9,7 +9,11 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.andrewjsohn.hitstay.game.HitStaySettings
 import com.andrewjsohn.hitstay.game.MAX_PLAYERS
 import com.andrewjsohn.hitstay.game.MIN_PLAYERS
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.withContext
+import java.io.File
+import java.util.UUID
 
 private val Context.dataStore by preferencesDataStore(name = "hit_stay")
 
@@ -33,7 +37,6 @@ class SetupRepository(private val context: Context) {
         val names = stringPreferencesKey("player_names")
         val randomFirst = booleanPreferencesKey("random_first")
         val netName = stringPreferencesKey("net_name")
-        val clientId = stringPreferencesKey("client_id")
     }
 
     /** The name this phone uses at network tables. */
@@ -43,13 +46,14 @@ class SetupRepository(private val context: Context) {
         runCatching { context.dataStore.edit { it[Keys.netName] = name } }
     }
 
-    /** A stable random id for this phone, so a dropped connection gets its seat back. */
-    suspend fun clientId(): String {
-        val existing = runCatching { context.dataStore.data.first()[Keys.clientId] }.getOrNull()
-        if (!existing.isNullOrBlank()) return existing
-        val id = java.util.UUID.randomUUID().toString()
-        runCatching { context.dataStore.edit { it[Keys.clientId] = id } }
-        return id
+    /**
+     * A stable random id for this phone, so a dropped connection gets its seat back. It lives in
+     * no-backup storage: a phone restored from another's backup must not share its identity.
+     */
+    suspend fun clientId(): String = withContext(Dispatchers.IO) {
+        val file = File(context.noBackupFilesDir, CLIENT_ID_FILE)
+        runCatching { file.readText().trim() }.getOrNull()?.takeIf { it.length >= 16 }
+            ?: UUID.randomUUID().toString().also { id -> runCatching { file.writeText(id) } }
     }
 
     suspend fun load(): SavedSetup = runCatching {
@@ -83,5 +87,6 @@ class SetupRepository(private val context: Context) {
 
     private companion object {
         const val SEP = "\u001F"
+        const val CLIENT_ID_FILE = "table_client_id"
     }
 }

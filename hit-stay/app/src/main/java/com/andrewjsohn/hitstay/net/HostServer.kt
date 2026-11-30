@@ -5,6 +5,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.channels.BufferOverflow
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -60,6 +61,11 @@ class HostServer(
                 } catch (e: IOException) {
                     break
                 }
+                // Each connection holds a thread while it waits: refuse a flood of them.
+                if (connections.size >= MAX_CONNECTIONS) {
+                    runCatching { socket.close() }
+                    continue
+                }
                 serve(socket)
             }
         }
@@ -75,11 +81,15 @@ class HostServer(
     fun close(reason: String = "The host closed the table.") {
         if (closed) return
         closed = true
-        val msg = ServerMsg.Closed(reason).encode()
-        connections.forEach { it.sendNow(msg) }
-        connections.forEach { it.close() }
         runCatching { server.close() }
-        scope.cancel()
+        // Queue the goodbye without blocking on a slow or vanished phone, then give it a moment to go out.
+        val msg = ServerMsg.Closed(reason).encode()
+        connections.forEach { it.closeAfter(msg) }
+        scope.launch {
+            delay(CLOSE_GRACE_MS)
+            connections.forEach { it.close() }
+            scope.cancel()
+        }
     }
 
     private fun broadcastLocked() {
@@ -96,11 +106,11 @@ class HostServer(
         scope.launch {
             var seat: Int? = null
             try {
-                socket.soTimeout = READ_TIMEOUT_MS
+                // A device must introduce itself promptly; after that, pings keep the connection alive.
+                socket.soTimeout = HELLO_TIMEOUT_MS
                 val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
                 while (!closed) {
-                    val line = reader.readLine() ?: break
-                    if (line.length > MAX_LINE) break
+                    val line = reader.readLineBounded(MAX_LINE) ?: break
                     when (val msg = decodeClient(line)) {
                         is ClientMsg.Hello -> {
                             if (seat != null) continue
@@ -108,33 +118,49 @@ class HostServer(
                                 conn.sendNow(ServerMsg.Rejected("This table runs a different version of Hit, Stay. Update both phones.").encode())
                                 break
                             }
-                            when (val r = mutex.withLock { controller.join(msg.clientId, msg.name) }) {
-                                is JoinResult.Refused -> {
-                                    conn.sendNow(ServerMsg.Rejected(r.reason).encode())
-                                    break
-                                }
-                                is JoinResult.Seated -> {
-                                    seat = r.seatId
-                                    bySeat.put(r.seatId, conn)?.takeIf { it !== conn }?.close()
-                                    mutex.withLock { broadcastLocked() }
+                            // Seating and taking over the seat's connection happen together, so a stale
+                            // connection's disconnect can never undo a newer join.
+                            val r = mutex.withLock {
+                                controller.join(msg.clientId, msg.name).also { r ->
+                                    if (r is JoinResult.Seated) {
+                                        seat = r.seatId
+                                        bySeat.put(r.seatId, conn)?.takeIf { it !== conn }
+                                            ?.closeAfter(ServerMsg.Closed("This seat was joined from another phone.", title = "Joined elsewhere").encode())
+                                        broadcastLocked()
+                                    }
                                 }
                             }
+                            if (r is JoinResult.Refused) {
+                                conn.sendNow(ServerMsg.Rejected(r.reason).encode())
+                                break
+                            }
+                            socket.soTimeout = READ_TIMEOUT_MS
                         }
                         is ClientMsg.Act -> seat?.let { s -> mutate { act(s, msg.action, msg.round, msg.seq) } }
-                        ClientMsg.Ping -> conn.send(ServerMsg.Pong.encode())
+                        ClientMsg.Ping -> if (seat != null) conn.send(ServerMsg.Pong.encode())
                         ClientMsg.Bye -> break
                         null -> Unit // ignore malformed lines
                     }
                 }
             } catch (_: SocketTimeoutException) {
             } catch (_: IOException) {
+            } catch (_: kotlinx.serialization.SerializationException) {
             } finally {
                 conn.close()
                 connections -= conn
                 val s = seat
                 // Only a seat's current connection may mark it gone (a reconnect may have replaced it).
-                if (s != null && bySeat.remove(s, conn) && !closed) {
-                    mutate { disconnected(s) }
+                if (s != null && !closed) {
+                    try {
+                        mutex.withLock {
+                            if (bySeat.remove(s, conn)) {
+                                controller.disconnected(s)
+                                broadcastLocked()
+                            }
+                        }
+                    } catch (_: kotlinx.coroutines.CancellationException) {
+                        // The table closed meanwhile.
+                    }
                 }
             }
         }
@@ -147,6 +173,16 @@ class HostServer(
 
         fun send(line: String) {
             outbox.trySend(line)
+        }
+
+        /** Sends [line] after anything already queued, then closes (or closes anyway after a grace period). */
+        fun closeAfter(line: String) {
+            outbox.trySend(line)
+            outbox.close()
+            scope.launch {
+                delay(CLOSE_GRACE_MS)
+                runCatching { socket.close() }
+            }
         }
 
         /** Writes immediately (used just before closing). */
@@ -170,7 +206,9 @@ class HostServer(
                     }
                 }
             } catch (_: IOException) {
-                close()
+            } finally {
+                // The outbox is closed once the connection is done: everything queued has gone out.
+                runCatching { socket.close() }
             }
         }
 
@@ -182,12 +220,22 @@ class HostServer(
 
     companion object {
         const val READ_TIMEOUT_MS = 20_000
-        private const val MAX_LINE = 256 * 1024
+        const val HELLO_TIMEOUT_MS = 5_000
+        private const val CLOSE_GRACE_MS = 1_500L
+        private const val MAX_LINE = 4 * 1024
+        private const val MAX_CONNECTIONS = 16
 
         private fun bind(port: Int, address: String?): ServerSocket {
-            fun open(p: Int) = ServerSocket().apply {
-                reuseAddress = true
-                bind(if (address != null) InetSocketAddress(address, p) else InetSocketAddress(p))
+            fun open(p: Int): ServerSocket {
+                val s = ServerSocket()
+                try {
+                    s.reuseAddress = true
+                    s.bind(if (address != null) InetSocketAddress(address, p) else InetSocketAddress(p))
+                } catch (e: IOException) {
+                    s.close()
+                    throw e
+                }
+                return s
             }
             return try {
                 open(port)

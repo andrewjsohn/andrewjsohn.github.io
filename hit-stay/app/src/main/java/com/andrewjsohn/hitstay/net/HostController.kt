@@ -93,9 +93,16 @@ class HostController(hostName: String, private val random: Random = Random.Defau
         return true
     }
 
+    /**
+     * After a game: back to the lobby with everyone still connected, so players who left are not
+     * dealt in again and new phones can join before the host starts the rematch.
+     */
     fun playAgain(): Boolean {
         if (stage != Stage.OVER) return false
-        newGame()
+        seats.removeAll { !it.isHost && !it.connected }
+        game = null
+        dealtRound = 0
+        resultSeen = 0
         return true
     }
 
@@ -168,9 +175,12 @@ class HostController(hostName: String, private val random: Random = Random.Defau
      * The host keeps the game moving when someone has dropped out: a random card is shown for them,
      * they fold in a betting round, and they stay in hit/stay.
      */
-    fun actForAbsent(seatId: Int): Boolean {
+    fun actForAbsent(seatId: Int, round: Int, seq: Int): Boolean {
         if (isConnected(seatId) || seatId !in waitingOn) return false
         val r = game!!.round!!
+        // Like a player's own move, this must come from the screen the host is looking at
+        // (choices are exempt: other players keep choosing meanwhile).
+        if (r.number != round || (stage != Stage.CHOOSING && r.events.size != seq)) return false
         val action = when (r.phase) {
             Phase.REVEAL -> NetAction.Reveal(random.nextInt(DEALT))
             Phase.BET1, Phase.BET2 -> NetAction.Fold

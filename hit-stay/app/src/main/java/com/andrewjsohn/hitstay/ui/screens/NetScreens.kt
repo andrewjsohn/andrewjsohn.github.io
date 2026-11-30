@@ -60,6 +60,9 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import android.view.WindowManager
+import androidx.activity.compose.LocalActivity
+import androidx.lifecycle.compose.LifecycleStartEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import com.andrewjsohn.hitstay.game.HitStaySettings
 import com.andrewjsohn.hitstay.game.MAX_PLAYERS
@@ -115,7 +118,7 @@ fun NetApp(vm: NetViewModel, onExit: () -> Unit) {
     val refused = link as? LinkState.Refused
     when {
         ended != null || refused != null -> NetMessageScreen(
-            title = if (refused != null) "Couldn't join" else "Table closed",
+            title = refused?.let { "Couldn't join" } ?: ended!!.title,
             body = refused?.reason ?: ended!!.reason,
             onBack = { vm.leave() },
         )
@@ -253,9 +256,10 @@ internal fun JoinScreen(
     onCode: (String) -> Boolean,
     onBack: () -> Unit,
 ) {
-    DisposableEffect(Unit) {
+    // Look for tables only while this screen is visible (discovery holds a Wi-Fi multicast lock).
+    LifecycleStartEffect(Unit) {
         onStart()
-        onDispose { onStop() }
+        onStopOrDispose { onStop() }
     }
     var code by rememberSaveable { mutableStateOf("") }
     var bad by remember { mutableStateOf(false) }
@@ -464,6 +468,15 @@ private fun Choice(options: List<Int>, selected: Int, onSelect: (Int) -> Unit) {
 
 @Composable
 private fun NetGame(s: Snapshot, isHost: Boolean, vm: NetViewModel) {
+    // Your hidden cards are on screen while choosing and at the table: keep them out of
+    // screenshots, screen recordings and the recent-apps thumbnail.
+    val activity = LocalActivity.current
+    val secure = s.stage == Stage.CHOOSING || s.stage == Stage.TABLE
+    DisposableEffect(activity, secure) {
+        val w = activity?.window
+        if (secure) w?.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+        onDispose { if (secure) w?.clearFlags(WindowManager.LayoutParams.FLAG_SECURE) }
+    }
     val g = s.game ?: return
     val host = s.table.hostName
     val absent = s.table.players.filter { !it.connected }.map { it.id }.toSet()
@@ -476,7 +489,7 @@ private fun NetGame(s: Snapshot, isHost: Boolean, vm: NetViewModel) {
             if (mine != null && mine.hand.revealIndex == null) {
                 ChooseScreen(g, s.you, onChoose = { vm.act(s, NetAction.Reveal(it)) })
             } else {
-                ChoosingWaitScreen(s, isHost, absent, onActForAbsent = vm::actForAbsent)
+                ChoosingWaitScreen(s, isHost, absent, onActForAbsent = { vm.actForAbsent(s, it) })
             }
         }
         Stage.TABLE -> {
@@ -496,14 +509,14 @@ private fun NetGame(s: Snapshot, isHost: Boolean, vm: NetViewModel) {
                     onHit = { vm.act(s, NetAction.Hit) },
                     onStay = { vm.act(s, NetAction.Stay) },
                 ),
-                net = NetTable(s.you, absent, isHost, onActForAbsent = vm::actForAbsent),
+                net = NetTable(s.you, absent, isHost, onActForAbsent = { vm.actForAbsent(s, it) }),
             )
         }
         Stage.RESULT -> ResultScreen(g, onContinue = vm::nextRound, waitingText = if (isHost) null else "Waiting for $host")
         Stage.OVER -> GameOverScreen(
             g,
             onPlayAgain = vm::playAgain,
-            onHome = { vm.leave() },
+            onHome = vm::leaveFinished,
             waitingText = if (isHost) null else "Waiting for $host to start a rematch",
             homeLabel = if (isHost) "Close table" else "Leave table",
         )
@@ -517,24 +530,31 @@ internal fun ChoosingWaitScreen(s: Snapshot, isHost: Boolean, absent: Set<Int>, 
     val g = s.game!!
     val r = g.round!!
     val mine = r.seats[s.you]
-    Column(Modifier.fillMaxSize().systemBarsPadding().padding(horizontal = 20.dp)) {
+    Column(Modifier.fillMaxSize().systemBarsPadding().verticalScroll(rememberScrollState()).padding(horizontal = 20.dp)) {
         Spacer(Modifier.height(14.dp))
         Eyebrow("Round ${r.number} · limit ${r.limit}")
         Spacer(Modifier.height(4.dp))
         Text("Waiting for everyone to choose", style = MaterialTheme.typography.headlineSmall, color = Palette.Text)
         Spacer(Modifier.height(18.dp))
         if (mine != null) {
+            // Only the card you chose is shown; the hidden ones stay behind hold-to-peek, as at the table.
             Panel(Modifier.fillMaxWidth()) {
-                Row(Modifier.padding(16.dp), verticalAlignment = Alignment.CenterVertically) {
-                    Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                        mine.hand.dealt.forEachIndexed { i, v ->
-                            Box(Modifier.width(44.dp).then(if (i == mine.hand.revealIndex) Modifier.border(2.dp, Palette.Gold, RoundedCornerShape(6.dp)) else Modifier)) {
-                                NumberCard(v, Modifier.fillMaxWidth())
+                Column(Modifier.padding(16.dp)) {
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Row(horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                            mine.hand.dealt.forEachIndexed { i, v ->
+                                if (i == mine.hand.revealIndex) {
+                                    Box(Modifier.width(44.dp).border(2.dp, Palette.Gold, RoundedCornerShape(6.dp))) { NumberCard(v, Modifier.fillMaxWidth()) }
+                                } else {
+                                    CardBack(Modifier.width(44.dp))
+                                }
                             }
                         }
+                        Spacer(Modifier.width(14.dp))
+                        Text("Your face-up card. The others stay secret.", style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim)
                     }
-                    Spacer(Modifier.width(14.dp))
-                    Text("You'll show the outlined card. The others stay secret.", style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim)
+                    Spacer(Modifier.height(12.dp))
+                    PeekArea(mine, r.limit, preview = false, buzz = {})
                 }
             }
             Spacer(Modifier.height(16.dp))

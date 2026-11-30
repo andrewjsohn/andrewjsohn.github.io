@@ -18,10 +18,13 @@ import com.andrewjsohn.hitstay.net.Stage
 import com.andrewjsohn.hitstay.net.TableDiscovery
 import com.andrewjsohn.hitstay.net.joinCode
 import com.andrewjsohn.hitstay.net.localIpv4
+import com.andrewjsohn.hitstay.net.localSocketFor
 import com.andrewjsohn.hitstay.net.parseJoinCode
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.isActive
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -69,9 +72,13 @@ class NetViewModel(app: Application) : AndroidViewModel(app) {
     private var pipe: Job? = null
     private var clientId: String? = null
 
-    /** Host buttons sit where the previous stage's button was: ignore taps briefly after each stage change. */
+    /**
+     * Buttons sit where the previous screen's buttons were: ignore taps briefly after each stage
+     * change and, at the table, after every move (your turn can arrive under your finger, and a
+     * double tap must not act twice when the turn stays with you).
+     */
     private var inputOpenAt = 0L
-    private var lastStage: Stage? = null
+    private var lastScreen: Triple<Stage, Int?, Int>? = null
 
     init {
         viewModelScope.launch {
@@ -93,8 +100,9 @@ class NetViewModel(app: Application) : AndroidViewModel(app) {
         _role.value = NetRole.HOST
         viewModelScope.launch {
             // Sockets must not be opened on the main thread.
+            val app = getApplication<Application>()
             val opened = withContext(Dispatchers.IO) {
-                runCatching { HostServer(HostController(myName)).also { it.start() } to localIpv4() }
+                runCatching { HostServer(HostController(myName)).also { it.start() } to localIpv4(app) }
             }
             val (s, ip) = opened.getOrElse { e ->
                 _error.value = "Couldn't open a table on this phone (${e.message})."
@@ -108,7 +116,15 @@ class NetViewModel(app: Application) : AndroidViewModel(app) {
             server = s
             _joinCode.value = ip?.let { joinCode(it, s.port) }
             advert = discovery.advertise("$myName's table", s.port)
-            pipe = launch { s.hostView.collect { publish(it) } }
+            pipe = launch {
+                launch { s.hostView.collect { publish(it) } }
+                // Wi-Fi or the hotspot may be switched on (or change) after the table opens.
+                while (isActive) {
+                    delay(JOIN_CODE_REFRESH_MS)
+                    val now = withContext(Dispatchers.IO) { localIpv4(app) }
+                    _joinCode.value = now?.let { joinCode(it, s.port) }
+                }
+            }
         }
     }
 
@@ -120,14 +136,19 @@ class NetViewModel(app: Application) : AndroidViewModel(app) {
     fun nextRound() = hostCall { nextRound() }
     fun playAgain() = hostCall { playAgain() }
 
-    /** Keeps the game moving when the player it waits on has dropped out. */
-    fun actForAbsent(seat: Int) = hostCall { actForAbsent(seat) }
+    /** Keeps the game moving when the player it waits on has dropped out, as seen on [from]. */
+    fun actForAbsent(from: Snapshot, seat: Int) {
+        val r = from.game?.round ?: return
+        hostCall { actForAbsent(seat, r.number, from.seq) }
+    }
 
     private fun hostCall(guard: Boolean = true, block: HostController.() -> Unit) {
         val s = server ?: return
-        if (guard && SystemClock.uptimeMillis() < inputOpenAt) return
+        if (guard && locked()) return
         viewModelScope.launch { s.mutate(block) }
     }
+
+    private fun locked() = SystemClock.uptimeMillis() < inputOpenAt
 
     // ---- joining ----
 
@@ -155,7 +176,8 @@ class NetViewModel(app: Application) : AndroidViewModel(app) {
         if (_role.value != NetRole.NONE) return
         val id = clientId ?: return
         stopBrowsing()
-        val conn = ClientConnection(host, port, id, _name.value.trim().ifBlank { "Player" })
+        val app = getApplication<Application>()
+        val conn = ClientConnection(host, port, id, _name.value.trim().ifBlank { "Player" }) { localSocketFor(app, host) }
         client = conn
         _role.value = NetRole.CLIENT
         _link.value = LinkState.Connecting
@@ -171,11 +193,17 @@ class NetViewModel(app: Application) : AndroidViewModel(app) {
     /** Plays [action] from the screen that showed [from]; the host ignores it if the game moved on. */
     fun act(from: Snapshot, action: NetAction) {
         val r = from.game?.round ?: return
+        if (locked()) return
         server?.let { s ->
             viewModelScope.launch { s.mutate { act(HOST_SEAT, action, r.number, from.seq) } }
             return
         }
         client?.act(action, r.number, from.seq)
+    }
+
+    /** "Leave/Close table" on the final standings, which sits where the previous button was. */
+    fun leaveFinished() {
+        if (!locked()) leave()
     }
 
     /** Leaves the table (the host closes it for everyone). */
@@ -193,7 +221,7 @@ class NetViewModel(app: Application) : AndroidViewModel(app) {
         _link.value = null
         _joinCode.value = null
         _error.value = null
-        lastStage = null
+        lastScreen = null
         _role.value = NetRole.NONE
     }
 
@@ -202,8 +230,10 @@ class NetViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun publish(s: Snapshot) {
-        if (s.stage != lastStage) {
-            lastStage = s.stage
+        // While choosing, other players' choices change the move count: only the stage counts then.
+        val screen = Triple(s.stage, s.game?.round?.number, if (s.stage == Stage.TABLE) s.seq else -1)
+        if (screen != lastScreen) {
+            lastScreen = screen
             inputOpenAt = SystemClock.uptimeMillis() + INPUT_LOCK_MILLIS
         }
         _snapshot.value = s
@@ -215,5 +245,6 @@ class NetViewModel(app: Application) : AndroidViewModel(app) {
 
     companion object {
         const val INPUT_LOCK_MILLIS = 450L
+        private const val JOIN_CODE_REFRESH_MS = 3_000L
     }
 }

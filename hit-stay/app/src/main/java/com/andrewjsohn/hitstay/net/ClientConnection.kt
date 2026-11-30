@@ -32,8 +32,8 @@ sealed interface LinkState {
     /** The host refused us (full table, game started, version mismatch). */
     data class Refused(val reason: String) : LinkState
 
-    /** Could not reach the host at all, or the host closed the table. */
-    data class Ended(val reason: String) : LinkState
+    /** Could not reach the host, lost it for good, or the host closed the table. */
+    data class Ended(val title: String, val reason: String) : LinkState
 }
 
 /**
@@ -45,6 +45,8 @@ class ClientConnection(
     private val port: Int,
     private val clientId: String,
     private val name: String,
+    /** Makes each attempt's socket; on a phone it binds to the network the host is on. */
+    private val socketFactory: () -> Socket = { Socket() },
 ) {
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
 
@@ -64,7 +66,7 @@ class ClientConnection(
             var attempt = 0
             while (isActive && !stopped) {
                 try {
-                    val s = Socket()
+                    val s = socketFactory()
                     s.connect(InetSocketAddress(host, port), CONNECT_TIMEOUT_MS)
                     s.soTimeout = HostServer.READ_TIMEOUT_MS
                     s.tcpNoDelay = true
@@ -81,7 +83,7 @@ class ClientConnection(
                     try {
                         val reader = BufferedReader(InputStreamReader(s.getInputStream(), Charsets.UTF_8))
                         while (!stopped) {
-                            val line = reader.readLine() ?: break
+                            val line = reader.readLineBounded(MAX_LINE) ?: break
                             when (val msg = decodeServer(line)) {
                                 is ServerMsg.State -> {
                                     everConnected = true
@@ -94,7 +96,7 @@ class ClientConnection(
                                     stopped = true
                                 }
                                 is ServerMsg.Closed -> {
-                                    _link.value = LinkState.Ended(msg.reason)
+                                    _link.value = LinkState.Ended(msg.title, msg.reason)
                                     stopped = true
                                 }
                                 ServerMsg.Pong, null -> Unit
@@ -109,13 +111,13 @@ class ClientConnection(
                 if (stopped) break
                 attempt++
                 if (!everConnected && attempt >= FIRST_CONNECT_ATTEMPTS) {
-                    _link.value = LinkState.Ended("Couldn't reach the table. Check that both phones are on the same Wi-Fi and the code is right.")
+                    _link.value = LinkState.Ended("Couldn't connect", "Couldn't reach the table. Check that both phones are on the same Wi-Fi and the code is right.")
                     break
                 }
                 if (everConnected) {
                     _link.value = LinkState.Reconnecting(attempt)
                     if (attempt > MAX_RECONNECT_ATTEMPTS) {
-                        _link.value = LinkState.Ended("Lost the connection to the table.")
+                        _link.value = LinkState.Ended("Connection lost", "Lost the connection to the table. If it's still running, you can join again.")
                         break
                     }
                 }
@@ -163,5 +165,7 @@ class ClientConnection(
         const val PING_EVERY_MS = 5000L
         const val FIRST_CONNECT_ATTEMPTS = 3
         const val MAX_RECONNECT_ATTEMPTS = 120 // about six minutes at 3 s
+        /** A full game's history fits comfortably; anything longer is not from a real host. */
+        private const val MAX_LINE = 4 * 1024 * 1024
     }
 }
