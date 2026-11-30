@@ -23,18 +23,35 @@ function randomId() {
 
 /** Loads the network modules only when online play is used (PeerJS is ~100 KB). */
 async function loadNet() {
-  const [host, client, transport] = await Promise.all([
+  const [host, client, transport, ice, config] = await Promise.all([
     import('./net/host.js'),
     import('./net/client.js'),
     import('./net/transport-peer.js'),
+    import('./net/ice.js'),
+    import('./net/ice-config.js'),
   ]);
   const peerOptions = devPeerOptions();
+  // One credential provider for the host and the guests alike.
+  const iceProvider = ice.createIceProvider({ endpoint: ice.iceEndpointFor(config.ICE_ENDPOINT) });
+  const forceRelay = relayOnly();
   return {
     HostSession: host.HostSession,
     ClientSession: client.ClientSession,
-    createTransport: () => transport.createPeerTransport(peerOptions ? { peerOptions } : {}),
+    iceProvider,
+    forceRelay,
+    createTransport: () => transport.createPeerTransport({ iceProvider, forceRelay, ...(peerOptions ? { peerOptions } : {}) }),
   };
 }
+
+/** `?relay=1`: every connection goes through the TURN relay (a diagnostic, and the relay test). */
+export function relayOnly() {
+  try {
+    return new URLSearchParams(location.search).get('relay') === '1';
+  } catch {
+    return false;
+  }
+}
+
 
 /**
  * Local testing only: on localhost, `?peer=127.0.0.1:9000` uses a local PeerJS server instead of
@@ -50,6 +67,15 @@ function devPeerOptions() {
   } catch {
     return null;
   }
+}
+
+/**
+ * Whether the online screen should say "Couldn't join" and show the join stage that failed: a
+ * join that ended without ever reaching the lobby. A player who was seated and later lost the
+ * table still has their last snapshot, and gets the plain "Connection lost" message instead.
+ */
+export function showsJoinFailure({ ended, snapshot, progress, link }) {
+  return !!(ended && !snapshot && progress && (link?.stage || progress.failed) && !progress.stages?.snapshot?.startsWith('ok'));
 }
 
 export class OnlineTable {
@@ -77,7 +103,11 @@ export class OnlineTable {
       /** A guest's move is on its way to the host. */
       pending: false,
       snapshot: null,
-      link: null, // client: {state, attempt?, title?, reason?}; host: {state:'open'|'reconnecting'|'error'|'closed', message?}
+      link: null, // client: {state, attempt?, title?, reason?, stage?}; host: {state:'open'|'reconnecting'|'error'|'closed', message?}
+      /** A guest's join steps: {attempt, stages: {lookup..snapshot: 'pending'|'active'|'ok'|'failed'}, failed, path, waiting}. */
+      progress: null,
+      /** Whether a TURN relay is available: {relay, error}; null until online play loads. */
+      ice: null,
       code: null,
       error: null,
       name: this.read(NAME_KEY) ?? '',
@@ -130,6 +160,7 @@ export class OnlineTable {
       const net = await this.load();
       if (gen !== this.gen) return; // left while loading
       session = new net.HostSession({ hostName, transport: net.createTransport(), storage: this.storage });
+      net.iceProvider.get().then((v) => { if (gen === this.gen) this.set({ ice: { relay: v.relay, error: v.error } }); });
       this.attachHost(session);
       const { code } = await session.open();
       if (gen !== this.gen || this.host !== session) return; // left while opening
@@ -256,7 +287,9 @@ export class OnlineTable {
     const name = this.state.name.trim() || 'Player';
     this.lastScreen = null;
     this.pendingFrom = null;
-    this.set({ role: 'client', error: null, link: { state: 'connecting' }, code, snapshot: null, pending: false, opening: false, resuming: false });
+    this.set({ role: 'client', error: null, link: { state: 'connecting' }, code, snapshot: null, pending: false, opening: false, resuming: false, progress: null });
+    mark('netPath', '');
+    mark('netFailed', '');
     try {
       const net = await this.load();
       if (gen !== this.gen || this.state.role !== 'client') return;
@@ -265,6 +298,14 @@ export class OnlineTable {
       this.client = session;
       this.clientTransport = transport;
       this.unsubs.push(session.subscribe((snap) => this.publish(snap)));
+      this.unsubs.push(session.onProgress((progress) => {
+        if (gen !== this.gen) return;
+        this.set({ progress });
+        mark('netPath', progress.path?.kind ?? '');
+        mark('netPathProtocol', progress.path?.protocol ?? '');
+        mark('netFailed', progress.failed?.stage ?? '');
+      }));
+      net.iceProvider.get().then((v) => { if (gen === this.gen) this.set({ ice: { relay: v.relay, error: v.error } }); });
       this.unsubs.push(session.onLink((link) => {
         if (gen !== this.gen) return;
         this.set({ link });
@@ -284,6 +325,14 @@ export class OnlineTable {
       this.teardown();
       this.set({ role: 'none', link: null, error: readable(e, "Couldn't load online play. Check your internet connection.") });
     }
+  }
+
+  /** "Try again" after a failed join: the same code, from the start. */
+  retryJoin() {
+    const code = this.state.code;
+    if (this.state.role !== 'client' || !code) return;
+    this.leave();
+    this.join(code);
   }
 
   /** Closes a guest's connection to the matchmaking service once its goodbye has gone out. */
@@ -345,7 +394,7 @@ export class OnlineTable {
     this.lastScreen = null;
     this.pendingFrom = null;
     clearTimeout(this.pendingTimer);
-    this.set({ role: 'none', opening: false, resuming: false, restoring: null, pending: false, snapshot: null, link: null, code: null, error: null });
+    this.set({ role: 'none', opening: false, resuming: false, restoring: null, pending: false, snapshot: null, link: null, code: null, error: null, progress: null });
   }
 
   clearError() {
@@ -385,6 +434,11 @@ export class OnlineTable {
     }
     this.set(answered ? { snapshot: s, pending: false } : { snapshot: s });
   }
+}
+
+/** Exposes connection facts on <html data-…> for end-to-end tests and remote debugging. */
+function mark(key, value) {
+  if (typeof document !== 'undefined') document.documentElement.dataset[key] = value;
 }
 
 /** Shows only messages written for players; a browser's own errors get the friendly fallback. */

@@ -8,6 +8,7 @@ import { ChooseScreen, GameOverScreen, ResultScreen, RoundIntroScreen } from './
 import { PeekArea, TableScreen } from './table.js';
 import { MAX_PLAYERS, MIN_PLAYERS, START_CHIP_OPTIONS, RAISE_EVERY_OPTIONS, player } from '../engine.js';
 import { indexOf } from './labels.js';
+import { showsJoinFailure } from '../online.js';
 
 /** A name that may be cut short, with "(you)" kept visible after it. */
 function NameWithYou({ name, you, cls }) {
@@ -18,8 +19,9 @@ function NameWithYou({ name, you, cls }) {
 
 /** Everything for online play; `onExit` returns to the main menu. */
 export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backRef }) {
-  const { role, snapshot: s, link, code, error, name, opening, resuming, restoring, pending } = state;
+  const { role, snapshot: s, link, code, error, name, opening, resuming, restoring, pending, progress, ice } = state;
   const [joining, setJoining] = useState(!!initialJoin);
+  const [checking, setChecking] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [joinCode, setJoinCode] = useState(initialJoin ?? '');
   // A join link that arrives while this screen is already showing.
@@ -38,7 +40,8 @@ export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backR
 
   // The app's back button / gesture.
   if (backRef) backRef.current = () => {
-    if (restoring) table.cancelRestore();
+    if (checking) setChecking(false);
+    else if (restoring) table.cancelRestore();
     else if (confirmLeave) setConfirmLeave(false);
     else if (ended) table.leave();
     else if (role === 'none' && joining) { onConsumeJoin?.(); setJoining(false); }
@@ -47,19 +50,28 @@ export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backR
   };
 
   let body;
-  if (restoring && role === 'none') {
+  if (checking) {
+    body = html`<${ConnectionCheckScreen} onBack=${() => setChecking(false)} />`;
+  } else if (restoring && role === 'none') {
     body = html`<${NetMessageScreen} busy title=${restoring === 'host' ? 'Reopening your table…' : 'Rejoining the table…'}
       body="" onBack=${() => table.cancelRestore()} />`;
+  } else if (showsJoinFailure({ ended, snapshot: s, progress, link })) {
+    // A join that never reached the lobby: show which step failed.
+    body = html`<${JoinFailedScreen} link=${link} progress=${progress} code=${code} ice=${ice}
+      onRetry=${() => table.retryJoin()} onCheck=${() => setChecking(true)} onBack=${() => table.leave()} />`;
   } else if (ended) {
     body = html`<${NetMessageScreen} title=${link.state === 'refused' ? "Couldn't join" : link.title || 'Table closed'}
       body=${link.reason || ''} onBack=${() => table.leave()} />`;
   } else if (role === 'none' && !joining) {
     body = html`<${NetHomeScreen} name=${name} onName=${(n) => table.setName(n)} onHost=${() => table.openTable()}
-      onJoin=${() => setJoining(true)} onBack=${onExit} error=${error} onDismissError=${() => table.clearError()} />`;
+      onJoin=${() => setJoining(true)} onBack=${onExit} error=${error} onDismissError=${() => table.clearError()}
+      onCheck=${() => setChecking(true)} />`;
   } else if (role === 'none') {
     body = html`<${JoinScreen} name=${name} onName=${(n) => table.setName(n)} code=${joinCode} onCode=${setJoinCode}
       onJoin=${(c) => { onConsumeJoin?.(); table.join(c); }} onBack=${() => { onConsumeJoin?.(); setJoining(false); }}
       error=${error} onDismissError=${() => table.clearError()} />`;
+  } else if (role === 'client' && !s) {
+    body = html`<${JoinProgressScreen} code=${code} progress=${progress} onBack=${() => table.leave()} />`;
   } else if (!s || (role === 'host' && opening && !resuming)) {
     const hostErr = role === 'host' && link?.state === 'error';
     body = html`<${NetMessageScreen} busy=${!hostErr}
@@ -67,7 +79,8 @@ export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backR
       body=${hostErr ? link.message || '' : role === 'host' ? 'Connecting to the matchmaking service.' : (opening ? '' : 'Looking for the table…')}
       onBack=${() => table.leave()} />`;
   } else if (s.stage === 'LOBBY') {
-    body = html`<${LobbyScreen} s=${s} isHost=${role === 'host'} code=${code} table=${table} onBack=${leaveTable} />`;
+    body = html`<${LobbyScreen} s=${s} isHost=${role === 'host'} code=${code} table=${table} onBack=${leaveTable}
+      ready=${role === 'host' && link?.state === 'open'} hostLink=${role === 'host' ? link : null} ice=${ice} path=${role === 'client' ? progress?.path : null} />`;
   } else {
     body = html`<${NetGame} s=${s} isHost=${role === 'host'} table=${table} busy=${!!pending} />`;
   }
@@ -111,7 +124,7 @@ function OptionCard({ title, body, enabled, onClick, testid, icon }) {
   </button>`;
 }
 
-function NetHomeScreen({ name, onName, onHost, onJoin, onBack, error, onDismissError }) {
+function NetHomeScreen({ name, onName, onHost, onJoin, onBack, error, onDismissError, onCheck }) {
   const ok = name.trim().length > 0;
   return html`<section class="screen" data-testid="net_home">
     <${TopBar} title="Everyone's phones" onBack=${onBack} />
@@ -125,6 +138,7 @@ function NetHomeScreen({ name, onName, onHost, onJoin, onBack, error, onDismissE
           icon=${html`<span class="row"><${CardBack} w=${26} /><span style=${{ marginLeft: '-12px' }}><${NumberCard} value=${7} w=${26} /></span></span>`} />
       </div>
       ${!ok && html`<p class="body-s c-faint mt-10">Enter your name to continue.</p>`}
+      <button type="button" class="link-btn mt-16" onClick=${onCheck} data-testid="check_connection">Check this phone's connection</button>
       <div class="mt-24"></div>
     </div>
     ${error && html`<${Dialog} title="Something went wrong" body=${error} confirm="OK" confirmColor="var(--gold)" cancel=${null} onConfirm=${onDismissError} onCancel=${onDismissError} />`}
@@ -185,9 +199,10 @@ function QrCode({ text }) {
   </div>`;
 }
 
-function LobbyScreen({ s, isHost, code, table, onBack }) {
+function LobbyScreen({ s, isHost, code, table, onBack, ready = false, hostLink = null, ice = null, path = null }) {
   const t = s.table;
-  const link = code ? `${location.origin}${location.pathname}#join=${code}` : null;
+  // The page's own settings (e.g. ?relay=1) travel with the link.
+  const link = code ? `${location.origin}${location.pathname}${location.search}#join=${code}` : null;
   const [copied, setCopied] = useState(false);
   const share = async () => {
     if (!link) return;
@@ -204,10 +219,12 @@ function LobbyScreen({ s, isHost, code, table, onBack }) {
             <${Eyebrow}>Table code<//>
             <div class="num gold-text mt-6 selectable" style=${{ fontSize: '38px', fontWeight: 900, letterSpacing: '0.16em' }} data-testid="code">${code ?? '…'}</div>
             ${link && html`<div class="mt-12"><${QrCode} text=${link} /></div>`}
+            <${ReadyBadge} ready=${ready} message=${hostLink?.message} />
             <p class="body-s c-dim mt-12">Others scan the QR code with their camera, or open this page and tap <b>Join a table</b>.</p>
             <div class="mt-12" style=${{ width: '100%' }}><${Button} kind="secondary" wide onClick=${share} testid="share">${copied ? 'Link copied' : 'Share link'}<//></div>
           <//>`
-        : html`<p class="body-l c-dim mt-8">You're in. ${t.hostName} will start the game when everyone has joined.</p>`}
+        : html`<p class="body-l c-dim mt-8">You're in. ${t.hostName} will start the game when everyone has joined.</p>
+          ${path && html`<p class="body-s c-faint mt-6" data-testid="path_note">${path.kind === 'relay' ? 'Connected through the relay.' : 'Connected directly to the host.'}</p>`}`}
       <div class="row mt-20">
         <div class="grow"><${Eyebrow}>Players · ${t.players.length} of ${MAX_PLAYERS}<//></div>
         ${isHost && t.players.length > 1 && html`<button type="button" class="link-btn" onClick=${() => table.shuffleSeats()}>Shuffle seats</button>`}
@@ -345,5 +362,164 @@ function NetMessageScreen({ title, body, onBack, busy = false }) {
       ${body && html`<p class="body-l c-dim mt-10">${body}</p>`}
     </div>
     <div class="bottom-bar" style=${{ paddingLeft: 0, paddingRight: 0 }}><${Button} kind="secondary" wide onClick=${onBack} testid="net_back">${busy ? 'Cancel' : 'Back'}<//></div>
+  </section>`;
+}
+
+// ---------------------------------------------------------------- joining: progress and failures
+
+const STAGE_LABELS = {
+  lookup: 'Finding the table',
+  negotiate: 'Connecting the two phones',
+  channel: 'Opening the game channel',
+  hello: 'Asking to join',
+  snapshot: 'Receiving the lobby',
+};
+const STAGE_ORDER = ['lookup', 'negotiate', 'channel', 'hello', 'snapshot'];
+
+/** The join steps with a mark for each: done, in progress, failed or still to come. */
+function StageList({ progress }) {
+  const stages = progress?.stages ?? {};
+  return html`<ol class="stage-list" data-testid="join_progress">
+    ${STAGE_ORDER.map((st) => {
+      const state = stages[st] ?? 'pending';
+      return html`<li class=${`stage ${state}`} data-testid=${`stage_${st}`} data-state=${state}>
+        <span class="stage-mark" aria-hidden="true">${state === 'ok' ? '✓' : state === 'failed' ? '✗' : state === 'active' ? html`<${PulseDot} />` : '·'}</span>
+        <span class="stage-label">${STAGE_LABELS[st]}</span>
+        <span class="sr-only">${state === 'ok' ? 'done' : state === 'failed' ? 'failed' : state === 'active' ? 'in progress' : 'not started'}</span>
+      </li>`;
+    })}
+  </ol>`;
+}
+
+function JoinProgressScreen({ code, progress, onBack }) {
+  const waiting = progress?.waiting;
+  return html`<section class="screen" data-testid="join_progress_screen">
+    <${TopBar} title="Joining" onBack=${onBack} />
+    <div class="scroll pad">
+      <${Eyebrow}>Table ${code ?? ''}<//>
+      <h2 class="headline-s mt-4">${waiting ? 'Waiting for the table…' : 'Joining the table…'}</h2>
+      <p class="body-m c-dim mt-8" role="status">
+        ${waiting
+          ? "The table isn't online right now. The host's phone may be asleep or reconnecting: ask them to open the game. This phone keeps trying."
+          : 'This usually takes a few seconds.'}
+      </p>
+      <div class="mt-18"><${StageList} progress=${progress} /></div>
+      ${progress?.attempt > 1 && html`<p class="body-s c-faint mt-12">Attempt ${progress.attempt}</p>`}
+      <div class="mt-24"></div>
+    </div>
+    <div class="bottom-bar"><${Button} kind="secondary" wide onClick=${onBack} testid="net_back">Cancel<//></div>
+  </section>`;
+}
+
+/** Plain-text details a player can send to the host when a join fails. */
+function failureDetails({ link, progress, code, ice }) {
+  const lines = [
+    `Hit, Stay join failure (${new Date().toISOString()})`,
+    `Table: ${code ?? '?'}`,
+    `Stopped at: ${STAGE_LABELS[link?.stage ?? progress?.failed?.stage] ?? 'unknown'} (${link?.code ?? progress?.failed?.code ?? 'no code'})`,
+    `Steps: ${STAGE_ORDER.map((st) => `${st}=${progress?.stages?.[st] ?? '?'}`).join(', ')}`,
+    `Attempts: ${progress?.attempt ?? '?'}`,
+    `Relay: ${ice ? (ice.relay ? 'available' : `not available (${ice.error ?? 'unknown'})`) : 'unknown'}${relayParam() ? ', relay-only test mode' : ''}`,
+    `Browser: ${navigator.userAgent}`,
+  ];
+  return lines.join('\n');
+}
+
+const relayParam = () => {
+  try {
+    return new URLSearchParams(location.search).get('relay') === '1';
+  } catch {
+    return false;
+  }
+};
+
+function JoinFailedScreen({ link, progress, code, ice, onRetry, onCheck, onBack }) {
+  const failedStage = link?.stage ?? progress?.failed?.stage ?? null;
+  const [copied, setCopied] = useState(false);
+  const copy = async () => {
+    try {
+      await navigator.clipboard.writeText(failureDetails({ link, progress, code, ice }));
+      setCopied(true);
+      setTimeout(() => setCopied(false), 1800);
+    } catch { /* no clipboard */ }
+  };
+  return html`<section class="screen" data-testid="join_failed">
+    <${TopBar} title="Couldn't join" onBack=${onBack} />
+    <div class="scroll pad">
+      <${Eyebrow}>Table ${code ?? ''}<//>
+      <h2 class="headline-s mt-4" data-testid="failed_stage" data-stage=${failedStage ?? ''}>
+        Stopped at: ${STAGE_LABELS[failedStage] ?? 'joining'}
+      </h2>
+      <p class="body-m c-dim mt-8">${link?.reason ?? ''}</p>
+      ${failedStage === 'negotiate' && ice && !ice.relay && html`<p class="body-s c-faint mt-8">The relay that connects phones on networks that block direct connections isn't available right now.</p>`}
+      <div class="mt-18"><${StageList} progress=${progress} /></div>
+      <div class="col mt-18" style=${{ gap: '8px', alignItems: 'flex-start' }}>
+        <button type="button" class="link-btn" onClick=${copy} data-testid="copy_details">${copied ? 'Details copied' : 'Copy details for the host'}</button>
+        <button type="button" class="link-btn" onClick=${onCheck}>Check this phone's connection</button>
+      </div>
+      <div class="mt-24"></div>
+    </div>
+    <div class="bottom-bar">
+      <${Button} wide onClick=${onRetry} testid="retry_join">Try again<//>
+      <${Button} kind="secondary" wide accent="var(--text-dim)" onClick=${onBack}>Back<//>
+    </div>
+  </section>`;
+}
+
+/** The host's lobby: whether players can find the table right now. */
+function ReadyBadge({ ready, message }) {
+  return html`<div class=${`ready-badge mt-12${ready ? ' on' : ''}`} data-testid="host_ready" data-ready=${ready ? '1' : '0'} role="status">
+    <${PulseDot} color=${ready ? 'var(--mint)' : 'var(--gold)'} />
+    <span>${ready ? 'Ready for players to join' : message || 'Getting the table online…'}</span>
+  </div>`;
+}
+
+// ---------------------------------------------------------------- connection check
+
+const CHECK_LABELS = {
+  config: 'Relay credentials',
+  stun: 'Public address (STUN)',
+  relayUdp: 'Relay over UDP',
+  relayTcp: 'Relay over TCP',
+  relayTls: 'Relay over TLS (port 443)',
+};
+
+/** Runs the same checks as a WebRTC test page: STUN and each relay transport, on this phone's network. */
+function ConnectionCheckScreen({ onBack }) {
+  const [results, setResults] = useState(null);
+  const [running, setRunning] = useState(false);
+  const run = async () => {
+    setRunning(true);
+    setResults({});
+    try {
+      const { runConnectionCheck } = await import('../net/diagnostics.js');
+      await runConnectionCheck((key, r) => setResults((prev) => ({ ...prev, [key]: r })));
+    } catch (e) {
+      setResults((prev) => ({ ...prev, config: { ok: false, detail: String(e?.message ?? e) } }));
+    } finally {
+      setRunning(false);
+    }
+  };
+  useEffect(() => { run(); }, []);
+  return html`<section class="screen" data-testid="connection_check">
+    <${TopBar} title="Connection check" onBack=${onBack} />
+    <div class="scroll pad">
+      <p class="body-m c-dim mt-8">Checks whether this phone can reach the services online play uses. Run it on each phone that has trouble joining.</p>
+      <div class="mt-18"><ol class="stage-list">
+        ${Object.keys(CHECK_LABELS).map((k) => {
+          const r = results?.[k];
+          const state = !r ? (running ? 'active' : 'pending') : r.ok ? 'ok' : r.skipped ? 'pending' : 'failed';
+          return html`<li class=${`stage ${state}`} data-testid=${`check_${k}`} data-state=${state}>
+            <span class="stage-mark" aria-hidden="true">${state === 'ok' ? '✓' : state === 'failed' ? '✗' : state === 'active' ? html`<${PulseDot} />` : '·'}</span>
+            <span class="col" style=${{ minWidth: 0 }}>
+              <span class="stage-label">${CHECK_LABELS[k]}</span>
+              ${r?.detail && html`<span class="body-s c-faint">${r.detail}</span>`}
+            </span>
+          </li>`;
+        })}
+      </ol></div>
+      <div class="mt-24"></div>
+    </div>
+    <div class="bottom-bar"><${Button} kind="secondary" wide disabled=${running} onClick=${run}>${running ? 'Checking…' : 'Check again'}<//></div>
   </section>`;
 }

@@ -10,6 +10,10 @@ const sleep = (ms) => new Promise((resolve) => setTimeout(resolve, ms));
 export class MemoryNetwork {
   constructor({ latency = 1 } = {}) {
     this.latency = latency;
+    /** Test control: WebRTC finds no network path (connect fails at the 'negotiate' stage). */
+    this.noPath = false;
+    /** Test control: links report being routed through a relay. */
+    this.relay = false;
     /** id -> MemoryListener */
     this.registry = new Map();
   }
@@ -55,11 +59,22 @@ class MemoryTransport {
     return l.api;
   }
 
-  async connect(id, { maxMessageChars = Infinity } = {}) {
+  async connect(id, { maxMessageChars = Infinity, onStage = () => {} } = {}) {
+    onStage('lookup', 'active');
     await sleep(this.#net.latency);
-    this.#check();
+    try {
+      this.#check();
+    } catch (e) {
+      e.stage = 'lookup';
+      throw e;
+    }
     const l = this.#net.registry.get(id);
-    if (l == null || l.dead) throw new TransportError(ErrorCode.NOT_FOUND, 'No table with that code is open.');
+    if (l == null || l.dead) throw new TransportError(ErrorCode.NOT_FOUND, 'No table with that code is online.', 'lookup');
+    onStage('lookup', 'ok');
+    onStage('negotiate', 'active');
+    if (this.#net.noPath) throw new TransportError(ErrorCode.NO_PATH, "The phones couldn't find a network path to each other.", 'negotiate');
+    onStage('negotiate', 'ok');
+    onStage('channel', 'active');
     const mine = new MemoryLink(this.#net, maxMessageChars, (x) => this.#links.delete(x));
     const theirs = new MemoryLink(this.#net, l.maxMessageChars, (x) => l.owner._forget(x));
     mine.other = theirs;
@@ -68,6 +83,10 @@ class MemoryTransport {
     l.owner._adopt(theirs);
     // The host learns about the link at about the same time the phone's end opens.
     setTimeout(() => l.accept(theirs), this.#net.latency);
+    const path = { kind: this.#net.relay ? 'relay' : 'direct', local: this.#net.relay ? 'relay' : 'host', remote: 'host', protocol: 'udp' };
+    mine.api.path = path;
+    theirs.api.path = path;
+    onStage('channel', 'ok', { path });
     return mine.api;
   }
 

@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createPeerTransport, loadPeerJS, ICE_SERVERS } from '../../hit-stay/js/net/transport-peer.js';
+import { createPeerTransport, loadPeerJS, nextIceCheck } from '../../hit-stay/js/net/transport-peer.js';
+import { STUN_SERVERS } from '../../hit-stay/js/net/ice.js';
 import { MemoryNetwork } from '../../hit-stay/js/net/transport-memory.js';
 import { ErrorCode } from '../../hit-stay/js/net/transport.js';
 import { HostSession } from '../../hit-stay/js/net/host.js';
@@ -49,6 +50,8 @@ const CHANNEL_LIMIT = 16 * 1024;
 class FakeBroker {
   constructor() {
     this.ids = new Map();
+    /** Peers whose old registration the server still holds (their next socket gets no 'open'). */
+    this.stale = new Set();
     this.created = [];
     this.nextId = 0;
     const broker = this;
@@ -68,8 +71,9 @@ class FakeBroker {
         this.lastServerId = null;
         this.connections = [];
         this.reconnects = 0;
+        this.wsOpen = false; // the signalling socket is up (whether or not the server confirmed)
         broker.created.push(this);
-        setTimeout(() => broker.register(this), 1);
+        setTimeout(() => broker.register(this), broker.handshakeMs ?? 1);
       }
       connect(id, opts) {
         if (this.disconnected) return undefined;
@@ -78,18 +82,28 @@ class FakeBroker {
         setTimeout(() => broker.offer(this, dc), 1);
         return dc;
       }
+      get socket() {
+        return { _wsOpen: () => this.wsOpen };
+      }
       reconnect() {
         if (this.destroyed) throw new Error('destroyed');
         if (!this.disconnected) return;
         this.disconnected = false;
         this.reconnects++;
-        setTimeout(() => broker.register(this), 1);
+        setTimeout(() => broker.register(this), broker.handshakeMs ?? 1);
       }
       disconnect() {
         if (this.disconnected) return;
         this.disconnected = true;
         this.open = false;
-        if (broker.ids.get(this.wanted) === this) broker.ids.delete(this.wanted);
+        this.wsOpen = false;
+        if (broker.ids.get(this.wanted) === this) {
+          // The close never reached the server (the socket was already dead): it keeps the id.
+          if (broker.lingerOnce) {
+            broker.lingerOnce = false;
+            broker.stale.add(this);
+          } else broker.ids.delete(this.wanted);
+        }
         this.emit('disconnected', this.wanted);
       }
       destroy() {
@@ -109,6 +123,10 @@ class FakeBroker {
 
   register(peer) {
     if (peer.destroyed || peer.disconnected) return;
+    peer.wsOpen = true;
+    // Like PeerServer: a socket with the same id and token joins the old registration, and no
+    // OPEN is sent. Offers still arrive.
+    if (this.stale.delete(peer)) return;
     const holder = this.ids.get(peer.wanted);
     if (holder && holder !== peer) return peer.abort('unavailable-id', `ID "${peer.wanted}" is taken`);
     if (this.down) return peer.abort('network', 'Lost connection to server.');
@@ -121,17 +139,27 @@ class FakeBroker {
 
   offer(from, dc) {
     const target = this.ids.get(dc.peer);
-    if (!target || !target.open) {
+    if (!target || target.disconnected || target.destroyed) {
       from.emit('error', Object.assign(new Error(`Could not connect to peer ${dc.peer}`), { type: 'peer-unavailable' }));
       return;
     }
+    // A registered table whose phone is frozen in the background never answers.
+    if (this.silent) return;
     const remote = new FakeConnection(target, from.id, dc.serialization);
     target.connections.push(remote);
     dc.other = remote;
     remote.other = dc;
     target.emit('connection', remote);
+    dc.peerConnection.relay = remote.peerConnection.relay = !!this.relay;
+    dc.peerConnection.answered();
+    dc.peerConnection.ice('checking');
+    if (this.noPath) {
+      setTimeout(() => dc.peerConnection.ice('failed'), 1);
+      return;
+    }
     setTimeout(() => {
       if (remote.closedForGood) return; // the answering side refused it
+      dc.peerConnection.ice('connected');
       remote.setOpen();
       dc.setOpen();
     }, 1);
@@ -144,6 +172,49 @@ class FakeBroker {
   }
 }
 
+/** Just enough of RTCPeerConnection for the transport's stage tracking and path detection. */
+class FakePC {
+  #handlers = new Map();
+  constructor(config) {
+    this.config = config;
+    this.signalingState = 'have-local-offer';
+    this.remoteDescription = null;
+    this.iceConnectionState = 'new';
+    this.relay = false;
+  }
+  addEventListener(ev, fn) {
+    if (!this.#handlers.has(ev)) this.#handlers.set(ev, new Set());
+    this.#handlers.get(ev).add(fn);
+  }
+  removeEventListener(ev, fn) {
+    this.#handlers.get(ev)?.delete(fn);
+  }
+  fire(ev) {
+    for (const fn of [...(this.#handlers.get(ev) ?? [])]) fn();
+  }
+  answered() {
+    this.signalingState = 'stable';
+    this.remoteDescription = { type: 'answer' };
+    this.fire('signalingstatechange');
+  }
+  ice(state) {
+    this.iceConnectionState = state;
+    // PeerJS's own handler (set first, as oniceconnectionstatechange) reports failure on the data
+    // connection before anyone else's listener runs.
+    if (state === 'failed') this.onFailed?.();
+    this.fire('iceconnectionstatechange');
+  }
+  async getStats() {
+    const kind = this.relay || this.config?.iceTransportPolicy === 'relay' ? 'relay' : 'srflx';
+    return new Map([
+      ['T', { type: 'transport', selectedCandidatePairId: 'P' }],
+      ['P', { type: 'candidate-pair', localCandidateId: 'L', remoteCandidateId: 'R', state: 'succeeded' }],
+      ['L', { type: 'local-candidate', candidateType: kind, protocol: 'udp', relayProtocol: kind === 'relay' ? 'tls' : undefined }],
+      ['R', { type: 'remote-candidate', candidateType: 'srflx' }],
+    ]);
+  }
+}
+
 class FakeConnection extends Emitter {
   constructor(provider, peer, serialization) {
     super();
@@ -153,6 +224,12 @@ class FakeConnection extends Emitter {
     this.open = false;
     this.other = null;
     this.sentFrames = 0;
+    // PeerJS builds each connection's RTCPeerConnection from the provider's options.config.
+    this.peerConnection = new FakePC(provider.options?.config);
+    this.peerConnection.onFailed = () => {
+      this.emit('error', Object.assign(new Error(`Negotiation of connection to ${peer} failed.`), { type: 'negotiation-failed' }));
+      this.close();
+    };
   }
   setOpen() {
     if (this.closedForGood) return;
@@ -192,7 +269,10 @@ test('links carry long messages whole and in order over size-limited channels', 
   const listener = await hostSide.listen('hs1-ABCDEF');
   assert.equal(listener.id, 'hs1-ABCDEF');
   const hostPeer = broker.created[0];
-  assert.deepEqual(hostPeer.options.config.iceServers, ICE_SERVERS);
+  // Without a credential provider: STUN only, and no relay.
+  assert.deepEqual(hostPeer.options.config.iceServers, STUN_SERVERS);
+  assert.equal(hostPeer.options.config.iceTransportPolicy, 'all');
+  assert.ok(!JSON.stringify(hostPeer.options).includes('peerjs.com'), 'no PeerJS relay hosts');
   assert.equal(hostPeer.options.debug, 0);
   const incoming = [];
   listener.onConnection((link) => incoming.push(link));
@@ -408,4 +488,304 @@ test('memory links: ordered, asynchronous, closing is heard after what was sent'
   (await b.connect('hs1-MEMORY')).close();
   l.close();
   assert.equal(net.isListening('hs1-MEMORY'), false);
+});
+
+// ---------------------------------------------------------------- relay credentials and join stages
+
+/** A credential provider like ice.js's, handing out numbered credentials. */
+function fakeIce() {
+  let n = 0;
+  return {
+    calls: 0,
+    async get() {
+      this.calls++;
+      n++;
+      return {
+        relay: true,
+        iceServers: [...STUN_SERVERS, { urls: ['turn:turn.example:3478?transport=udp', 'turns:turn.example:443?transport=tcp'], username: `user-${n}`, credential: `pass-${n}` }],
+      };
+    },
+  };
+}
+
+const userOf = (config) => config.iceServers.find((s) => s.username)?.username;
+
+test('host and guest use the relay credentials; the host renews them in place', async (t) => {
+  const broker = new FakeBroker();
+  const ice = fakeIce();
+  const hostSide = fakeTransport(broker, { iceProvider: ice, iceRefreshMs: 30 });
+  const phoneSide = fakeTransport(broker, { iceProvider: ice });
+  t.after(() => {
+    hostSide.destroy();
+    phoneSide.destroy();
+  });
+  await hostSide.listen('hs1-RELAYS');
+  const hostPeer = broker.created[0];
+  assert.equal(userOf(hostPeer.options.config), 'user-1');
+  // New incoming connections read options.config, so renewing it there keeps the host joinable,
+  // again and again.
+  await until(() => Number(userOf(hostPeer.options.config).slice(5)) >= 4, 'host credentials renewed repeatedly', 2000);
+  await phoneSide.connect('hs1-RELAYS', { timeoutMs: 1000 });
+  const phonePeer = broker.created.find((p) => p.wanted.startsWith('random-'));
+  assert.match(userOf(phonePeer.options.config), /^user-\d+$/);
+  assert.ok(phonePeer.options.config.iceServers.some((s) => s.urls.some((u) => u.startsWith('turns:') && u.includes(':443'))));
+});
+
+test('forceRelay makes every connection relay-only, and the link reports the relay path', async (t) => {
+  const broker = new FakeBroker();
+  const ice = fakeIce();
+  const hostSide = fakeTransport(broker, { iceProvider: ice, forceRelay: true });
+  const phoneSide = fakeTransport(broker, { iceProvider: ice, forceRelay: true });
+  t.after(() => {
+    hostSide.destroy();
+    phoneSide.destroy();
+  });
+  await hostSide.listen('hs1-FORCED');
+  assert.equal(broker.created[0].options.config.iceTransportPolicy, 'relay');
+  const stages = [];
+  const link = await phoneSide.connect('hs1-FORCED', { timeoutMs: 1000, onStage: (s, st, info) => stages.push([s, st, info?.path?.kind]) });
+  assert.equal(link.path.kind, 'relay');
+  assert.deepEqual(stages, [
+    ['lookup', 'active', undefined],
+    ['lookup', 'ok', undefined],
+    ['negotiate', 'active', undefined],
+    ['negotiate', 'ok', undefined],
+    ['channel', 'active', undefined],
+    ['channel', 'ok', 'relay'],
+  ]);
+});
+
+test('connect failures say which stage failed', async (t) => {
+  const broker = new FakeBroker();
+  const hostSide = fakeTransport(broker);
+  const phoneSide = fakeTransport(broker);
+  t.after(() => {
+    hostSide.destroy();
+    phoneSide.destroy();
+  });
+  await hostSide.listen('hs1-STAGES');
+  // No such table: the room lookup fails.
+  await assert.rejects(phoneSide.connect('hs1-NOBODY', { timeoutMs: 500 }), (e) => e.code === ErrorCode.NOT_FOUND && e.stage === 'lookup');
+  // The table is registered but its phone doesn't answer: still the lookup stage.
+  broker.silent = true;
+  await assert.rejects(phoneSide.connect('hs1-STAGES', { timeoutMs: 200 }), (e) => e.code === ErrorCode.NO_ANSWER && e.stage === 'lookup');
+  broker.silent = false;
+  // The host answers but WebRTC finds no path: the negotiation stage.
+  broker.noPath = true;
+  await assert.rejects(phoneSide.connect('hs1-STAGES', { timeoutMs: 500 }), (e) => e.code === ErrorCode.NO_PATH && e.stage === 'negotiate');
+  broker.noPath = false;
+  // The matchmaking service can't be reached: lookup, before any connection is made.
+  broker.down = true;
+  const other = fakeTransport(broker);
+  t.after(() => other.destroy());
+  await assert.rejects(other.connect('hs1-STAGES', { timeoutMs: 300 }), (e) => e.stage === 'lookup');
+});
+
+test('ICE failure is a missing network path, even though PeerJS reports it first', async (t) => {
+  const broker = new FakeBroker();
+  const hostSide = fakeTransport(broker);
+  const phoneSide = fakeTransport(broker);
+  t.after(() => {
+    hostSide.destroy();
+    phoneSide.destroy();
+  });
+  await hostSide.listen('hs1-NOPATH');
+  broker.noPath = true;
+  const stages = [];
+  await assert.rejects(
+    phoneSide.connect('hs1-NOPATH', { timeoutMs: 2000, onStage: (s, st) => stages.push(`${s}:${st}`) }),
+    (e) => e.code === ErrorCode.NO_PATH && e.stage === 'negotiate',
+  );
+  assert.deepEqual(stages, ['lookup:active', 'lookup:ok', 'negotiate:active']);
+});
+
+test('a host re-registered onto its old registration (no open) registers afresh', async (t) => {
+  const broker = new FakeBroker();
+  const hostSide = fakeTransport(broker, { reregisterConfirmMs: 60 });
+  const phoneSide = fakeTransport(broker);
+  t.after(() => {
+    hostSide.destroy();
+    phoneSide.destroy();
+  });
+  const listener = await hostSide.listen('hs1-LINGER');
+  const statuses = [];
+  listener.onStatus((s) => statuses.push(s.state));
+  const hostPeer = broker.created[0];
+  broker.lingerOnce = true;
+  broker.dropSignalling(hostPeer);
+  await until(() => statuses.at(-1) === 'open', 'host confirmed again', 3000);
+  assert.ok(hostPeer.reconnects >= 2, `reconnects ${hostPeer.reconnects}`);
+  assert.equal(broker.ids.get('hs1-LINGER'), hostPeer);
+  (await phoneSide.connect('hs1-LINGER', { timeoutMs: 1000 })).close();
+});
+
+test('a phone whose own registration dropped gets a new one for its next join', async (t) => {
+  const broker = new FakeBroker();
+  const hostSide = fakeTransport(broker);
+  const phoneSide = fakeTransport(broker);
+  t.after(() => {
+    hostSide.destroy();
+    phoneSide.destroy();
+  });
+  await hostSide.listen('hs1-PHONEX');
+  (await phoneSide.connect('hs1-PHONEX', { timeoutMs: 1000 })).close();
+  const first = broker.created.find((p) => p.wanted.startsWith('random-'));
+  broker.lingerOnce = true; // the server would keep it, and never confirm a reconnect
+  broker.dropSignalling(first);
+  (await phoneSide.connect('hs1-PHONEX', { timeoutMs: 1000 })).close();
+  const phones = broker.created.filter((p) => p.wanted.startsWith('random-'));
+  assert.equal(phones.length, 2);
+  assert.ok(first.destroyed);
+});
+
+test('a phone that leaves while its credentials load never registers', async (t) => {
+  const broker = new FakeBroker();
+  let release;
+  const slowIce = { get: () => new Promise((r) => (release = () => r({ iceServers: STUN_SERVERS, relay: false, error: 'not-configured' }))) };
+  const phoneSide = fakeTransport(broker, { iceProvider: slowIce });
+  const attempt = phoneSide.connect('hs1-ANYONE', { timeoutMs: 1000 });
+  await until(() => release, 'credentials requested');
+  phoneSide.destroy();
+  release();
+  await assert.rejects(attempt, (e) => e.code === ErrorCode.CLOSED);
+  await sleep(20);
+  assert.equal(broker.created.length, 0, 'no Peer was made after destroy');
+});
+
+test('the connect deadline counts from the call, reaching the service included', async (t) => {
+  const broker = new FakeBroker();
+  const slowIce = { get: () => sleep(300).then(() => ({ iceServers: STUN_SERVERS, relay: false, error: 'not-configured' })) };
+  const hostSide = fakeTransport(broker);
+  const phoneSide = fakeTransport(broker, { iceProvider: slowIce });
+  t.after(() => {
+    hostSide.destroy();
+    phoneSide.destroy();
+  });
+  await hostSide.listen('hs1-DEADLN');
+  broker.silent = true;
+  const start = Date.now();
+  await assert.rejects(phoneSide.connect('hs1-DEADLN', { timeoutMs: 500 }), (e) => e.code === ErrorCode.NO_ANSWER);
+  const took = Date.now() - start;
+  assert.ok(took < 800, `gave up after ${took} ms, not timeoutMs after reaching the service`);
+});
+
+test('when a host checks its relay credentials again', () => {
+  const now = 1_000_000;
+  const relay = (inMs) => ({ relay: true, expiresAt: now + inMs, iceServers: [] });
+  const min = 60_000;
+  // Long-lived credentials: the regular interval.
+  assert.equal(nextIceCheck(relay(12 * 3600_000), 10 * min, now), 10 * min);
+  // Short-lived: half their remaining life, so they're renewed before they expire...
+  assert.equal(nextIceCheck(relay(8 * min), 10 * min, now), 4 * min);
+  // ...but not more often than every 30 s.
+  assert.equal(nextIceCheck(relay(10_000), 10 * min, now), 30_000);
+  // A failed request is retried after a minute, not the full interval.
+  assert.equal(nextIceCheck({ relay: false, error: 'timeout', iceServers: [] }, 10 * min, now), min);
+  assert.equal(nextIceCheck(null, 10 * min, now), min);
+  // No relay configured: nothing to renew sooner.
+  assert.equal(nextIceCheck({ relay: false, error: 'not-configured', iceServers: [] }, 10 * min, now), 10 * min);
+  // Credentials without an expiry: the regular interval.
+  assert.equal(nextIceCheck({ relay: true, iceServers: [] }, 10 * min, now), 10 * min);
+});
+
+test('a host comes back from the background registered again, even if its socket looked fine', async (t) => {
+  // A browser page: hidden and shown again, with the clock moved on while it was away.
+  const realNow = Date.now;
+  let skew = 0;
+  Date.now = () => realNow() + skew;
+  const doc = Object.assign(new EventTarget(), { visibilityState: 'visible' });
+  globalThis.window = new EventTarget();
+  globalThis.document = doc;
+  const show = (state) => {
+    doc.visibilityState = state;
+    doc.dispatchEvent(new Event('visibilitychange'));
+  };
+  const broker = new FakeBroker();
+  const hostSide = fakeTransport(broker);
+  const phoneSide = fakeTransport(broker);
+  t.after(() => {
+    hostSide.destroy();
+    phoneSide.destroy();
+  });
+  t.after(() => {
+    Date.now = realNow;
+    delete globalThis.window;
+    delete globalThis.document;
+  });
+  const listener = await hostSide.listen('hs1-WOKEUP');
+  const statuses = [];
+  listener.onStatus((s) => statuses.push(s.state));
+  const hostPeer = broker.created[0];
+
+  // A short trip away with the socket fine: nothing to do.
+  show('hidden');
+  skew += 2000;
+  show('visible');
+  await sleep(30);
+  assert.deepEqual(statuses, []);
+  assert.equal(hostPeer.reconnects, 0);
+
+  // The service dropped the table while the phone was in the background, without the socket
+  // noticing: new players can't find it.
+  show('hidden');
+  broker.ids.delete('hs1-WOKEUP');
+  await assert.rejects(phoneSide.connect('hs1-WOKEUP', { timeoutMs: 500 }), (e) => e.code === ErrorCode.NOT_FOUND);
+  skew += 6000;
+  show('visible');
+  await until(() => statuses.at(-1) === 'open', 'registered again', 3000);
+  assert.equal(statuses[0], 'reconnecting');
+  assert.equal(hostPeer.reconnects, 1);
+  (await phoneSide.connect('hs1-WOKEUP', { timeoutMs: 1000 })).close();
+
+  // Coming back online re-checks too.
+  broker.ids.delete('hs1-WOKEUP');
+  globalThis.window.dispatchEvent(new Event('online'));
+  await until(() => hostPeer.reconnects === 2 && statuses.at(-1) === 'open', 'registered again after going online', 3000);
+  assert.equal(broker.ids.get('hs1-WOKEUP'), hostPeer);
+  // Closing the table stops listening for these events.
+  hostSide.destroy();
+  globalThis.window.dispatchEvent(new Event('online'));
+  await sleep(30);
+  assert.equal(hostPeer.reconnects, 2);
+  Date.now = realNow;
+  delete globalThis.window;
+  delete globalThis.document;
+});
+
+test('a slow signalling handshake after a drop is waited for, not cut off and retried forever', async (t) => {
+  const broker = new FakeBroker();
+  const hostSide = fakeTransport(broker, { reregisterConfirmMs: 60 });
+  t.after(() => hostSide.destroy());
+  const listener = await hostSide.listen('hs1-SLOWWS');
+  const statuses = [];
+  listener.onStatus((s) => statuses.push(s.state));
+  const hostPeer = broker.created[0];
+  broker.handshakeMs = 300; // longer than the confirm wait, shorter than openTimeoutMs (1 s)
+  broker.dropSignalling(hostPeer);
+  await until(() => statuses.at(-1) === 'open', 'registered again', 3000);
+  assert.equal(hostPeer.reconnects, 1, 'one reconnect, not a loop of abandoned ones');
+});
+
+test('connect calls that share one registration attempt each keep their own time', async (t) => {
+  const broker = new FakeBroker();
+  let releaseLoad;
+  const gate = new Promise((r) => (releaseLoad = r));
+  const hostSide = fakeTransport(broker);
+  const phoneSide = fakeTransport(broker, { loadPeer: async () => { await gate; return broker.Peer; } });
+  t.after(() => {
+    hostSide.destroy();
+    phoneSide.destroy();
+  });
+  await hostSide.listen('hs1-SHARED');
+  broker.handshakeMs = 30; // the phone's registration takes a moment
+  // A first attempt with a short deadline, stuck loading PeerJS; the phone gives up on it...
+  const first = phoneSide.connect('hs1-SHARED', { timeoutMs: 100 }).catch((e) => e);
+  await sleep(150);
+  // ...and a second attempt joins the same registration attempt with plenty of time.
+  const second = phoneSide.connect('hs1-SHARED', { timeoutMs: 3000 });
+  await sleep(50);
+  releaseLoad();
+  const link = await second;
+  link.close();
+  await first;
 });

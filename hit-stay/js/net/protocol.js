@@ -140,6 +140,8 @@ export const ClientMsg = Object.freeze({
 });
 
 export const ServerMsg = Object.freeze({
+  /** The host accepted the phone's hello and seated it; its first snapshot follows. */
+  welcome: (seat) => ({ t: 'welcome', seat }),
   snapshot: (snapshot) => ({ t: 'snapshot', snapshot }),
   rejected: (reason) => ({ t: 'rejected', reason }),
   closed: (reason, title = 'Table closed') => ({ t: 'closed', reason, title }),
@@ -217,6 +219,8 @@ export function decodeServer(input) {
     }
     case 'pong':
       return { t: 'pong' };
+    case 'welcome':
+      return isInt(m.seat) ? { t: 'welcome', seat: m.seat } : null;
     default:
       return null;
   }

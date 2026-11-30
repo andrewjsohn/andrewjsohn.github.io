@@ -1,6 +1,6 @@
 // Service worker: offline play and installability for Hit, Stay.
 // Bump VERSION whenever PRECACHE changes or a release must replace every cached file at once.
-const VERSION = '4';
+const VERSION = '5';
 const PREFIX = 'hit-stay-';
 const CACHE = `${PREFIX}v${VERSION}`;
 

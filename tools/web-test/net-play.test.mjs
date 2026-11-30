@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import * as E from '../../hit-stay/js/engine.js';
 import { HostSession } from '../../hit-stay/js/net/host.js';
 import { ClientSession } from '../../hit-stay/js/net/client.js';
+import { showsJoinFailure } from '../../hit-stay/js/online.js';
 import { MemoryNetwork } from '../../hit-stay/js/net/transport-memory.js';
 import { UNKNOWN_CARD } from '../../hit-stay/js/net/redaction.js';
 import { Action, ClientMsg, HOST_SEAT, MAX_CLIENT_MESSAGE, Stage, encode, peerIdFor } from '../../hit-stay/js/net/protocol.js';
@@ -355,7 +356,8 @@ test('late joiners are refused but returning players get their seat', async (t) 
   const late = new Phone(net, host.code, 'Late');
   cleanup(t, [late]);
   await until(() => late.link.state === 'refused', 'refused');
-  assert.deepEqual(late.link, { state: 'refused', reason: 'This game has already started.' });
+  assert.deepEqual(late.link, { state: 'refused', reason: 'This game has already started.', stage: 'hello' });
+  assert.equal(late.session.progress.failed.stage, 'hello');
   ana.session.leave();
   await until(() => !seatConnected(host, 2), 'gone');
   assert.equal(host.snapshot.table.players.length, 2); // the seat is kept during a game
@@ -674,11 +676,12 @@ test('a silent connection is dropped on both sides and the phone comes back', as
 
 test("a phone gives up on a table it can't reach, or loses for good", async (t) => {
   const net = new MemoryNetwork();
-  const nobody = new Phone(net, 'ABCDEF', 'Ana');
+  const nobody = new Phone(net, 'ABCDEF', 'Ana', { timing: { ...FAST_CLIENT, waitForTableMs: 300 } });
   cleanup(t, [nobody]);
   await until(() => nobody.link.state === 'ended', 'gave up');
-  assert.equal(nobody.link.title, "Couldn't connect");
-  assert.match(nobody.link.reason, /No table with the code ABCDEF is open\. Check the code/);
+  assert.equal(nobody.link.title, "Couldn't join");
+  assert.equal(nobody.link.stage, 'lookup');
+  assert.match(nobody.link.reason, /No table with the code ABCDEF is online\. Check the code/);
   assert.deepEqual(nobody.links.map((l) => l.state), ['connecting', 'ended']);
 
   const { host, code, transport } = await openHost(t, net, { seed: 15 });
@@ -712,4 +715,159 @@ test('acting while not connected does nothing, and leaving says goodbye', async 
   ana.session.leave();
   await until(() => host.snapshot.table.players.length === 1, 'seat freed');
   assert.equal(ana.session.act(Action.fold(), 1, 0), false);
+});
+
+// ---------------------------------------------------------------- join stages
+
+const WAIT_CLIENT = { ...FAST_CLIENT, waitForTableMs: 4000, helloTimeoutMs: 300, snapshotTimeoutMs: 300 };
+
+test('joining walks through every stage and reports the path', async (t) => {
+  const net = new MemoryNetwork();
+  net.relay = true;
+  const { code } = await openHost(t, net, { seed: 40 });
+  const ana = new Phone(net, code, 'Ana', { timing: WAIT_CLIENT });
+  const seen = [];
+  ana.session.onProgress((p) => seen.push(JSON.stringify(p.stages)));
+  cleanup(t, [ana]);
+  await until(() => ana.link.state === 'online', 'joined');
+  const p = ana.session.progress;
+  assert.deepEqual(p.stages, { lookup: 'ok', negotiate: 'ok', channel: 'ok', hello: 'ok', snapshot: 'ok' });
+  assert.equal(p.failed, null);
+  assert.equal(p.path.kind, 'relay');
+  // Each stage became active before it completed, in order.
+  const firstActive = (stage) => seen.findIndex((x) => JSON.parse(x)[stage] === 'active');
+  const order = ['lookup', 'negotiate', 'channel', 'hello', 'snapshot'].map(firstActive);
+  assert.ok(order.every((i, k) => i >= 0 && (k === 0 || i > order[k - 1])), `stages in order: ${order}`);
+});
+
+test('a phone waits for a table that comes online later (a host waking up)', async (t) => {
+  const net = new MemoryNetwork();
+  const ana = new Phone(net, 'WAKEUP', 'Ana', { timing: WAIT_CLIENT });
+  cleanup(t, [ana]);
+  await until(() => ana.session.progress.waiting, 'waiting for the table');
+  assert.equal(ana.link.state, 'connecting');
+  assert.equal(ana.session.progress.stages.lookup, 'failed');
+  // The host's table registers its code a moment later.
+  const host = new HostSession({ hostName: 'Host', transport: net.transport(), code: 'WAKEUP', timing: FAST_HOST });
+  t.after(() => host.close());
+  await host.open();
+  await until(() => ana.link.state === 'online', 'joined once the table was online');
+  assert.equal(ana.session.progress.waiting, false);
+  assert.equal(host.snapshot.table.players.length, 2);
+});
+
+test('no network path between the phones: joining stops at negotiation', async (t) => {
+  const net = new MemoryNetwork();
+  const { code } = await openHost(t, net, { seed: 41 });
+  net.noPath = true;
+  const ana = new Phone(net, code, 'Ana', { timing: WAIT_CLIENT });
+  cleanup(t, [ana]);
+  await until(() => ana.link.state === 'ended', 'gave up');
+  assert.equal(ana.link.stage, 'negotiate');
+  assert.match(ana.link.reason, /network path/);
+  assert.equal(ana.session.progress.failed.stage, 'negotiate');
+  assert.equal(ana.session.progress.stages.lookup, 'ok');
+});
+
+test('a table that never answers the hello, or never sends the lobby, says where it stopped', async (t) => {
+  const net = new MemoryNetwork();
+  // A "table" that accepts connections but never answers.
+  const mute = await net.transport().listen(peerIdFor('MUTEAA'));
+  t.after(() => mute.close());
+  mute.onConnection(() => {});
+  const ana = new Phone(net, 'MUTEAA', 'Ana', { timing: { ...WAIT_CLIENT, firstAttempts: 1 } });
+  cleanup(t, [ana]);
+  await until(() => ana.link.state === 'ended', 'gave up on hello');
+  assert.equal(ana.link.stage, 'hello');
+  assert.equal(ana.session.progress.stages.channel, 'ok');
+
+  // A table that welcomes the phone but never sends a snapshot.
+  const half = await net.transport().listen(peerIdFor('HAFTAA'));
+  t.after(() => half.close());
+  half.onConnection((link) => link.onMessage(() => link.send(JSON.stringify({ t: 'welcome', seat: 2 }))));
+  const ben = new Phone(net, 'HAFTAA', 'Ben', { timing: { ...WAIT_CLIENT, firstAttempts: 1 } });
+  cleanup(t, [ben]);
+  await until(() => ben.link.state === 'ended', 'gave up on the lobby');
+  assert.equal(ben.link.stage, 'snapshot');
+  assert.equal(ben.session.progress.stages.hello, 'ok');
+});
+
+test('waiting for a table does not use up the retries for what happens once it is there', async (t) => {
+  const net = new MemoryNetwork();
+  const ana = new Phone(net, 'WAKEUQ', 'Ana', { timing: WAIT_CLIENT });
+  cleanup(t, [ana]);
+  const noPathAttempts = new Set();
+  ana.session.onProgress((p) => {
+    if (p.failed?.code === 'no-path') noPathAttempts.add(p.attempt);
+  });
+  // Several attempts find no table...
+  await until(() => ana.session.progress.attempt >= 5, 'a few attempts while waiting');
+  assert.equal(ana.link.state, 'connecting');
+  // ...then it comes online, but the phones have no network path: still two tries, as for a
+  // table that was there from the start.
+  net.noPath = true;
+  const host = new HostSession({ hostName: 'Host', transport: net.transport(), code: 'WAKEUQ', timing: FAST_HOST });
+  t.after(() => host.close());
+  await host.open();
+  await until(() => ana.link.state === 'ended', 'gave up');
+  assert.equal(ana.link.code, 'no-path');
+  assert.equal(noPathAttempts.size, WAIT_CLIENT.pathAttempts ?? 2);
+});
+
+test('a seated phone that loses the table for good is told the connection was lost, not that joining failed', async (t) => {
+  const net = new MemoryNetwork();
+  const { host, code, transport } = await openHost(t, net, { seed: 42 });
+  const ana = new Phone(net, code, 'Ana', { timing: WAIT_CLIENT });
+  cleanup(t, [ana]);
+  let progress = null;
+  ana.session.onProgress((p) => (progress = p));
+  await until(() => ana.link.state === 'online', 'seated');
+  const view = (snapshot) => ({ ended: ana.link.state === 'ended' || ana.link.state === 'refused', snapshot, progress, link: ana.link });
+  // The host's phone vanishes without a word (no "closed" message).
+  transport.destroy();
+  host.dispose();
+  await until(() => ana.link.state === 'ended', 'gave up', 8000);
+  assert.equal(ana.link.title, 'Connection lost');
+  // Its reconnect attempts failed at the lookup, yet the screen keeps the last view...
+  assert.equal(progress.stages.lookup, 'failed');
+  assert.ok(ana.snap, 'the last snapshot is kept');
+  assert.equal(showsJoinFailure(view(ana.snap)), false);
+  // ...while the same ending without ever reaching the lobby is a failed join.
+  assert.equal(showsJoinFailure(view(null)), true);
+});
+
+test("an attempt the phone gave up on can't change the next attempt's progress", async (t) => {
+  // A transport whose first attempt reports its stages only after the phone's own deadline.
+  let calls = 0;
+  const transport = {
+    connect(id, { timeoutMs, onStage }) {
+      calls++;
+      onStage('lookup', 'active');
+      if (calls === 1) {
+        setTimeout(() => {
+          onStage('lookup', 'ok');
+          onStage('negotiate', 'active');
+          onStage('negotiate', 'ok');
+          onStage('channel', 'active');
+          onStage('channel', 'ok', { path: { kind: 'relay' } });
+        }, timeoutMs + 2300);
+      }
+      return new Promise(() => {}); // never settles
+    },
+    listen() {
+      return new Promise(() => {});
+    },
+    destroy() {},
+  };
+  const session = new ClientSession({ code: 'STXEAA', clientId: 'c1', name: 'Ana', transport, timing: { ...WAIT_CLIENT, connectTimeoutMs: 100 } });
+  t.after(() => session.leave());
+  session.start();
+  await until(() => calls === 2, 'second attempt', 5000);
+  await sleep(600); // past the first attempt's late reports
+  const p = session.progress;
+  assert.equal(p.attempt, 2);
+  assert.equal(p.stages.lookup, 'active');
+  assert.equal(p.stages.negotiate, 'pending');
+  assert.equal(p.stages.channel, 'pending');
+  assert.equal(p.path, null);
 });

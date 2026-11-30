@@ -24,7 +24,51 @@ export const CLIENT_TIMING = Object.freeze({
   rejoinNotFoundMs: 90_000,
   /** Lets the goodbye go out before the connection closes. */
   leaveGraceMs: 300,
+  /** Joining: a table that isn't online (yet) is waited for this long before giving up. */
+  waitForTableMs: 60_000,
+  /** Joining: attempts when the phones found no network path (retrying rarely helps). */
+  pathAttempts: 2,
+  /** The host answers a hello at once; this much silence means it never arrived. */
+  helloTimeoutMs: 10_000,
+  /** After the host's welcome, the first lobby snapshot should follow at once. */
+  snapshotTimeoutMs: 10_000,
 });
+
+/** The steps of joining a table, in order. */
+export const JOIN_STAGES = ['lookup', 'negotiate', 'channel', 'hello', 'snapshot'];
+
+const freshProgress = (attempt = 1) => ({
+  attempt,
+  stages: Object.fromEntries(JOIN_STAGES.map((s) => [s, 'pending'])),
+  failed: null, // {stage, code, message}
+  path: null, // {kind: 'direct' | 'relay', ...}
+  waiting: false, // the table isn't online yet: waiting for it
+});
+
+/** What to tell the player when joining stopped at `stage`. */
+function failureReason(code, failure, tableCode) {
+  switch (failure?.code) {
+    case ErrorCode.NOT_FOUND:
+      return `No table with the code ${tableCode} is online. Check the code, and that the host has the game open on their screen.`;
+    case ErrorCode.NO_ANSWER:
+      return "The table didn't answer. The host's phone may be asleep or still reconnecting: ask them to open the game, then try again.";
+    case ErrorCode.NETWORK:
+    case ErrorCode.TIMEOUT:
+      return failure.stage === 'lookup'
+        ? "Couldn't reach the matchmaking service. Check this phone's internet connection."
+        : "The connection to the table dropped. Check this phone's internet connection.";
+    case ErrorCode.NO_PATH:
+      return "This phone and the host's couldn't find a network path to each other: one of the networks blocks direct connections, and the relay couldn't be used. Try again, or switch one phone to another network (Wi-Fi or mobile data).";
+    case ErrorCode.CHANNEL:
+      return "The phones connected, but the game's channel didn't open. Try again.";
+    case 'no-welcome':
+      return "The host's table didn't answer the join request. Try again.";
+    case 'no-snapshot':
+      return 'The host accepted the join, but the lobby never arrived. Try again.';
+    default:
+      return failure?.message || "Couldn't reach the table.";
+  }
+}
 
 export class ClientSession {
   #code;
@@ -43,6 +87,8 @@ export class ClientSession {
   #endConn = null;
   #wake = null;
   #rejoin = false;
+  #progress = freshProgress();
+  #progressSubs = listeners();
 
   /**
    * `rejoin`: this phone was already seated at the table (a reload): keep retrying as if the
@@ -87,6 +133,18 @@ export class ClientSession {
     return off;
   }
 
+  /** How far the current join attempt got: {attempt, stages: {lookup..snapshot: state}, failed, path, waiting}. */
+  get progress() {
+    return this.#progress;
+  }
+
+  /** Calls `cb` with the join progress now and on every change; returns unsubscribe. */
+  onProgress(cb) {
+    const off = this.#progressSubs.add(cb);
+    cb(this.#progress);
+    return off;
+  }
+
   /** Calls `cb` with the link state now and on every change; returns unsubscribe. */
   onLink(cb) {
     const off = this.#linkSubs.add(cb);
@@ -123,41 +181,66 @@ export class ClientSession {
     let everConnected = this.#rejoin;
     let reached = false;
     let notFoundSince = null;
+    let waitingSince = null;
     let attempt = 0;
+    let pathFailures = 0;
+    /** Failures other than "the table isn't online": waiting for a table doesn't use these up. */
+    let otherFailures = 0;
     let lostAt = null;
     let lastError = null;
     while (!this.#stopped) {
+      // Each attempt reports its own path: one from an earlier, dropped connection would mislead.
+      this.#setProgress({ ...freshProgress(attempt + 1), waiting: this.#progress.waiting });
       let conn = null;
+      let failure = null;
       try {
         conn = await this.#connectOnce();
       } catch (e) {
         lastError = e;
+        failure = { stage: e?.stage ?? 'lookup', code: e?.code ?? ErrorCode.NETWORK, message: e?.message ?? '' };
       }
       if (this.#stopped) {
         conn?.close();
         break;
       }
       if (conn) {
-        await this.#serve(conn, () => {
+        failure = await this.#serve(conn, () => {
           everConnected = true;
           reached = true;
           notFoundSince = null;
+          waitingSince = null;
+          pathFailures = 0;
+          otherFailures = 0;
           attempt = 0;
           lostAt = null;
         });
         if (this.#stopped) break;
       } else if (lastError?.code === ErrorCode.UNSUPPORTED || lastError?.code === ErrorCode.CLOSED) {
-        this.#stop({ state: 'ended', title: "Can't play online", reason: lastError.message || "This browser can't play online." });
+        this.#fail(failure);
+        this.#stop({ state: 'ended', title: "Can't play online", reason: lastError.message || "This browser can't play online.", stage: failure.stage });
         break;
       }
+      if (failure) this.#fail(failure);
       attempt++;
       if (!everConnected) {
-        if (attempt >= t.firstAttempts) {
-          const reason =
-            lastError?.code === ErrorCode.NOT_FOUND
-              ? `No table with the code ${this.#code} is open. Check the code, and that the host's screen is still open.`
-              : "Couldn't reach the table. Check the code and your internet connection, and that the host's screen is still open.";
-          this.#stop({ state: 'ended', title: "Couldn't connect", reason });
+        // A table that isn't online yet (the host's phone asleep, or re-registering after it woke
+        // up): wait for it, showing that we're waiting, rather than giving up at once.
+        const tableAway = failure && (failure.code === ErrorCode.NOT_FOUND || failure.code === ErrorCode.NO_ANSWER);
+        let give = false;
+        if (tableAway) {
+          waitingSince ??= Date.now();
+          give = Date.now() - waitingSince > t.waitForTableMs;
+          if (!give) this.#setProgress({ ...this.#progress, waiting: true });
+        } else {
+          // The table answered (or this phone couldn't reach the service): a later absence gets a
+          // fresh wait.
+          waitingSince = null;
+          otherFailures++;
+          if (failure?.code === ErrorCode.NO_PATH) pathFailures++;
+          give = pathFailures >= t.pathAttempts || otherFailures >= t.firstAttempts;
+        }
+        if (give) {
+          this.#stop({ state: 'ended', title: "Couldn't join", reason: failureReason(failure?.code, failure, this.#code), stage: failure?.stage ?? 'lookup', code: failure?.code ?? null });
           break;
         }
       } else {
@@ -165,7 +248,7 @@ export class ClientSession {
         if (!reached && !conn && lastError?.code === ErrorCode.NOT_FOUND) {
           notFoundSince ??= Date.now();
           if (Date.now() - notFoundSince > t.rejoinNotFoundMs) {
-            this.#stop({ state: 'ended', title: "Couldn't connect", reason: `No table with the code ${this.#code} is open any more.` });
+            this.#stop({ state: 'ended', title: "Couldn't connect", reason: `No table with the code ${this.#code} is open any more.`, stage: 'lookup', code: ErrorCode.NOT_FOUND });
             break;
           }
         } else if (!conn) {
@@ -173,7 +256,7 @@ export class ClientSession {
         }
         lostAt ??= Date.now();
         if (Date.now() - lostAt > t.giveUpAfterMs) {
-          this.#stop({ state: 'ended', title: 'Connection lost', reason: "Lost the connection to the table. If it's still running, you can join again." });
+          this.#stop({ state: 'ended', title: 'Connection lost', reason: "Lost the connection to the table. If it's still running, you can join again.", stage: failure?.stage ?? null, code: failure?.code ?? null });
           break;
         }
         this.#setLink({ state: 'reconnecting', attempt });
@@ -189,9 +272,15 @@ export class ClientSession {
       let settled = false;
       const timer = setTimeout(() => {
         settled = true;
-        reject(new TransportError(ErrorCode.TIMEOUT, "Couldn't reach the table in time."));
+        const stage = JOIN_STAGES.find((st) => this.#progress.stages[st] === 'active') ?? 'lookup';
+        reject(new TransportError(stage === 'lookup' ? ErrorCode.NO_ANSWER : stage === 'negotiate' ? ErrorCode.NO_PATH : ErrorCode.CHANNEL, "Couldn't reach the table in time.", stage));
       }, timeoutMs + 2000);
-      this.#transport.connect(peerIdFor(this.#code), { timeoutMs, maxMessageChars: MAX_SERVER_MESSAGE }).then(
+      // An attempt this deadline gave up on can still report stages later: ignore them, or they
+      // would land in the next attempt's progress.
+      const onStage = (stage, state, info) => {
+        if (!settled) this.#stage(stage, state, info);
+      };
+      this.#transport.connect(peerIdFor(this.#code), { timeoutMs, maxMessageChars: MAX_SERVER_MESSAGE, onStage }).then(
         (conn) => {
           if (settled) {
             conn.close();
@@ -211,25 +300,41 @@ export class ClientSession {
     });
   }
 
-  /** Says hello and handles the host's messages until the connection ends. */
+  /**
+   * Says hello and handles the host's messages until the connection ends. Resolves with the join
+   * stage that failed ({stage, code, message}), or null if the phone was seated.
+   */
   #serve(conn, onWelcome) {
     const t = this.#timing;
     return new Promise((resolve) => {
       let lastHeard = Date.now();
       let done = false;
+      let seated = false;
+      let welcomed = false;
+      let failure = null;
       const offs = [];
       const finish = () => {
         if (done) return;
         done = true;
         clearInterval(pinger);
         clearInterval(watchdog);
+        clearTimeout(stageTimer);
         for (const off of offs) off();
         if (this.#conn === conn) {
           this.#conn = null;
           this.#endConn = null;
         }
         conn.close();
-        resolve();
+        resolve(seated ? null : failure ?? { stage: this.#activeStage() ?? 'hello', code: ErrorCode.NETWORK, message: 'The connection closed.' });
+      };
+      // Each join step after the channel opens has its own deadline, so a stall says where it stopped.
+      let stageTimer = null;
+      const expect = (stage, code, ms) => {
+        clearTimeout(stageTimer);
+        stageTimer = setTimeout(() => {
+          failure = { stage, code, message: '' };
+          finish();
+        }, ms);
       };
       this.#conn = conn;
       this.#endConn = finish;
@@ -240,14 +345,30 @@ export class ClientSession {
           const msg = decodeServer(text);
           if (msg == null) return;
           switch (msg.t) {
+            case 'welcome':
+              if (seated || welcomed) break;
+              welcomed = true;
+              this.#stage('hello', 'ok');
+              this.#stage('snapshot', 'active');
+              expect('snapshot', 'no-snapshot', t.snapshotTimeoutMs);
+              break;
             case 'snapshot':
+              if (!seated) {
+                seated = true;
+                clearTimeout(stageTimer);
+                this.#stage('hello', 'ok');
+                this.#stage('snapshot', 'ok');
+                this.#setProgress({ ...this.#progress, waiting: false, failed: null });
+              }
               onWelcome();
               this.#snapshot = msg.snapshot;
               this.#setLink({ state: 'online' });
               this.#subs.emit(msg.snapshot);
               break;
             case 'rejected':
-              this.#stop({ state: 'refused', reason: msg.reason });
+              failure = { stage: 'hello', code: 'rejected', message: msg.reason };
+              this.#fail(failure);
+              this.#stop({ state: 'refused', reason: msg.reason, stage: 'hello' });
               finish();
               break;
             case 'closed':
@@ -262,8 +383,36 @@ export class ClientSession {
       const watchdog = setInterval(() => {
         if (Date.now() - lastHeard > t.idleTimeoutMs) finish();
       }, Math.min(1000, Math.max(10, t.idleTimeoutMs / 4)));
+      if (conn.path) this.#setProgress({ ...this.#progress, path: conn.path });
+      this.#stage('hello', 'active');
+      expect('hello', 'no-welcome', t.helloTimeoutMs);
       conn.send(encode(ClientMsg.hello(this.#clientId, this.#name)));
     });
+  }
+
+  // ---------------------------------------------------------------- join progress
+
+  #activeStage() {
+    return JOIN_STAGES.find((s) => this.#progress.stages[s] === 'active') ?? null;
+  }
+
+  #stage(stage, state, info) {
+    if (!JOIN_STAGES.includes(stage)) return;
+    const stages = { ...this.#progress.stages, [stage]: state };
+    const next = { ...this.#progress, stages };
+    if (info?.path) next.path = info.path;
+    if (state === 'ok' && stage === 'lookup') next.waiting = false;
+    this.#setProgress(next);
+  }
+
+  #fail(failure) {
+    const stages = { ...this.#progress.stages, [failure.stage]: 'failed' };
+    this.#setProgress({ ...this.#progress, stages, failed: failure });
+  }
+
+  #setProgress(p) {
+    this.#progress = p;
+    if (!this.#left) this.#progressSubs.emit(p);
   }
 
   #stop(link) {
@@ -274,7 +423,7 @@ export class ClientSession {
 
   #setLink(link) {
     const cur = this.#link;
-    if (cur.state === link.state && cur.attempt === link.attempt && cur.title === link.title && cur.reason === link.reason) return;
+    if (cur.state === link.state && cur.attempt === link.attempt && cur.title === link.title && cur.reason === link.reason && cur.stage === link.stage) return;
     this.#link = link;
     if (!this.#left) this.#linkSubs.emit(link);
   }

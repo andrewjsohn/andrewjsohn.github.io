@@ -1,25 +1,37 @@
 // The online transport: WebRTC data channels between the phones. The free public PeerJS
 // signalling server (0.peerjs.com) only introduces them; game messages then flow directly between
-// the phones. Implements the interface described in transport.js.
+// the phones, or through a TURN relay when their networks can't reach each other (see ice.js).
+// Implements the interface described in transport.js.
 //
 // PeerJS's own 'json' serialization refuses messages over ~16 KB, and the final standings carry a
 // whole game's history, so links use 'raw' serialization and split long JSON texts into frames
 // (see toFrames in transport.js).
 
 import { ErrorCode, Reassembler, TransportError, listeners, toFrames } from './transport.js';
+import { STUN_SERVERS } from './ice.js';
 
 export const PEERJS_URL = new URL('../vendor/peerjs.min.js', import.meta.url).href;
 
-/** Google's public STUN servers let phones behind home routers find a direct path to each other. */
+/** Without a credential provider: STUN only (direct connections). */
+const STUN_ONLY = { get: async () => ({ iceServers: STUN_SERVERS, relay: false, error: 'not-configured' }) };
+/** A host that was in the background at least this long re-registers when it comes back. */
+const RESUME_CHECK_MS = 5000;
+/** The host's relay credentials are checked for renewal at least this often. */
+const ICE_REFRESH_EVERY_MS = 10 * 60_000;
+/** After a failed credential request, the host asks again this soon. */
+const ICE_RETRY_MS = 60_000;
+/** Credentials close to expiry are still checked no more often than this. */
+const ICE_MIN_CHECK_MS = 30_000;
 /**
- * Public STUN servers find each phone's address; PeerJS's free relay (TURN) carries the game when
- * two phones can't reach each other directly (strict carrier or corporate networks). The relay
- * only ever sees encrypted WebRTC traffic.
+ * After re-registering, the matchmaking service confirms with 'open'. If it still held the table's
+ * old registration it may attach the new socket to it without confirming: then, once the socket
+ * has been open this long without a confirmation, leave and register afresh, so the host knows
+ * its table is reachable. (A socket still connecting on a slow network is given openTimeoutMs.)
  */
-export const ICE_SERVERS = [
-  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
-  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
-];
+const REREGISTER_CONFIRM_MS = 8000;
+/** After leaving the service on purpose, wait this long before registering again (so it has
+ * processed the leave and answers the new registration). */
+const REJOIN_AFTER_LEAVE_MS = 400;
 
 /** Errors about the connection to the signalling server rather than to one other device. */
 const SIGNALLING_ERRORS = new Set(['network', 'server-error', 'socket-error', 'socket-closed', 'ssl-unavailable', 'invalid-key']);
@@ -30,6 +42,7 @@ const PENDING_OPEN_MS = 20_000;
 const networkError = () => new TransportError(ErrorCode.NETWORK, "Couldn't reach the connection service. Check your internet connection.");
 const unsupported = () => new TransportError(ErrorCode.UNSUPPORTED, "This browser can't play online. Try an up-to-date Chrome, Safari or Firefox.");
 const closedError = () => new TransportError(ErrorCode.CLOSED, 'The connection was closed.');
+const noPath = () => new TransportError(ErrorCode.NO_PATH, "The phones couldn't find a network path to each other.");
 
 let loading = null;
 
@@ -61,19 +74,50 @@ export function loadPeerJS(url = PEERJS_URL) {
 /**
  * `loadPeer` resolves the Peer constructor (injectable for tests); `peerOptions` can point at
  * another PeerJS server ({host, port, path, secure, key}), e.g. a local one for end-to-end tests.
+ * `iceProvider` (see ice.js) supplies STUN and short-lived TURN credentials; `forceRelay` makes
+ * every connection go through the relay (diagnostics and tests).
  */
 export function createPeerTransport({
   loadPeer = loadPeerJS,
-  iceServers = ICE_SERVERS,
+  iceProvider = STUN_ONLY,
+  forceRelay = false,
   peerOptions = {},
   openTimeoutMs = 15_000,
   reconnectBaseMs = 1000,
   reconnectMaxMs = 10_000,
+  iceRefreshMs = ICE_REFRESH_EVERY_MS,
+  reregisterConfirmMs = REREGISTER_CONFIRM_MS,
 } = {}) {
-  const options = { ...peerOptions, debug: peerOptions.debug ?? 0, config: { iceServers, ...peerOptions.config } };
+  /** Fresh options for each Peer, and the ICE result they hold (renewed in place, see refreshIce). */
+  async function optionsFor() {
+    const ice = await iceProvider.get();
+    return {
+      ice,
+      options: {
+        ...peerOptions,
+        debug: peerOptions.debug ?? 0,
+        config: { ...peerOptions.config, iceServers: ice.iceServers, iceTransportPolicy: forceRelay ? 'relay' : 'all' },
+      },
+    };
+  }
+  /**
+   * PeerJS reads options.config for every new connection: renew expiring credentials there.
+   * Resolves with the provider's result, or null if it failed.
+   */
+  async function refreshIce(peer) {
+    try {
+      const ice = await iceProvider.get();
+      if (peer && !peer.destroyed && peer.options) peer.options.config = { ...peer.options.config, iceServers: ice.iceServers };
+      return ice;
+    } catch {
+      return null; // keep the current servers
+    }
+  }
   const closers = new Set();
   let clientPeer = null;
   let clientReady = null;
+  /** The latest deadline of the connect() calls waiting on clientReady. */
+  let clientDeadline = 0;
   let destroyed = false;
 
   async function peerClass() {
@@ -85,8 +129,16 @@ export function createPeerTransport({
 
   async function listen(id, { maxMessageChars = Infinity } = {}) {
     const Peer = await peerClass();
+    const { options, ice: firstIce } = await optionsFor();
+    if (destroyed) throw closedError();
     return new Promise((resolve, reject) => {
       const peer = new Peer(id, options);
+      let iceTimer = null;
+      const scheduleIce = (ice) => {
+        clearTimeout(iceTimer);
+        if (closed) return;
+        iceTimer = setTimeout(async () => scheduleIce(await refreshIce(peer)), nextIceCheck(ice, iceRefreshMs));
+      };
       const conns = listeners();
       const statuses = listeners();
       const waiting = [];
@@ -100,6 +152,7 @@ export function createPeerTransport({
       const shutdown = () => {
         clearTimeout(openTimer);
         clearTimeout(retryTimer);
+        clearTimeout(iceTimer);
         stopWake();
         closers.delete(close);
         for (const link of negotiating.splice(0)) link.close();
@@ -129,9 +182,9 @@ export function createPeerTransport({
       };
       // The signalling socket drops when a phone sleeps or changes networks; open links keep
       // working meanwhile. A taken id here means our old registration hasn't expired yet.
-      const reconnectSoon = (now = false) => {
+      const reconnectSoon = (now = false, delayMs = null) => {
         clearTimeout(retryTimer);
-        const delay = now ? 0 : Math.min(reconnectBaseMs * 2 ** retries, reconnectMaxMs);
+        const delay = delayMs ?? (now ? 0 : Math.min(reconnectBaseMs * 2 ** retries, reconnectMaxMs));
         retries++;
         retryTimer = setTimeout(() => {
           if (closed || peer.destroyed || !peer.disconnected) return;
@@ -139,14 +192,46 @@ export function createPeerTransport({
             peer.reconnect();
           } catch {
             lose();
+            return;
           }
+          // No 'open' yet, though the socket is up: the service attached us to a registration it
+          // still held. Leaving over this live socket closes that registration, so the next attempt
+          // registers afresh. A socket still connecting (a slow network) gets longer.
+          const startedAt = Date.now();
+          const confirm = () => {
+            if (closed || peer.destroyed || peer.open || peer.disconnected) return;
+            const live = peer.socket?._wsOpen?.() === true;
+            if (!live && Date.now() - startedAt < openTimeoutMs) {
+              retryTimer = setTimeout(confirm, Math.min(1000, openTimeoutMs));
+              return;
+            }
+            try {
+              peer.disconnect(); // emits 'disconnected', which schedules the next attempt
+            } catch {
+              lose();
+            }
+          };
+          retryTimer = setTimeout(confirm, reregisterConfirmMs);
         }, delay);
       };
-      const stopWake = onWake(() => {
-        if (!closed && opened && peer.disconnected) {
-          retries = 0;
-          reconnectSoon(true);
+      // Coming back to the foreground (or online): make sure the matchmaking service still has
+      // this table. A phone in the background can be dropped without its socket noticing, and
+      // then new players get "no table with that code" until it registers again.
+      const stopWake = onWake(({ reason, awayMs }) => {
+        if (closed || !opened) return;
+        refreshIce(peer).then((ice) => scheduleIce(ice));
+        if (!peer.disconnected && reason !== 'online' && awayMs < RESUME_CHECK_MS) return;
+        const left = !peer.disconnected;
+        if (left) {
+          try {
+            peer.disconnect(); // keeps the open connections; only leaves the matchmaking service
+          } catch {
+            // Already disconnected.
+          }
         }
+        retries = 0; // after the 'disconnected' handler above, which counts an attempt
+        statuses.emit({ state: 'reconnecting', message: 'Checking that players can still find your table…' });
+        reconnectSoon(true, left ? REJOIN_AFTER_LEAVE_MS : 0);
       });
       closers.add(close);
 
@@ -155,6 +240,7 @@ export function createPeerTransport({
         if (!opened) {
           opened = true;
           clearTimeout(openTimer);
+          scheduleIce(firstIce);
           resolve(listener);
           return;
         }
@@ -167,6 +253,7 @@ export function createPeerTransport({
           return;
         }
         const link = makeLink(dc, maxMessageChars);
+        watchPath(dc, link);
         const forget = () => {
           const i = negotiating.indexOf(link);
           if (i >= 0) negotiating.splice(i, 1);
@@ -218,8 +305,19 @@ export function createPeerTransport({
     });
   }
 
-  async function connect(id, { timeoutMs = 15_000, maxMessageChars = Infinity } = {}) {
-    const peer = await readyClientPeer(timeoutMs);
+  async function connect(id, { timeoutMs = 15_000, maxMessageChars = Infinity, onStage = () => {} } = {}) {
+    // One deadline for the whole attempt, reaching the service included, so the caller's own
+    // guard (a little longer) never has to give up on an attempt that is still running.
+    const deadline = Date.now() + timeoutMs;
+    onStage('lookup', 'active');
+    let peer;
+    try {
+      peer = await readyClientPeer(deadline);
+      await refreshIce(peer);
+      if (destroyed) throw closedError();
+    } catch (e) {
+      throw atStage(e, 'lookup');
+    }
     return new Promise((resolve, reject) => {
       let dc;
       try {
@@ -228,47 +326,93 @@ export function createPeerTransport({
         dc = null;
       }
       if (!dc) {
-        reject(networkError());
+        reject(atStage(networkError(), 'lookup'));
         return;
       }
       const link = makeLink(dc, maxMessageChars);
+      const pc = dc.peerConnection;
+      let stage = 'lookup';
       let settled = false;
+      const reach = (next) => {
+        const order = ['lookup', 'negotiate', 'channel'];
+        while (order.indexOf(stage) < order.indexOf(next)) {
+          onStage(stage, 'ok');
+          stage = order[order.indexOf(stage) + 1];
+          onStage(stage, 'active');
+        }
+      };
       const done = (err) => {
         if (settled) return;
         settled = true;
         clearTimeout(timer);
         peer.off('error', onPeerError);
+        pc?.removeEventListener?.('signalingstatechange', onSignal);
+        pc?.removeEventListener?.('iceconnectionstatechange', onIce);
         if (err) {
           link.close();
-          reject(err);
+          reject(atStage(err, stage));
         } else resolve(link);
       };
-      const timer = setTimeout(() => done(new TransportError(ErrorCode.TIMEOUT, "Couldn't reach the table in time.")), timeoutMs);
+      const timer = setTimeout(() => done(timeoutFor(stage)), Math.max(0, deadline - Date.now()));
       const onPeerError = (err) => {
-        if (err?.type === 'peer-unavailable' && String(err.message ?? '').includes(id)) done(new TransportError(ErrorCode.NOT_FOUND, 'No table with that code is open.'));
+        if (err?.type === 'peer-unavailable' && String(err.message ?? '').includes(id)) done(new TransportError(ErrorCode.NOT_FOUND, 'No table with that code is online.'));
         else if (SIGNALLING_ERRORS.has(err?.type)) done(networkError());
       };
+      // The host answered our offer: the table exists and is awake. Now WebRTC looks for a path.
+      const onSignal = () => {
+        if (pc.signalingState === 'stable' && pc.remoteDescription) reach('negotiate');
+      };
+      const onIce = () => {
+        const st = pc.iceConnectionState;
+        if (st === 'checking') reach('negotiate');
+        else if (st === 'connected' || st === 'completed') reach('channel');
+        else if (st === 'failed') done(noPath());
+      };
+      pc?.addEventListener?.('signalingstatechange', onSignal);
+      pc?.addEventListener?.('iceconnectionstatechange', onIce);
       peer.on('error', onPeerError);
-      dc.once('open', () => done(null));
-      // Before opening, a failed negotiation emits an error but no 'close'.
-      dc.on('error', () => done(networkError()));
+      dc.once('open', async () => {
+        reach('channel');
+        link.path = await selectedPath(pc);
+        if (settled) return;
+        onStage('channel', 'ok', { path: link.path });
+        done(null);
+      });
+      // Before opening, a failed negotiation emits an error but no 'close'. PeerJS reports ICE
+      // failure this way ('negotiation-failed') before our own ICE listener hears of it.
+      dc.on('error', (err) => {
+        if (err?.type === 'negotiation-failed' || pc?.iceConnectionState === 'failed') done(noPath());
+        else done(stage === 'channel' ? new TransportError(ErrorCode.CHANNEL, "The game channel didn't open.") : networkError());
+      });
     });
   }
 
-  /** The phone's own Peer (a random id), created once and reused across reconnects. */
-  function readyClientPeer(timeoutMs) {
+  /**
+   * The phone's own Peer (a random id), reused while it stays registered. One that lost the
+   * service is replaced rather than reconnected: its id is worth nothing, and the service may not
+   * confirm a reconnect to an id it still holds.
+   */
+  function readyClientPeer(deadline) {
     if (destroyed) return Promise.reject(closedError());
     if (clientPeer?.open && !clientPeer.destroyed) return Promise.resolve(clientPeer);
+    // Calls that share one attempt get the most generous of their deadlines.
+    clientDeadline = Math.max(clientDeadline, deadline);
     clientReady ??= (async () => {
       try {
         const Peer = await peerClass();
-        if (clientPeer == null || clientPeer.destroyed) {
-          clientPeer = new Peer(options);
-          clientPeer.on('error', () => {}); // reported through the waits below
-        } else if (clientPeer.disconnected) {
-          clientPeer.reconnect();
+        if (clientPeer) {
+          try {
+            clientPeer.destroy();
+          } catch {
+            // Already gone.
+          }
+          clientPeer = null;
         }
-        await waitOpen(clientPeer, Math.min(timeoutMs, openTimeoutMs));
+        const { options } = await optionsFor();
+        if (destroyed) throw closedError();
+        clientPeer = new Peer(options);
+        clientPeer.on('error', () => {}); // reported through the waits below
+        await waitOpen(clientPeer, Math.max(1, Math.min(clientDeadline - Date.now(), openTimeoutMs)));
         return clientPeer;
       } catch (e) {
         // Start afresh next time.
@@ -281,6 +425,7 @@ export function createPeerTransport({
         throw e instanceof TransportError ? e : networkError();
       } finally {
         clientReady = null;
+        clientDeadline = 0;
       }
     })();
     return clientReady;
@@ -325,6 +470,70 @@ function waitOpen(peer, ms) {
     peer.on('close', onFail);
     peer.on('disconnected', onFail);
   });
+}
+
+/**
+ * How long until a host should next check its relay credentials (`ice` is the provider's last
+ * result): soon after a failed request, at half the remaining lifetime of short-lived credentials,
+ * and otherwise every `maxMs`.
+ */
+export function nextIceCheck(ice, maxMs = ICE_REFRESH_EVERY_MS, now = Date.now()) {
+  // A failed request (also one that kept still-valid credentials) is retried soon.
+  if (!ice || (ice.error && ice.error !== 'not-configured')) return Math.min(maxMs, ICE_RETRY_MS);
+  if (!ice.relay || !Number.isFinite(ice.expiresAt)) return maxMs;
+  return Math.min(maxMs, Math.max(ICE_MIN_CHECK_MS, (ice.expiresAt - now) / 2));
+}
+
+/** Tags a connect failure with the stage it happened at (unless it already has one). */
+function atStage(err, stage) {
+  const e = err instanceof TransportError ? err : networkError();
+  if (!e.stage) e.stage = stage;
+  return e;
+}
+
+/** What a connect attempt that ran out of time was waiting for. */
+function timeoutFor(stage) {
+  if (stage === 'lookup') return new TransportError(ErrorCode.NO_ANSWER, "The table didn't answer. The host's phone may be asleep or still reconnecting.");
+  if (stage === 'negotiate') return new TransportError(ErrorCode.NO_PATH, "The phones couldn't find a network path to each other in time.");
+  return new TransportError(ErrorCode.CHANNEL, "The game channel didn't open in time.");
+}
+
+/** How a connection is routed: through the relay or directly (from WebRTC's statistics). */
+export async function selectedPath(pc) {
+  if (!pc?.getStats) return null;
+  try {
+    const stats = await pc.getStats();
+    let pair = null;
+    stats.forEach((s) => {
+      if (s.type === 'transport' && s.selectedCandidatePairId) pair = stats.get(s.selectedCandidatePairId) ?? pair;
+    });
+    if (!pair) {
+      stats.forEach((s) => {
+        if (s.type === 'candidate-pair' && (s.selected || (s.nominated && s.state === 'succeeded'))) pair = s;
+      });
+    }
+    if (!pair) return null;
+    const local = stats.get(pair.localCandidateId);
+    const remote = stats.get(pair.remoteCandidateId);
+    const relay = local?.candidateType === 'relay' || remote?.candidateType === 'relay';
+    return {
+      kind: relay ? 'relay' : 'direct',
+      local: local?.candidateType ?? null,
+      remote: remote?.candidateType ?? null,
+      protocol: local?.relayProtocol ?? local?.protocol ?? null,
+    };
+  } catch {
+    return null;
+  }
+}
+
+/** Records how an incoming connection is routed, once it opens (host side, for diagnostics). */
+function watchPath(dc, link) {
+  const read = async () => {
+    link.path = await selectedPath(dc.peerConnection);
+  };
+  if (dc.open) read();
+  else dc.once('open', read);
 }
 
 /** Wraps a PeerJS DataConnection as a Link (see transport.js). Data handlers attach at once so nothing is missed. */
@@ -391,20 +600,51 @@ function makeLink(dc, maxChars) {
       return closes.add(cb);
     },
     isClosed: () => closed,
+    path: null,
   };
   return link;
 }
 
-/** Calls `fn` when the browser comes back online or the page becomes visible again. */
+/**
+ * Calls `fn({reason, awayMs})` when the browser comes back online ('online') or the page becomes
+ * visible again ('visible'; awayMs is how long it was hidden).
+ */
 function onWake(fn) {
   if (typeof window === 'undefined' || typeof document === 'undefined' || !window.addEventListener) return () => {};
-  const visible = () => {
-    if (document.visibilityState === 'visible') fn();
+  const win = window;
+  const doc = document;
+  let hiddenAt = doc.visibilityState === 'hidden' ? Date.now() : null;
+  const online = () => fn({ reason: 'online', awayMs: 0 });
+  const visibility = () => {
+    if (doc.visibilityState === 'hidden') {
+      hiddenAt ??= Date.now();
+      return;
+    }
+    const awayMs = hiddenAt == null ? 0 : Date.now() - hiddenAt;
+    hiddenAt = null;
+    fn({ reason: 'visible', awayMs });
   };
-  window.addEventListener('online', fn);
-  document.addEventListener('visibilitychange', visible);
+  // Android Chrome freezes background pages: a page unfrozen by the browser (or restored from the
+  // back/forward cache) counts as coming back, for as long as it was frozen.
+  const freeze = () => {
+    hiddenAt ??= Date.now();
+  };
+  const resume = () => {
+    const awayMs = hiddenAt == null ? 0 : Date.now() - hiddenAt;
+    if (doc.visibilityState === 'hidden') return;
+    hiddenAt = null;
+    fn({ reason: 'visible', awayMs });
+  };
+  win.addEventListener('online', online);
+  doc.addEventListener('visibilitychange', visibility);
+  doc.addEventListener('freeze', freeze);
+  doc.addEventListener('resume', resume);
+  win.addEventListener('pageshow', resume);
   return () => {
-    window.removeEventListener('online', fn);
-    document.removeEventListener('visibilitychange', visible);
+    win.removeEventListener('online', online);
+    doc.removeEventListener('visibilitychange', visibility);
+    doc.removeEventListener('freeze', freeze);
+    doc.removeEventListener('resume', resume);
+    win.removeEventListener('pageshow', resume);
   };
 }

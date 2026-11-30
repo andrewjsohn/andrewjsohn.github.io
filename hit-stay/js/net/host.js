@@ -443,6 +443,8 @@ export class HostSession {
     const old = this.#bySeat.get(r.seatId);
     this.#bySeat.set(r.seatId, rec);
     if (old && old !== rec) this.#closeAfter(old, ServerMsg.closed('This seat was joined from another phone.', 'Joined elsewhere'));
+    // Tells the phone its hello was accepted; its first lobby snapshot comes with the change below.
+    this.#send(rec, ServerMsg.welcome(r.seatId));
     this.#changed();
   }
 
