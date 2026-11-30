@@ -1,0 +1,26 @@
+# Cloudflare Worker that mints short-lived TURN credentials for Hit, Stay.
+# Deploy: npx wrangler deploy   (see README.md for the full setup)
+# Secrets are NOT stored here. Set them with:
+#   npx wrangler secret put TURN_KEY_ID
+#   npx wrangler secret put TURN_KEY_API_TOKEN
+name = "hitstay-turn"
+main = "worker.js"
+compatibility_date = "2025-06-01"
+# Served on https://hitstay-turn.<your-subdomain>.workers.dev so andrewjsohn.com DNS stays untouched.
+workers_dev = true
+
+[vars]
+# Comma-separated list of page origins allowed to request credentials (exact match, no trailing slash).
+ALLOWED_ORIGINS = "https://andrewjsohn.com"
+# Credential lifetime in seconds (clamped to 300..172800). Relayed calls may drop when credentials expire.
+TTL_SECONDS = "43200"
+
+# Optional abuse limit: at most 30 credential requests per minute per IP address.
+# Uncomment to enable; the Worker works without it.
+# [[ratelimits]]
+# name = "RATE_LIMITER"
+# namespace_id = "1001"
+#
+#   [ratelimits.simple]
+#   limit = 30
+#   period = 60

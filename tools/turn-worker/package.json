@@ -1,0 +1,10 @@
+{
+  "name": "hitstay-turn",
+  "private": true,
+  "type": "module",
+  "description": "Cloudflare Worker that mints short-lived TURN credentials for Hit, Stay (not loaded by the site).",
+  "scripts": {
+    "test": "node --test",
+    "deploy": "npx wrangler deploy"
+  }
+}

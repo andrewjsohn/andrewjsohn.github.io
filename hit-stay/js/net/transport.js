@@ -3,13 +3,18 @@
 // encode and validate messages themselves.
 //
 //   transport.listen(id, {maxMessageChars}) -> Promise<Listener>   (host)
-//   transport.connect(id, {timeoutMs, maxMessageChars}) -> Promise<Link>   (phone)
+//   transport.connect(id, {timeoutMs, maxMessageChars, onStage}) -> Promise<Link>   (phone)
 //   transport.destroy()
 //
 //   Listener: {id, onConnection(cb(link)), onStatus(cb({state, message?})), close()}
-//     state: 'open' | 'reconnecting' (signalling dropped; open links keep working)
-//            | 'lost' (the id is gone for good: listen again)
-//   Link: {send(text) -> boolean, close(), onMessage(cb(text)), onClose(cb())}
+//     state: 'open' (registered: new players can join) | 'reconnecting' (re-registering; open
+//            links keep working) | 'lost' (the id is gone for good: listen again)
+//   Link: {send(text) -> boolean, close(), onMessage(cb(text)), onClose(cb()), path}
+//     path: how the link connected once known: {kind: 'direct' | 'relay', local, remote, protocol}
+//   onStage(stage, state, info?): connect's progress, stage 'lookup' (finding the table through
+//     the matchmaking service) -> 'negotiate' (WebRTC finding a network path) -> 'channel' (the
+//     data channel opening); state 'active' | 'ok'. A failed connect rejects with an error whose
+//     `stage` says which one failed.
 //     Messages arrive in order. onClose fires once, whichever side closed. A message longer than
 //     maxMessageChars closes the link.
 //   onConnection / onStatus / onMessage / onClose return an unsubscribe function.
@@ -28,13 +33,21 @@ export const ErrorCode = Object.freeze({
   UNSUPPORTED: 'unsupported',
   /** The transport was destroyed. */
   CLOSED: 'closed',
+  /** connect: the table is registered but didn't answer (its phone may be asleep). */
+  NO_ANSWER: 'no-answer',
+  /** connect: WebRTC found no network path between the two phones. */
+  NO_PATH: 'no-path',
+  /** connect: the phones connected but the game's data channel didn't open. */
+  CHANNEL: 'channel',
 });
 
 export class TransportError extends Error {
-  constructor(code, message) {
+  /** `stage`: for connect failures, which step failed ('lookup' | 'negotiate' | 'channel'). */
+  constructor(code, message, stage = null) {
     super(message);
     this.name = 'TransportError';
     this.code = code;
+    this.stage = stage;
   }
 }
 

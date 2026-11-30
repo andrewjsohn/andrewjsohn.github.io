@@ -8,6 +8,8 @@
     "e2e": "node e2e/passplay.e2e.mjs && node e2e/online.e2e.mjs"
   },
   "devDependencies": {
-    "peer": "^1.0.2"
+    "jsqr": "^1.4.0",
+    "peer": "^1.0.2",
+    "pngjs": "^7.0.0"
   }
 }

@@ -3,7 +3,8 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 
-import { createPeerTransport, loadPeerJS, ICE_SERVERS } from '../../hit-stay/js/net/transport-peer.js';
+import { createPeerTransport, loadPeerJS } from '../../hit-stay/js/net/transport-peer.js';
+import { STUN_SERVERS } from '../../hit-stay/js/net/ice.js';
 import { MemoryNetwork } from '../../hit-stay/js/net/transport-memory.js';
 import { ErrorCode } from '../../hit-stay/js/net/transport.js';
 import { HostSession } from '../../hit-stay/js/net/host.js';
@@ -125,13 +126,23 @@ class FakeBroker {
       from.emit('error', Object.assign(new Error(`Could not connect to peer ${dc.peer}`), { type: 'peer-unavailable' }));
       return;
     }
+    // A registered table whose phone is frozen in the background never answers.
+    if (this.silent) return;
     const remote = new FakeConnection(target, from.id, dc.serialization);
     target.connections.push(remote);
     dc.other = remote;
     remote.other = dc;
     target.emit('connection', remote);
+    dc.peerConnection.relay = remote.peerConnection.relay = !!this.relay;
+    dc.peerConnection.answered();
+    dc.peerConnection.ice('checking');
+    if (this.noPath) {
+      setTimeout(() => dc.peerConnection.ice('failed'), 1);
+      return;
+    }
     setTimeout(() => {
       if (remote.closedForGood) return; // the answering side refused it
+      dc.peerConnection.ice('connected');
       remote.setOpen();
       dc.setOpen();
     }, 1);
@@ -144,6 +155,46 @@ class FakeBroker {
   }
 }
 
+/** Just enough of RTCPeerConnection for the transport's stage tracking and path detection. */
+class FakePC {
+  #handlers = new Map();
+  constructor(config) {
+    this.config = config;
+    this.signalingState = 'have-local-offer';
+    this.remoteDescription = null;
+    this.iceConnectionState = 'new';
+    this.relay = false;
+  }
+  addEventListener(ev, fn) {
+    if (!this.#handlers.has(ev)) this.#handlers.set(ev, new Set());
+    this.#handlers.get(ev).add(fn);
+  }
+  removeEventListener(ev, fn) {
+    this.#handlers.get(ev)?.delete(fn);
+  }
+  fire(ev) {
+    for (const fn of [...(this.#handlers.get(ev) ?? [])]) fn();
+  }
+  answered() {
+    this.signalingState = 'stable';
+    this.remoteDescription = { type: 'answer' };
+    this.fire('signalingstatechange');
+  }
+  ice(state) {
+    this.iceConnectionState = state;
+    this.fire('iceconnectionstatechange');
+  }
+  async getStats() {
+    const kind = this.relay || this.config?.iceTransportPolicy === 'relay' ? 'relay' : 'srflx';
+    return new Map([
+      ['T', { type: 'transport', selectedCandidatePairId: 'P' }],
+      ['P', { type: 'candidate-pair', localCandidateId: 'L', remoteCandidateId: 'R', state: 'succeeded' }],
+      ['L', { type: 'local-candidate', candidateType: kind, protocol: 'udp', relayProtocol: kind === 'relay' ? 'tls' : undefined }],
+      ['R', { type: 'remote-candidate', candidateType: 'srflx' }],
+    ]);
+  }
+}
+
 class FakeConnection extends Emitter {
   constructor(provider, peer, serialization) {
     super();
@@ -153,6 +204,8 @@ class FakeConnection extends Emitter {
     this.open = false;
     this.other = null;
     this.sentFrames = 0;
+    // PeerJS builds each connection's RTCPeerConnection from the provider's options.config.
+    this.peerConnection = new FakePC(provider.options?.config);
   }
   setOpen() {
     if (this.closedForGood) return;
@@ -192,7 +245,10 @@ test('links carry long messages whole and in order over size-limited channels', 
   const listener = await hostSide.listen('hs1-ABCDEF');
   assert.equal(listener.id, 'hs1-ABCDEF');
   const hostPeer = broker.created[0];
-  assert.deepEqual(hostPeer.options.config.iceServers, ICE_SERVERS);
+  // Without a credential provider: STUN only, and no relay.
+  assert.deepEqual(hostPeer.options.config.iceServers, STUN_SERVERS);
+  assert.equal(hostPeer.options.config.iceTransportPolicy, 'all');
+  assert.ok(!JSON.stringify(hostPeer.options).includes('peerjs.com'), 'no PeerJS relay hosts');
   assert.equal(hostPeer.options.debug, 0);
   const incoming = [];
   listener.onConnection((link) => incoming.push(link));
@@ -408,4 +464,94 @@ test('memory links: ordered, asynchronous, closing is heard after what was sent'
   (await b.connect('hs1-MEMORY')).close();
   l.close();
   assert.equal(net.isListening('hs1-MEMORY'), false);
+});
+
+// ---------------------------------------------------------------- relay credentials and join stages
+
+/** A credential provider like ice.js's, handing out numbered credentials. */
+function fakeIce() {
+  let n = 0;
+  return {
+    calls: 0,
+    async get() {
+      this.calls++;
+      n++;
+      return {
+        relay: true,
+        iceServers: [...STUN_SERVERS, { urls: ['turn:turn.example:3478?transport=udp', 'turns:turn.example:443?transport=tcp'], username: `user-${n}`, credential: `pass-${n}` }],
+      };
+    },
+  };
+}
+
+const userOf = (config) => config.iceServers.find((s) => s.username)?.username;
+
+test('host and guest use the relay credentials; the host renews them in place', async (t) => {
+  const broker = new FakeBroker();
+  const ice = fakeIce();
+  const hostSide = fakeTransport(broker, { iceProvider: ice, iceRefreshMs: 30 });
+  const phoneSide = fakeTransport(broker, { iceProvider: ice });
+  t.after(() => {
+    hostSide.destroy();
+    phoneSide.destroy();
+  });
+  await hostSide.listen('hs1-RELAYS');
+  const hostPeer = broker.created[0];
+  assert.equal(userOf(hostPeer.options.config), 'user-1');
+  // New incoming connections read options.config, so renewing it there keeps the host joinable.
+  await until(() => userOf(hostPeer.options.config) !== 'user-1', 'host credentials renewed', 2000);
+  await phoneSide.connect('hs1-RELAYS', { timeoutMs: 1000 });
+  const phonePeer = broker.created.find((p) => p.wanted.startsWith('random-'));
+  assert.match(userOf(phonePeer.options.config), /^user-\d+$/);
+  assert.ok(phonePeer.options.config.iceServers.some((s) => s.urls.some((u) => u.startsWith('turns:') && u.includes(':443'))));
+});
+
+test('forceRelay makes every connection relay-only, and the link reports the relay path', async (t) => {
+  const broker = new FakeBroker();
+  const ice = fakeIce();
+  const hostSide = fakeTransport(broker, { iceProvider: ice, forceRelay: true });
+  const phoneSide = fakeTransport(broker, { iceProvider: ice, forceRelay: true });
+  t.after(() => {
+    hostSide.destroy();
+    phoneSide.destroy();
+  });
+  await hostSide.listen('hs1-FORCED');
+  assert.equal(broker.created[0].options.config.iceTransportPolicy, 'relay');
+  const stages = [];
+  const link = await phoneSide.connect('hs1-FORCED', { timeoutMs: 1000, onStage: (s, st, info) => stages.push([s, st, info?.path?.kind]) });
+  assert.equal(link.path.kind, 'relay');
+  assert.deepEqual(stages, [
+    ['lookup', 'active', undefined],
+    ['lookup', 'ok', undefined],
+    ['negotiate', 'active', undefined],
+    ['negotiate', 'ok', undefined],
+    ['channel', 'active', undefined],
+    ['channel', 'ok', 'relay'],
+  ]);
+});
+
+test('connect failures say which stage failed', async (t) => {
+  const broker = new FakeBroker();
+  const hostSide = fakeTransport(broker);
+  const phoneSide = fakeTransport(broker);
+  t.after(() => {
+    hostSide.destroy();
+    phoneSide.destroy();
+  });
+  await hostSide.listen('hs1-STAGES');
+  // No such table: the room lookup fails.
+  await assert.rejects(phoneSide.connect('hs1-NOBODY', { timeoutMs: 500 }), (e) => e.code === ErrorCode.NOT_FOUND && e.stage === 'lookup');
+  // The table is registered but its phone doesn't answer: still the lookup stage.
+  broker.silent = true;
+  await assert.rejects(phoneSide.connect('hs1-STAGES', { timeoutMs: 200 }), (e) => e.code === ErrorCode.NO_ANSWER && e.stage === 'lookup');
+  broker.silent = false;
+  // The host answers but WebRTC finds no path: the negotiation stage.
+  broker.noPath = true;
+  await assert.rejects(phoneSide.connect('hs1-STAGES', { timeoutMs: 500 }), (e) => e.code === ErrorCode.NO_PATH && e.stage === 'negotiate');
+  broker.noPath = false;
+  // The matchmaking service can't be reached: lookup, before any connection is made.
+  broker.down = true;
+  const other = fakeTransport(broker);
+  t.after(() => other.destroy());
+  await assert.rejects(other.connect('hs1-STAGES', { timeoutMs: 300 }), (e) => e.stage === 'lookup');
 });
