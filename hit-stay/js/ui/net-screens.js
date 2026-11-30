@@ -40,7 +40,8 @@ export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backR
 
   // The app's back button / gesture.
   if (backRef) backRef.current = () => {
-    if (confirmLeave) setConfirmLeave(false);
+    if (restoring) table.cancelRestore();
+    else if (confirmLeave) setConfirmLeave(false);
     else if (ended) table.leave();
     else if (role === 'none' && joining) { onConsumeJoin?.(); setJoining(false); }
     else if (role === 'none') onExit();
@@ -50,7 +51,7 @@ export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backR
   let body;
   if (restoring && role === 'none') {
     body = html`<${NetMessageScreen} busy title=${restoring === 'host' ? 'Reopening your table…' : 'Rejoining the table…'}
-      body="" onBack=${() => table.leave()} />`;
+      body="" onBack=${() => table.cancelRestore()} />`;
   } else if (ended) {
     body = html`<${NetMessageScreen} title=${link.state === 'refused' ? "Couldn't join" : link.title || 'Table closed'}
       body=${link.reason || ''} onBack=${() => table.leave()} />`;

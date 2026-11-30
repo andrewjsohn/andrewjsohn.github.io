@@ -64,6 +64,8 @@ export class OnlineTable {
     this.lastScreen = null;
     /** Bumped whenever this phone starts or leaves a table, so late results of older attempts are dropped. */
     this.gen = 0;
+    /** Bumped when a startup restore starts or is cancelled. */
+    this.restoreToken = 0;
     this.clientTransport = null;
     this.state = {
       role: 'none', // 'none' | 'host' | 'client'
@@ -156,8 +158,13 @@ export class OnlineTable {
     } catch {
       session = null;
     }
-    if (!session || this.state.role !== 'none' || gen !== this.gen) return false;
-    this.set({ role: 'host', opening: true, resuming: true, error: null, link: { state: 'opening' }, code: session.code ?? null });
+    if (session && (this.state.role !== 'none' || gen !== this.gen)) {
+      try { session.dispose?.(); } catch { /* already gone */ }
+      return false;
+    }
+    if (!session) return false;
+    // The table shows from here on (with a "Reopening…" banner) instead of the restore screen.
+    this.set({ role: 'host', opening: true, resuming: true, restoring: null, error: null, link: { state: 'opening' }, code: session.code ?? null });
     this.attachHost(session);
     try {
       await session.open();
@@ -211,9 +218,11 @@ export class OnlineTable {
     const code = this.recentJoin();
     const canRejoin = !!code && this.state.name.trim().length > 0;
     if (!this.hasSavedHost() && !canRejoin) return false;
+    const token = ++this.restoreToken;
     this.set({ restoring: this.hasSavedHost() ? 'host' : 'guest' });
     try {
       if (await this.resumeHosting()) return true;
+      if (token !== this.restoreToken) return false; // cancelled meanwhile
       if (canRejoin && this.state.role === 'none') {
         this.set({ restoring: 'guest' });
         await this.join(code, { rejoin: true, restoring: true });
@@ -221,8 +230,20 @@ export class OnlineTable {
       }
       return false;
     } finally {
-      this.set({ restoring: null });
+      if (token === this.restoreToken) this.set({ restoring: null });
     }
+  }
+
+  /**
+   * Cancel on "Reopening your table…" / "Rejoining the table…": stop, and forget the saved table
+   * or seat so it doesn't come back on the next load.
+   */
+  cancelRestore() {
+    if (!this.state.restoring) return;
+    this.restoreToken++;
+    this.write(LAST_JOIN_KEY, null);
+    this.write(HOST_SAVE_KEY, null);
+    this.leave();
   }
 
   /** `rejoin`: this phone was seated at that table before a reload, so keep trying for longer. */
@@ -321,7 +342,7 @@ export class OnlineTable {
     this.lastScreen = null;
     this.pendingFrom = null;
     clearTimeout(this.pendingTimer);
-    this.set({ role: 'none', opening: false, resuming: false, pending: false, snapshot: null, link: null, code: null, error: null });
+    this.set({ role: 'none', opening: false, resuming: false, restoring: null, pending: false, snapshot: null, link: null, code: null, error: null });
   }
 
   clearError() {

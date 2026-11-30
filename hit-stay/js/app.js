@@ -80,12 +80,7 @@ function App() {
     try { storage.setItem(SCREEN_KEY, s); } catch { /* ignore */ }
   }, []);
 
-  // Reopen a table this phone was hosting, or rejoin one it had joined, after a reload.
-  useEffect(() => {
-    stripHash();
-    if (join || screen !== 'net') return;
-    online.restore();
-  }, []);
+  useEffect(() => { stripHash(); }, []);
 
   /**
    * A join link opened while the app is already showing (same tab, or an installed app catching
@@ -267,6 +262,10 @@ local.subscribe((s) => {
     try { if (storage.getItem(SCREEN_KEY) === 'game') storage.setItem(SCREEN_KEY, 'home'); } catch { /* ignore */ }
   }
 });
+
+// Reopen a table this phone was hosting, or rejoin one it had joined, after a reload. Started
+// before the first render, so the Host/Join choices never flash up meanwhile.
+if (!joinFromHash()) online.restore();
 
 window.__hsStarted = true;
 render(html`<${App} />`, document.getElementById('app'));

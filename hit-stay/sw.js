@@ -1,6 +1,6 @@
 // Service worker: offline play and installability for Hit, Stay.
 // Bump VERSION whenever PRECACHE changes or a release must replace every cached file at once.
-const VERSION = '3';
+const VERSION = '4';
 const PREFIX = 'hit-stay-';
 const CACHE = `${PREFIX}v${VERSION}`;
 
@@ -162,8 +162,19 @@ async function code(event) {
       return fresh(hit);
     }
   }
+  const pending = network();
   try {
-    return fresh(await network());
+    const first = await Promise.race([pending, new Promise((resolve) => setTimeout(resolve, NETWORK_TIMEOUT_MS, TIMEOUT))]);
+    if (first !== TIMEOUT) return fresh(first);
+    // The connection stalled after the page arrived: finish this page load from the cache (all of
+    // it, so it stays on one release), and let the network update the cache meanwhile.
+    const hit = await cache.match(req);
+    if (hit) {
+      if (event.clientId) bootFrom.set(event.clientId, 'cache');
+      event.waitUntil(pending.catch(() => {}));
+      return fresh(hit);
+    }
+    return fresh(await pending);
   } catch (err) {
     const hit = await cache.match(req);
     if (hit) return fresh(hit);
