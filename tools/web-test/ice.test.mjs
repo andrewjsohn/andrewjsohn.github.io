@@ -6,6 +6,7 @@ import path from 'node:path';
 
 import { STUN_SERVERS, createIceProvider, describeIce, normalizeIceServers } from '../../hit-stay/js/net/ice.js';
 import { ICE_ENDPOINT } from '../../hit-stay/js/net/ice-config.js';
+import { nextIceCheck } from '../../hit-stay/js/net/transport-peer.js';
 
 const ROOT = path.resolve(path.dirname(new URL(import.meta.url).pathname), '../..');
 
@@ -98,12 +99,16 @@ test('a failed renewal keeps relay credentials that are still valid, and waits b
   const kept = await p.get();
   assert.equal(fetchFn.calls.length, 2);
   assert.equal(kept.relay, true, 'the renewal failed, but the current credentials still work');
+  assert.match(kept.error, /offline/, 'the failure is reported, so the host asks again soon');
+  assert.equal(nextIceCheck(kept, 10 * 60_000, t), 60_000);
   assert.ok(kept.iceServers.some((s) => s.username === 'u'));
   t += 30_000; // within a minute of the failure: no new request
   assert.equal((await p.get()).relay, true);
   assert.equal(fetchFn.calls.length, 2);
   t += 31_000;
-  assert.equal((await p.get()).relay, true);
+  const renewed = await p.get();
+  assert.equal(renewed.relay, true);
+  assert.equal(renewed.error, null);
   assert.equal(fetchFn.calls.length, 3);
   // Once they have expired, a failure means STUN only.
   const q = createIceProvider({ endpoint: 'https://w.example/ice', fetchFn: fakeFetch([{ status: 200, body: { ...CLOUDFLARE, ttl: 3600 } }, new Error('offline')]), now: () => t });

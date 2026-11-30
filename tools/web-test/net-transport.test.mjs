@@ -71,8 +71,9 @@ class FakeBroker {
         this.lastServerId = null;
         this.connections = [];
         this.reconnects = 0;
+        this.wsOpen = false; // the signalling socket is up (whether or not the server confirmed)
         broker.created.push(this);
-        setTimeout(() => broker.register(this), 1);
+        setTimeout(() => broker.register(this), broker.handshakeMs ?? 1);
       }
       connect(id, opts) {
         if (this.disconnected) return undefined;
@@ -81,17 +82,21 @@ class FakeBroker {
         setTimeout(() => broker.offer(this, dc), 1);
         return dc;
       }
+      get socket() {
+        return { _wsOpen: () => this.wsOpen };
+      }
       reconnect() {
         if (this.destroyed) throw new Error('destroyed');
         if (!this.disconnected) return;
         this.disconnected = false;
         this.reconnects++;
-        setTimeout(() => broker.register(this), 1);
+        setTimeout(() => broker.register(this), broker.handshakeMs ?? 1);
       }
       disconnect() {
         if (this.disconnected) return;
         this.disconnected = true;
         this.open = false;
+        this.wsOpen = false;
         if (broker.ids.get(this.wanted) === this) {
           // The close never reached the server (the socket was already dead): it keeps the id.
           if (broker.lingerOnce) {
@@ -118,6 +123,7 @@ class FakeBroker {
 
   register(peer) {
     if (peer.destroyed || peer.disconnected) return;
+    peer.wsOpen = true;
     // Like PeerServer: a socket with the same id and token joins the old registration, and no
     // OPEN is sent. Offers still arrive.
     if (this.stale.delete(peer)) return;
@@ -516,8 +522,9 @@ test('host and guest use the relay credentials; the host renews them in place', 
   await hostSide.listen('hs1-RELAYS');
   const hostPeer = broker.created[0];
   assert.equal(userOf(hostPeer.options.config), 'user-1');
-  // New incoming connections read options.config, so renewing it there keeps the host joinable.
-  await until(() => userOf(hostPeer.options.config) !== 'user-1', 'host credentials renewed', 2000);
+  // New incoming connections read options.config, so renewing it there keeps the host joinable,
+  // again and again.
+  await until(() => Number(userOf(hostPeer.options.config).slice(5)) >= 4, 'host credentials renewed repeatedly', 2000);
   await phoneSide.connect('hs1-RELAYS', { timeoutMs: 1000 });
   const phonePeer = broker.created.find((p) => p.wanted.startsWith('random-'));
   assert.match(userOf(phonePeer.options.config), /^user-\d+$/);
@@ -743,4 +750,42 @@ test('a host comes back from the background registered again, even if its socket
   Date.now = realNow;
   delete globalThis.window;
   delete globalThis.document;
+});
+
+test('a slow signalling handshake after a drop is waited for, not cut off and retried forever', async (t) => {
+  const broker = new FakeBroker();
+  const hostSide = fakeTransport(broker, { reregisterConfirmMs: 60 });
+  t.after(() => hostSide.destroy());
+  const listener = await hostSide.listen('hs1-SLOWWS');
+  const statuses = [];
+  listener.onStatus((s) => statuses.push(s.state));
+  const hostPeer = broker.created[0];
+  broker.handshakeMs = 300; // longer than the confirm wait, shorter than openTimeoutMs (1 s)
+  broker.dropSignalling(hostPeer);
+  await until(() => statuses.at(-1) === 'open', 'registered again', 3000);
+  assert.equal(hostPeer.reconnects, 1, 'one reconnect, not a loop of abandoned ones');
+});
+
+test('connect calls that share one registration attempt each keep their own time', async (t) => {
+  const broker = new FakeBroker();
+  let releaseLoad;
+  const gate = new Promise((r) => (releaseLoad = r));
+  const hostSide = fakeTransport(broker);
+  const phoneSide = fakeTransport(broker, { loadPeer: async () => { await gate; return broker.Peer; } });
+  t.after(() => {
+    hostSide.destroy();
+    phoneSide.destroy();
+  });
+  await hostSide.listen('hs1-SHARED');
+  broker.handshakeMs = 30; // the phone's registration takes a moment
+  // A first attempt with a short deadline, stuck loading PeerJS; the phone gives up on it...
+  const first = phoneSide.connect('hs1-SHARED', { timeoutMs: 100 }).catch((e) => e);
+  await sleep(150);
+  // ...and a second attempt joins the same registration attempt with plenty of time.
+  const second = phoneSide.connect('hs1-SHARED', { timeoutMs: 3000 });
+  await sleep(50);
+  releaseLoad();
+  const link = await second;
+  link.close();
+  await first;
 });

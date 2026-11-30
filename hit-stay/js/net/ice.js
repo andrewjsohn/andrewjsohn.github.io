@@ -87,7 +87,8 @@ export function createIceProvider({ endpoint, fetchFn = globalThis.fetch?.bind(g
       if (cached && now() - failedAt < RETRY_AFTER_MS && (!cached.relay || now() < cached.expiresAt)) return cached;
       inflight ??= load()
         .then((v) => {
-          if (!v.relay && cached?.relay && now() < cached.expiresAt) return cached; // renewal failed: keep them
+          // The renewal failed: keep using credentials that still work, and say it failed.
+          if (!v.relay && cached?.relay && now() < cached.expiresAt) return { ...cached, error: v.error };
           cached = v;
           return v;
         })

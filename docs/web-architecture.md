@@ -148,7 +148,8 @@ A guest's join goes through five stages, each shown on the joining screen as it 
 - The host re-registers with the broker when Chrome returns to the foreground after 5 seconds or
   more, or comes back online (Android freezes background tabs and the broker drops them). If the
   broker attaches the new socket to an old registration without confirming it, the host leaves
-  and registers afresh after 8 seconds. The lobby shows a "Ready for players to join" badge only
+  and registers afresh once that socket has been open 8 seconds unconfirmed (a socket still
+  connecting on a slow network gets 15 seconds). The lobby shows a "Ready for players to join" badge only
   while the registration is confirmed.
 - **Check this phone's connection** (`net/diagnostics.js`) gathers ICE candidates against the
   real credentials: STUN (server-reflexive candidate), then relay-only over UDP, TCP and TLS on

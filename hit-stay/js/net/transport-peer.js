@@ -24,10 +24,14 @@ const ICE_RETRY_MS = 60_000;
 const ICE_MIN_CHECK_MS = 30_000;
 /**
  * After re-registering, the matchmaking service confirms with 'open'. If it still held the table's
- * old registration it may attach the new socket to it without confirming: then leave and register
- * afresh after this long, so the host knows its table is reachable.
+ * old registration it may attach the new socket to it without confirming: then, once the socket
+ * has been open this long without a confirmation, leave and register afresh, so the host knows
+ * its table is reachable. (A socket still connecting on a slow network is given openTimeoutMs.)
  */
 const REREGISTER_CONFIRM_MS = 8000;
+/** After leaving the service on purpose, wait this long before registering again (so it has
+ * processed the leave and answers the new registration). */
+const REJOIN_AFTER_LEAVE_MS = 400;
 
 /** Errors about the connection to the signalling server rather than to one other device. */
 const SIGNALLING_ERRORS = new Set(['network', 'server-error', 'socket-error', 'socket-closed', 'ssl-unavailable', 'invalid-key']);
@@ -112,6 +116,8 @@ export function createPeerTransport({
   const closers = new Set();
   let clientPeer = null;
   let clientReady = null;
+  /** The latest deadline of the connect() calls waiting on clientReady. */
+  let clientDeadline = 0;
   let destroyed = false;
 
   async function peerClass() {
@@ -176,9 +182,9 @@ export function createPeerTransport({
       };
       // The signalling socket drops when a phone sleeps or changes networks; open links keep
       // working meanwhile. A taken id here means our old registration hasn't expired yet.
-      const reconnectSoon = (now = false) => {
+      const reconnectSoon = (now = false, delayMs = null) => {
         clearTimeout(retryTimer);
-        const delay = now ? 0 : Math.min(reconnectBaseMs * 2 ** retries, reconnectMaxMs);
+        const delay = delayMs ?? (now ? 0 : Math.min(reconnectBaseMs * 2 ** retries, reconnectMaxMs));
         retries++;
         retryTimer = setTimeout(() => {
           if (closed || peer.destroyed || !peer.disconnected) return;
@@ -188,16 +194,24 @@ export function createPeerTransport({
             lose();
             return;
           }
-          // No 'open' yet: the service attached us to a registration it still held. Leaving now
-          // closes that registration (this socket is live), so the next attempt registers afresh.
-          retryTimer = setTimeout(() => {
+          // No 'open' yet, though the socket is up: the service attached us to a registration it
+          // still held. Leaving over this live socket closes that registration, so the next attempt
+          // registers afresh. A socket still connecting (a slow network) gets longer.
+          const startedAt = Date.now();
+          const confirm = () => {
             if (closed || peer.destroyed || peer.open || peer.disconnected) return;
+            const live = peer.socket?._wsOpen?.() === true;
+            if (!live && Date.now() - startedAt < openTimeoutMs) {
+              retryTimer = setTimeout(confirm, Math.min(1000, openTimeoutMs));
+              return;
+            }
             try {
               peer.disconnect(); // emits 'disconnected', which schedules the next attempt
             } catch {
               lose();
             }
-          }, reregisterConfirmMs);
+          };
+          retryTimer = setTimeout(confirm, reregisterConfirmMs);
         }, delay);
       };
       // Coming back to the foreground (or online): make sure the matchmaking service still has
@@ -207,16 +221,17 @@ export function createPeerTransport({
         if (closed || !opened) return;
         refreshIce(peer).then((ice) => scheduleIce(ice));
         if (!peer.disconnected && reason !== 'online' && awayMs < RESUME_CHECK_MS) return;
-        retries = 0;
-        if (!peer.disconnected) {
+        const left = !peer.disconnected;
+        if (left) {
           try {
             peer.disconnect(); // keeps the open connections; only leaves the matchmaking service
           } catch {
             // Already disconnected.
           }
         }
+        retries = 0; // after the 'disconnected' handler above, which counts an attempt
         statuses.emit({ state: 'reconnecting', message: 'Checking that players can still find your table…' });
-        reconnectSoon(true);
+        reconnectSoon(true, left ? REJOIN_AFTER_LEAVE_MS : 0);
       });
       closers.add(close);
 
@@ -380,6 +395,8 @@ export function createPeerTransport({
   function readyClientPeer(deadline) {
     if (destroyed) return Promise.reject(closedError());
     if (clientPeer?.open && !clientPeer.destroyed) return Promise.resolve(clientPeer);
+    // Calls that share one attempt get the most generous of their deadlines.
+    clientDeadline = Math.max(clientDeadline, deadline);
     clientReady ??= (async () => {
       try {
         const Peer = await peerClass();
@@ -395,7 +412,7 @@ export function createPeerTransport({
         if (destroyed) throw closedError();
         clientPeer = new Peer(options);
         clientPeer.on('error', () => {}); // reported through the waits below
-        await waitOpen(clientPeer, Math.max(1, Math.min(deadline - Date.now(), openTimeoutMs)));
+        await waitOpen(clientPeer, Math.max(1, Math.min(clientDeadline - Date.now(), openTimeoutMs)));
         return clientPeer;
       } catch (e) {
         // Start afresh next time.
@@ -408,6 +425,7 @@ export function createPeerTransport({
         throw e instanceof TransportError ? e : networkError();
       } finally {
         clientReady = null;
+        clientDeadline = 0;
       }
     })();
     return clientReady;
@@ -460,7 +478,8 @@ function waitOpen(peer, ms) {
  * and otherwise every `maxMs`.
  */
 export function nextIceCheck(ice, maxMs = ICE_REFRESH_EVERY_MS, now = Date.now()) {
-  if (!ice || (!ice.relay && ice.error !== 'not-configured')) return Math.min(maxMs, ICE_RETRY_MS);
+  // A failed request (also one that kept still-valid credentials) is retried soon.
+  if (!ice || (ice.error && ice.error !== 'not-configured')) return Math.min(maxMs, ICE_RETRY_MS);
   if (!ice.relay || !Number.isFinite(ice.expiresAt)) return maxMs;
   return Math.min(maxMs, Math.max(ICE_MIN_CHECK_MS, (ice.expiresAt - now) / 2));
 }
