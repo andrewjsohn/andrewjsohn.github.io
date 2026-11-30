@@ -231,6 +231,7 @@ export class OnlineTable {
     const gen = ++this.gen;
     const name = this.state.name.trim() || 'Player';
     this.lastScreen = null;
+    this.pendingFrom = null;
     this.set({ role: 'client', error: null, link: { state: 'connecting' }, code, snapshot: null, pending: false, opening: false, resuming: false });
     try {
       const net = await this.load();
@@ -295,8 +296,9 @@ export class OnlineTable {
     // A guest's move takes a round trip: show it as sent (and ignore more taps) until the host
     // answers with a new snapshot, or for a few seconds if the answer never comes.
     if (this.client?.act(action, r.number, from.seq)) {
+      this.pendingFrom = { stage: from.stage, round: r.number, seq: from.seq };
       clearTimeout(this.pendingTimer);
-      this.pendingTimer = setTimeout(() => this.set({ pending: false }), PENDING_MAX_MS);
+      this.pendingTimer = setTimeout(() => { this.pendingFrom = null; this.set({ pending: false }); }, PENDING_MAX_MS);
       this.set({ pending: true });
     }
   }
@@ -317,6 +319,7 @@ export class OnlineTable {
     }
     this.teardown();
     this.lastScreen = null;
+    this.pendingFrom = null;
     clearTimeout(this.pendingTimer);
     this.set({ role: 'none', opening: false, resuming: false, pending: false, snapshot: null, link: null, code: null, error: null });
   }
@@ -347,8 +350,16 @@ export class OnlineTable {
       this.lastScreen = key;
       this.inputOpenAt = now() + INPUT_LOCK_MS;
     }
-    clearTimeout(this.pendingTimer);
-    this.set({ snapshot: s, pending: false });
+    // A guest's move is answered once the game has moved on from where it was made. While
+    // everyone chooses, other players' choices arrive too: only this phone's own choice counts.
+    const p = this.pendingFrom;
+    const answered = !p || s.stage !== p.stage || s.game?.round?.number !== p.round
+      || (s.stage === 'CHOOSING' ? !!s.chosen?.includes(s.you) : s.seq !== p.seq);
+    if (answered) {
+      clearTimeout(this.pendingTimer);
+      this.pendingFrom = null;
+    }
+    this.set(answered ? { snapshot: s, pending: false } : { snapshot: s });
   }
 }
 
