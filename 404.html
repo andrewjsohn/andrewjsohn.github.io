@@ -1,0 +1,96 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Page not found · andrewjsohn.com</title>
+  <meta name="description" content="This page doesn't exist.">
+  <meta name="robots" content="noindex">
+  <meta name="theme-color" content="#07070B">
+  <meta name="color-scheme" content="dark">
+  <!-- GitHub Pages serves this file for every missing path, so all URLs here are root-absolute. -->
+  <link rel="icon" href="/hit-stay/icons/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/hit-stay/icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/hit-stay/icons/apple-touch-icon.png">
+  <link rel="stylesheet" href="/hit-stay/css/fonts.css">
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #07070b;
+      --night: #0c0b12;
+      --gold: #e7c677;
+      --gold-bright: #f6dfa0;
+      --gold-deep: #b8913f;
+      --text: #f4f0e8;
+      --text-dim: #a7a3b2;
+      --text-faint: #6c6878;
+      --gold-gradient: linear-gradient(135deg, var(--gold-bright), var(--gold) 50%, var(--gold-deep));
+      --serif: 'Cinzel', 'Times New Roman', serif;
+      --sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { background: var(--ink); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100svh;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      color: var(--text);
+      font: 400 16px/1.5 var(--sans);
+      -webkit-font-smoothing: antialiased;
+      text-align: center;
+      background:
+        radial-gradient(120% 55% at 50% -12%, rgba(214, 40, 63, 0.2), transparent 62%),
+        radial-gradient(90% 45% at 50% 112%, rgba(231, 198, 119, 0.08), transparent 60%),
+        var(--night);
+      padding: calc(env(safe-area-inset-top) + 32px) calc(env(safe-area-inset-right) + 24px) calc(env(safe-area-inset-bottom) + 32px) calc(env(safe-area-inset-left) + 24px);
+    }
+    main { width: 100%; max-width: 380px; display: flex; flex-direction: column; align-items: center; }
+    .cards { position: relative; width: 132px; height: 120px; }
+    .card {
+      position: absolute; top: 6px; width: 72px; height: 104px; border-radius: 10px;
+      display: flex; align-items: center; justify-content: center;
+      font: 900 44px/1 var(--serif); box-shadow: 0 16px 30px -14px rgba(0, 0, 0, 0.9);
+    }
+    .card.back {
+      left: 4px; transform: rotate(-12deg);
+      background: radial-gradient(circle at 50% 35%, #3a0e1a, #17090f 70%);
+      border: 1px solid rgba(231, 198, 119, 0.45);
+    }
+    .card.back::before { content: ''; position: absolute; inset: 6px; border-radius: 6px; border: 1px solid rgba(231, 198, 119, 0.3); }
+    .card.face { right: 4px; transform: rotate(9deg); background: linear-gradient(180deg, #fffdf8, #efe7d6); color: #16151c; }
+    .eyebrow { margin: 28px 0 0; color: var(--gold); font-weight: 600; font-size: 12px; letter-spacing: 0.22em; text-transform: uppercase; }
+    h1 {
+      margin: 10px 0 0; font: 700 34px/1.15 var(--serif); letter-spacing: 0.04em;
+      background: var(--gold-gradient); -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    p.body { margin: 14px 0 0; color: var(--text-dim); font-size: 15px; max-width: 30ch; }
+    .actions { width: 100%; display: flex; flex-direction: column; gap: 10px; margin-top: 30px; }
+    .btn {
+      height: 52px; border-radius: 16px; display: flex; align-items: center; justify-content: center;
+      font-weight: 700; font-size: 16px; letter-spacing: 0.02em; text-decoration: none;
+    }
+    .btn:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
+    .primary { background: var(--gold-gradient); color: var(--ink); border: 1px solid rgba(246, 223, 160, 0.6); box-shadow: 0 12px 30px -14px rgba(231, 198, 119, 0.6); }
+    .secondary { color: var(--gold); border: 1px solid rgba(231, 198, 119, 0.45); background: rgba(255, 255, 255, 0.035); }
+  </style>
+</head>
+<body>
+  <main>
+    <div class="cards" aria-hidden="true">
+      <div class="card back"></div>
+      <div class="card face">?</div>
+    </div>
+    <p class="eyebrow">Error 404</p>
+    <h1>This page folded</h1>
+    <p class="body">There's nothing at this address. It may have moved, or the link may be mistyped.</p>
+    <div class="actions">
+      <a class="btn primary" href="/">Back to games</a>
+      <a class="btn secondary" href="/hit-stay/">Play Hit, Stay</a>
+    </div>
+  </main>
+</body>
+</html>

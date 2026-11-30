@@ -6,6 +6,8 @@ export const INPUT_LOCK_MS = 450;
 const NAME_KEY = 'hitstay.net.name';
 const ID_KEY = 'hitstay.net.clientId';
 const LAST_JOIN_KEY = 'hitstay.net.lastJoin';
+/** Where HostSession saves its table (HOST_STORAGE_KEY in net/host.js, which loads lazily). */
+const HOST_SAVE_KEY = 'hitstay.net.host';
 /** A table you joined is rejoined automatically after a reload within this time. */
 const REJOIN_WINDOW_MS = 3 * 60 * 60 * 1000;
 
@@ -187,6 +189,11 @@ export class OnlineTable {
       this.teardown();
       this.set({ role: 'none', link: null, error: readable(e, "Couldn't load online play. Check your internet connection.") });
     }
+  }
+
+  /** Whether this phone was hosting a table when the page was last closed (see net/host.js). */
+  hasSavedHost() {
+    return !!this.read(HOST_SAVE_KEY);
   }
 
   /** A table this phone joined shortly before a reload, if any. */

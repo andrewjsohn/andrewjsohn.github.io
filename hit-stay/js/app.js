@@ -53,7 +53,8 @@ function useWakeLock(active) {
 function App() {
   const initialJoin = useRef(joinFromHash());
   const [screen, setScreenState] = useState(() => {
-    if (initialJoin.current) return 'net';
+    // Opened from a join link, or reloaded while hosting or seated at a table: back to online play.
+    if (initialJoin.current || online.hasSavedHost() || online.recentJoin()) return 'net';
     const saved = (() => { try { return storage.getItem(SCREEN_KEY); } catch { return null; } })();
     if (saved === 'game' && local.hasGame) return 'game';
     if (saved === 'net') return 'net';
