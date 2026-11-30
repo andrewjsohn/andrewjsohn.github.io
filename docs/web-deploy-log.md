@@ -1,0 +1,71 @@
+# Web version: progress and deploy log
+
+Goal: a phone-optimized web version of Hit, Stay at **https://andrewjsohn.com/hit-stay/**, free to
+host and run. See [web-architecture.md](web-architecture.md) for how it's built.
+
+## Status (2026-11-30)
+
+| Step | State |
+| --- | --- |
+| Rules engine ported to JavaScript (`hit-stay/js/engine.js`) | done |
+| Pass-and-play UI (all screens, curtains, hand-off gate, hold-to-peek, input lock, resume after reload) | done |
+| Online play between browsers (WebRTC via the free PeerJS broker; host-authoritative, redacted snapshots) | done |
+| PWA: installable, offline pass-and-play, screen wake lock | done |
+| Landing page for andrewjsohn.com, `CNAME`, `.nojekyll`, 404 page | in progress |
+| Tests: engine parity with the Android engine, broadcast replay, flow, online layer | in progress |
+| End-to-end tests in phone-sized Chromium (pass-and-play and three-phone online game) | in progress |
+| Review with adversarial verification | pending |
+| Android projects moved from `hit-stay/` and `memory-poker/` to `android/` | done |
+| Published on andrewjsohn.com | **needs the manual steps below** |
+
+## Hosting choice
+
+- **GitHub Pages** serves this repository (`andrewjsohn.github.io`) for free, with free HTTPS
+  for the custom domain.
+- **Online play** uses WebRTC data channels between the phones. The free public PeerJS broker
+  (`0.peerjs.com`) only introduces them, and Google's public STUN servers help them find each
+  other. No server, account or cost on our side.
+- **Limitation:** there is no TURN relay. A small share of networks (some carrier-grade NAT and
+  corporate firewalls) block direct connections, and players there see "Couldn't connect".
+  Being on the same Wi-Fi always works. A TURN relay would fix the rest but costs money or
+  needs an account.
+
+## Manual steps (only you can do these)
+
+These need your GitHub account and your domain registrar.
+
+1. **Merge the pull request into `main`.** Open PR #1, click *Ready for review*, then *Merge*.
+   Pages publishes from `main`. (Or tell Claude to merge it.)
+2. **Turn on GitHub Pages with the custom domain.** In the repository, go to Settings → Pages:
+   - *Build and deployment* → Source: **Deploy from a branch**, Branch: **main**, folder
+     **/ (root)**, then Save.
+   - *Custom domain*: enter `andrewjsohn.com`, then Save. GitHub runs a DNS check; it fails
+     until step 3 is done.
+3. **Point the domain at GitHub Pages.** At the registrar or DNS host for `andrewjsohn.com`,
+   remove any existing parking, forwarding, or other A/AAAA/ALIAS records for `@`, then add:
+
+   | Type | Host | Value |
+   | --- | --- | --- |
+   | A | `@` | `185.199.108.153` |
+   | A | `@` | `185.199.109.153` |
+   | A | `@` | `185.199.110.153` |
+   | A | `@` | `185.199.111.153` |
+   | AAAA | `@` | `2606:50c0:8000::153` |
+   | AAAA | `@` | `2606:50c0:8001::153` |
+   | AAAA | `@` | `2606:50c0:8002::153` |
+   | AAAA | `@` | `2606:50c0:8003::153` |
+   | CNAME | `www` | `andrewjsohn.github.io` |
+
+4. **Turn on HTTPS.** Once the DNS check in Settings → Pages passes (usually minutes, at most
+   about a day), tick **Enforce HTTPS**. The certificate can take up to an hour after the check.
+5. **Recommended: verify the domain** so nobody else can claim it for their Pages site. Go to
+   your GitHub profile → Settings → Pages → *Add a domain*, enter `andrewjsohn.com`, and add the
+   TXT record it shows (`_github-pages-challenge-andrewjsohn`) at your DNS host.
+
+After that, open **https://andrewjsohn.com/hit-stay/** on a phone. To install it, use *Add to
+Home Screen* in Safari, or *Install app* in Chrome's menu.
+
+## Changelog
+
+- 2026-11-30: web version built (engine, UI, online play, PWA, tests); Android projects moved to
+  `android/`.

@@ -1,0 +1,12 @@
+{
+  "name": "hit-stay-web-tests",
+  "private": true,
+  "type": "module",
+  "description": "Tests for the Hit, Stay web app (not loaded by the site).",
+  "scripts": {
+    "test": "node --test --test-reporter=spec ."
+  },
+  "devDependencies": {
+    "peer": "^1.0.2"
+  }
+}

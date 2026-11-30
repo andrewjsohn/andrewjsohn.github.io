@@ -1,0 +1,27 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 108 108">
+  <defs>
+    <radialGradient id="bg" gradientUnits="userSpaceOnUse" cx="54" cy="38" r="80">
+      <stop offset="0" stop-color="#3A0E1A"/>
+      <stop offset=".55" stop-color="#17090F"/>
+      <stop offset="1" stop-color="#07070B"/>
+    </radialGradient>
+    <linearGradient id="card" gradientUnits="userSpaceOnUse" x1="46" y1="28" x2="46" y2="76">
+      <stop offset="0" stop-color="#FFFDF8"/>
+      <stop offset="1" stop-color="#EFE7D6"/>
+    </linearGradient>
+  </defs>
+  <path fill="url(#bg)" d="M0,0h108v108h-108z"/>
+  <g transform="translate(54 54) scale(1.1) translate(-52.1 -56.9)">
+    <g transform="rotate(-11 48 58)">
+      <path fill="url(#card)" d="M33,28h26a4,4 0 0 1 4,4v40a4,4 0 0 1-4,4h-26a4,4 0 0 1-4-4v-40a4,4 0 0 1 4-4z"/>
+      <path fill="none" stroke="#16151C" stroke-opacity=".2" stroke-width=".8" d="M35.5,30.5h21a2,2 0 0 1 2,2v35a2,2 0 0 1-2,2h-21a2,2 0 0 1-2-2v-35a2,2 0 0 1 2-2z"/>
+      <path fill="none" stroke="#16151C" stroke-width="5" stroke-linecap="round" stroke-linejoin="round" d="M38.5,40L53.5,40L44,63"/>
+    </g>
+    <path fill="#E23A50" d="M68,44L50,66L68,70Z"/>
+    <path fill="#B81E33" d="M68,44L86,66L68,70Z"/>
+    <path fill="#8E1428" d="M50,66L68,88L68,70Z"/>
+    <path fill="#6A0B1C" d="M86,66L68,88L68,70Z"/>
+    <path fill="none" stroke="#E7C677" stroke-width="1.6" d="M68,44L86,66L68,88L50,66Z"/>
+    <path fill="none" stroke="#E7C677" stroke-opacity=".4" stroke-width=".7" d="M68,44L68,70M50,66L68,70L86,66M68,70L68,88"/>
+  </g>
+</svg>
