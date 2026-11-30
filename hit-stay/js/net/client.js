@@ -37,8 +37,13 @@ export class ClientSession {
   #conn = null;
   #endConn = null;
   #wake = null;
+  #rejoin = false;
 
-  constructor({ code, clientId, name, transport, timing = {} }) {
+  /**
+   * `rejoin`: this phone was already seated at the table (a reload): keep retrying as if the
+   * connection had dropped, rather than giving up after a few attempts as for a new code.
+   */
+  constructor({ code, clientId, name, transport, timing = {}, rejoin = false }) {
     if (!isRoomCode(code)) throw new Error(`Not a room code: ${code}`);
     if (typeof clientId !== 'string' || clientId.length === 0) throw new Error('ClientSession needs a clientId');
     if (!transport) throw new Error('ClientSession needs a transport');
@@ -47,6 +52,7 @@ export class ClientSession {
     this.#name = typeof name === 'string' ? name : '';
     this.#transport = transport;
     this.#timing = { ...CLIENT_TIMING, ...timing };
+    this.#rejoin = !!rejoin;
   }
 
   get code() {
@@ -109,7 +115,7 @@ export class ClientSession {
 
   async #run() {
     const t = this.#timing;
-    let everConnected = false;
+    let everConnected = this.#rejoin;
     let attempt = 0;
     let lostAt = null;
     let lastError = null;

@@ -1,6 +1,6 @@
 // Service worker: offline play and installability for Hit, Stay.
 // Bump VERSION whenever PRECACHE changes or a release must replace every cached file at once.
-const VERSION = '1';
+const VERSION = '2';
 const PREFIX = 'hit-stay-';
 const CACHE = `${PREFIX}v${VERSION}`;
 
@@ -76,35 +76,55 @@ self.addEventListener('message', (event) => {
   if (data === 'skipWaiting' || data?.type === 'skipWaiting') self.skipWaiting();
 });
 
+/** Code and styles: always the current release when online, so one boot never mixes two versions. */
+const CODE = /\.(?:m?js|css|webmanifest|html)$/;
+/** After this long without an answer, a cached copy is used (the network still updates the cache). */
+const NETWORK_TIMEOUT_MS = 3000;
+
 self.addEventListener('fetch', (event) => {
   const req = event.request;
   if (req.method !== 'GET' || req.headers.has('range')) return;
   const url = new URL(req.url);
   // Cross-origin traffic (the PeerJS broker, STUN/TURN) and anything outside the app stay untouched.
   if (url.origin !== SCOPE.origin || !url.pathname.startsWith(SCOPE.pathname)) return;
-  if (req.mode === 'navigate') event.respondWith(networkFirst(event, url));
+  if (req.mode === 'navigate') event.respondWith(networkFirst(event, url, true));
+  else if (CODE.test(url.pathname)) event.respondWith(networkFirst(event, url, false));
   else event.respondWith(staleWhileRevalidate(event));
 });
 
-async function networkFirst(event, url) {
+async function networkFirst(event, url, navigation) {
   const req = event.request;
-  const isShell = url.pathname === SCOPE.pathname || url.href.split(/[?#]/)[0] === INDEX;
-  try {
-    const res = await fetch(req);
-    if (isShell && cacheable(res)) {
+  const isShell = navigation && (url.pathname === SCOPE.pathname || url.href.split(/[?#]/)[0] === INDEX);
+  const cache = await caches.open(CACHE);
+  const fromCache = async () => (navigation
+    ? (!isShell && await cache.match(req, { ignoreSearch: true })) || await cache.match(INDEX) || await cache.match(SCOPE.href)
+    : cache.match(req));
+  // Revalidate with the server (not the browser's HTTP cache), so a deploy is picked up at once.
+  const network = fetch(navigation ? req : new Request(req, { cache: 'no-cache' })).then((res) => {
+    if (cacheable(res) && (isShell || !navigation)) {
       const copy = res.clone();
-      event.waitUntil(caches.open(CACHE).then((c) => c.put(INDEX, copy)).catch(() => {}));
+      event.waitUntil(cache.put(isShell ? INDEX : req, copy).catch(() => {}));
     }
     return res;
+  });
+  try {
+    const first = await Promise.race([network, new Promise((resolve) => setTimeout(resolve, NETWORK_TIMEOUT_MS, TIMEOUT))]);
+    if (first !== TIMEOUT) return first;
+    // A stalled connection: open from the cache, and let the network finish updating it.
+    const hit = await fromCache();
+    if (hit) {
+      event.waitUntil(network.catch(() => {}));
+      return hit;
+    }
+    return await network;
   } catch (err) {
-    const cache = await caches.open(CACHE);
-    const hit = (!isShell && await cache.match(req, { ignoreSearch: true }))
-      || await cache.match(INDEX)
-      || await cache.match(SCOPE.href);
+    const hit = await fromCache();
     if (hit) return hit;
     throw err;
   }
 }
+
+const TIMEOUT = Symbol('timeout');
 
 async function staleWhileRevalidate(event) {
   const req = event.request;

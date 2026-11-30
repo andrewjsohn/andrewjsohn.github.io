@@ -23,6 +23,18 @@
   <link rel="preload" href="fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
   <link rel="stylesheet" href="css/fonts.css">
   <link rel="stylesheet" href="css/app.css">
+  <script>
+    // Browsers without import maps (iOS before 16.4, very old Chrome) can't run the app: say so
+    // instead of showing a blank page.
+    if (!(window.HTMLScriptElement && HTMLScriptElement.supports && HTMLScriptElement.supports('importmap'))) {
+      document.addEventListener('DOMContentLoaded', function () {
+        document.getElementById('app').innerHTML =
+          '<div style="padding:48px 24px;font-family:system-ui,sans-serif;color:#f4f0e8;text-align:center">' +
+          '<h1 style="font-size:22px;margin:0 0 12px">Hit, Stay needs a newer browser</h1>' +
+          '<p style="color:#a7a3b2;line-height:1.5;margin:0">Please update to iOS 16.4 or later, or a current Chrome, Firefox or Samsung Internet, then reload.</p></div>';
+      });
+    }
+  </script>
   <script type="importmap">
     {
       "imports": {

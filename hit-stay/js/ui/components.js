@@ -30,11 +30,12 @@ export function CardBack({ w = 40, label = null, dim = false }) {
 
 /** A card that flips between its face and its back. */
 export function FlipCard({ value, faceUp, w = 40, dim = false }) {
+  // Only the side that's showing is exposed to screen readers.
   return html`
     <div class=${`flip${faceUp ? '' : ' down'}`} style=${{ width: `${w}px` }}>
       <div class="flip-inner">
-        <${NumberCard} value=${value} w=${w} dim=${dim} />
-        <div class="flip-back"><${CardBack} w=${w} dim=${dim} /></div>
+        <div aria-hidden=${!faceUp}><${NumberCard} value=${value} w=${w} dim=${dim} /></div>
+        <div class="flip-back" aria-hidden=${faceUp}><${CardBack} w=${w} dim=${dim} /></div>
       </div>
     </div>`;
 }
@@ -92,8 +93,11 @@ export function Tag({ text, color = 'var(--gold)', filled = false }) {
 export function Button({ kind = 'primary', children, onClick, disabled = false, wide = false, compact = false, accent, active = false, testid, style, label }) {
   const cls = `btn btn-${kind}${wide ? ' wide' : ''}${compact ? ' compact' : ''}${active ? ' active' : ''}`;
   return html`<button type="button" class=${cls} onClick=${onClick} disabled=${disabled} data-testid=${testid}
-    aria-label=${label} style=${{ ...(accent ? { '--accent': accent } : {}), ...(style || {}) }}>${children}</button>`;
+    aria-label=${label} style=${{ ...(accent ? { '--accent': accent } : {}), ...(style || {}) }}><span class="btn-label">${children}</span></button>`;
 }
+
+/** "Fold for <name>"-style label: the verb always shows; a long name is cut short. */
+export const VerbName = ({ verb, name }) => html`${verb} <span class="name-clip">${name}</span>`;
 
 export const Eyebrow = ({ children, color }) => html`<div class="eyebrow" style=${color ? { color } : null}>${children}</div>`;
 
@@ -104,7 +108,7 @@ export function TopBar({ title, onBack, onRules }) {
     <button type="button" class="icon-btn" onClick=${onBack} aria-label="Back" data-testid="back">
       <svg width="24" height="24" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 11H7.8l5.6-5.6L12 4l-8 8 8 8 1.4-1.4L7.8 13H20z" fill="currentColor"/></svg>
     </button>
-    <div class="title ellipsis">${title}</div>
+    <h1 class="title ellipsis">${title}</h1>
     ${onRules && html`<button type="button" class="icon-btn" onClick=${onRules} aria-label="How to play">
       <svg width="22" height="22" viewBox="0 0 24 24" aria-hidden="true"><path d="M11 18h2v-2h-2v2zm1-16C6.5 2 2 6.5 2 12s4.5 10 10 10 10-4.5 10-10S17.5 2 12 2zm0 18c-4.4 0-8-3.6-8-8s3.6-8 8-8 8 3.6 8 8-3.6 8-8 8zm0-14c-2.2 0-4 1.8-4 4h2c0-1.1.9-2 2-2s2 .9 2 2c0 2-3 1.8-3 5h2c0-2.3 3-2.5 3-5 0-2.2-1.8-4-4-4z" fill="currentColor"/></svg>
     </button>`}
@@ -114,7 +118,7 @@ export function TopBar({ title, onBack, onRules }) {
 export const PulseDot = ({ size = 8, color }) => html`<span class="pulse-dot" style=${{ width: `${size}px`, height: `${size}px`, ...(color ? { '--dot': color } : {}) }}></span>`;
 
 /** A calm placeholder where a button would be, for players waiting on someone else. */
-export const WaitingNote = ({ text }) => html`<div class="waiting" data-testid="waiting" role="status"><${PulseDot} /><span class="ellipsis">${text}</span></div>`;
+export const WaitingNote = ({ text }) => html`<div class="waiting" data-testid="waiting" role="status"><${PulseDot} /><span class="clamp-2">${text}</span></div>`;
 
 export const Ornament = ({ width = 200 }) => html`<div class="ornament" style=${{ width: `${width}px` }} aria-hidden="true"><span></span></div>`;
 
@@ -142,23 +146,41 @@ export function Switch({ on, onChange, label }) {
   return html`<button type="button" role="switch" aria-checked=${on} aria-label=${label} class=${`switch${on ? ' on' : ''}`} onClick=${() => onChange(!on)}></button>`;
 }
 
-export function ChoiceRow({ options, value, onChange, format = (o) => `${o}`, testid }) {
-  return html`<div class="choice-row" role="radiogroup">
+export function ChoiceRow({ options, value, onChange, format = (o) => `${o}`, testid, label }) {
+  return html`<div class="choice-row" role="radiogroup" aria-label=${label}>
     ${options.map((o) => html`<button type="button" role="radio" aria-checked=${o === value} class=${`choice${o === value ? ' on' : ''}`}
       data-testid=${testid ? `${testid}_${o}` : undefined} onClick=${() => onChange(o)}>${format(o)}</button>`)}
   </div>`;
 }
 
 export function Dialog({ title, body, confirm, confirmColor = 'var(--ember)', cancel = 'Keep playing', onConfirm, onCancel }) {
+  const box = useRef(null);
+  const cancelRef = useRef(onCancel);
+  cancelRef.current = onCancel;
+  // Take focus while open (and keep Tab inside), then give it back.
   useEffect(() => {
-    const onKey = (e) => { if (e.key === 'Escape') onCancel(); };
+    const before = document.activeElement;
+    const buttons = () => [...(box.current?.querySelectorAll('button') ?? [])];
+    buttons()[0]?.focus();
+    const onKey = (e) => {
+      if (e.key === 'Escape') cancelRef.current();
+      if (e.key !== 'Tab') return;
+      const b = buttons();
+      if (!b.length) return;
+      const i = b.indexOf(document.activeElement);
+      e.preventDefault();
+      b[(i + (e.shiftKey ? -1 : 1) + b.length) % b.length].focus();
+    };
     window.addEventListener('keydown', onKey);
-    return () => window.removeEventListener('keydown', onKey);
-  }, [onCancel]);
+    return () => {
+      window.removeEventListener('keydown', onKey);
+      if (before && document.contains(before)) before.focus?.();
+    };
+  }, []);
   return html`<div class="scrim" onClick=${(e) => { if (e.target === e.currentTarget) onCancel(); }}>
-    <div class="dialog" role="alertdialog" aria-modal="true" aria-label=${title}>
-      <h2 class="headline-s c-text">${title}</h2>
-      <p class="body-m c-dim">${body}</p>
+    <div class="dialog" role="alertdialog" aria-modal="true" aria-labelledby="dialog-title" aria-describedby="dialog-body" ref=${box}>
+      <h2 class="headline-s c-text" id="dialog-title">${title}</h2>
+      <p class="body-m c-dim" id="dialog-body">${body}</p>
       <div class="actions">
         ${cancel && html`<button type="button" class="btn-text" style=${{ color: 'var(--gold)' }} onClick=${onCancel}>${cancel}</button>`}
         <button type="button" class="btn-text" style=${{ color: confirmColor }} onClick=${onConfirm} data-testid="confirm">${confirm}</button>

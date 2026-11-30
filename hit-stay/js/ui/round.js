@@ -151,9 +151,9 @@ export function ResultScreen({ game, onContinue, waitingText = null }) {
   const outSoFar = game.eliminated.reduce((a, g) => a + g.length, 0);
   return html`<section class="screen" data-testid="result">
     <div class="row" style=${{ padding: '14px 16px 0 20px', gap: '12px' }}>
-      <div class="col grow">
+      <div class="col grow" style=${{ minWidth: 0 }}>
         <${Eyebrow}>Round ${r.number} · ${res.reason === 'FOLDS' ? 'result' : 'showdown'}<//>
-        <h2 class="headline-m mt-4">${title}</h2>
+        <h2 class="headline-m mt-4" style=${{ overflowWrap: 'anywhere' }}>${title}</h2>
         <p class="body-m c-dim mt-4">${subtitle}</p>
       </div>
       <${DieWithCaption} value=${r.limit} size=${56} />
@@ -196,7 +196,7 @@ function ResultRow({ game, id, index }) {
   let tag = null;
   if (res.eliminated.includes(id)) tag = html`<${Tag} text="Out" color="var(--crimson)" filled />`;
   else if (won) tag = html`<${Tag} text=${res.winners.length > 1 ? 'Split' : 'Wins'} color="var(--gold)" filled />`;
-  else if (s.folded) tag = html`<${Tag} text="Folded" color="var(--text-faint)" />`;
+  else if (s.folded) tag = html`<${Tag} text="Folded" color="var(--text-dim)" />`;
   else if (over) tag = html`<${Tag} text="Over" color="var(--ember)" />`;
   return html`<${Rise} delay=${index * 120}>
     <div class=${`panel p-14${won ? ' gold' : ''}`} style=${{ marginBottom: '10px' }} data-testid=${`result_${id}`}>

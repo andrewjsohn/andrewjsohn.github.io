@@ -1,14 +1,15 @@
 // The shared table: every seat's public cards, plus the panel for whoever acts.
 import { useEffect, useRef, useState } from 'preact/hooks';
 import { html } from './html.js';
-import { Avatar, Button, CardBack, ChipIcon, DieWithCaption, Eyebrow, FlipCard, NumberCard, Tag } from './components.js';
+import { Avatar, Button, CardBack, ChipIcon, DieWithCaption, Eyebrow, FlipCard, NumberCard, Tag, VerbName } from './components.js';
 import {
   chipsLeft, handCards, handTotal, isAllIn, maxRaiseTo, minRaiseTo, player, pot, seat, toCall, visibleCards, high,
 } from '../engine.js';
 import { cardLabel, eventText, indexOf, phaseTitle } from './labels.js';
 import { buzz } from '../haptics.js';
 
-const FULL_ROW = 112;
+/** A full seat row is about 119px plus the 8px gap between rows. */
+const FULL_ROW = 128;
 
 /**
  * mode: 'revealing' (chosen cards flip together), 'handoff' (pass the phone first), or 'play'.
@@ -42,7 +43,15 @@ export function TableScreen({ game, mode, actions, net = null, busy = false }) {
   else if (mode === 'handoff') panel = html`<${HandoffPanel} game=${game} onTakeTurn=${actions.onTakeTurn} />`;
   else panel = html`<${ActionPanel} game=${game} actions=${actions} busy=${busy} />`;
 
+  // Screen readers hear whose turn it is and the latest move.
+  const last = r.events[r.events.length - 1];
+  const turn = mode === 'revealing' ? 'Cards revealed.'
+    : r.toAct == null ? ''
+    : net && r.toAct === net.viewer ? 'Your turn.' : `${player(game, r.toAct).name}'s turn.`;
+  const announce = `${last ? `${eventText(game, last)}. ` : ''}${turn}`;
+
   return html`<section class="screen" data-testid="table">
+    <div class="sr-only" aria-live="polite">${announce}</div>
     <${TableHeader} r=${r} mode=${mode} />
     <div class=${`seats${compact ? ' compact' : ''}`} ref=${seatsRef}>
       ${r.order.map((id) => html`<${SeatRow} key=${id} game=${game} id=${id} mode=${mode} compact=${compact}
@@ -85,18 +94,18 @@ function SeatRow({ game, id, mode, compact, you, offline }) {
     return () => clearTimeout(t);
   }, [r.number, revealing]);
   const showing = flipped || s.hand.revealIndex == null ? cardLabel(visibleCards(s.hand).reduce((a, b) => a + b, 0)) : '–';
-  const label = you ? `${p.name} (you)` : p.name;
+  const label = html`<span class="ellipsis">${p.name}</span>${you && html`<span class="c-dim" style=${{ flex: 'none', marginLeft: '4px' }}>(you)</span>`}`;
   const cls = `seat${acting ? ' acting' : ''}${s.folded ? ' folded' : ''}${compact ? ' compact' : ''}`;
 
   if (compact) {
     return html`<div class=${cls} data-testid=${`seat_${id}`}>
       <${Avatar} name=${p.name} index=${idx} size=${30} first=${id === r.first} />
       <div class="col" style=${{ flex: '0.9 1 0', minWidth: 0 }}>
-        <span class="title-s ellipsis">${label}</span>
+        <span class="title-s row" style=${{ minWidth: 0 }}>${label}</span>
         <span class=${`body-s ellipsis ${offline ? 'c-ember' : 'c-dim'}`}>${offline ? `offline · ${chipsLeft(s)} left` : `${chipsLeft(s)} left`}</span>
       </div>
-      <div style=${{ flex: '1.1 1 0', minWidth: 0 }}><${HandStrip} s=${s} flipped=${flipped} w=${24} gap=${3} /></div>
-      <div class="col" style=${{ width: '84px', alignItems: 'flex-end', flex: 'none' }}>
+      <div style=${{ flex: '1.1 1 0', minWidth: `${3 * 24 + 2 * 3}px` }}><${HandStrip} s=${s} flipped=${flipped} w=${24} gap=${3} /></div>
+      <div class="col seat-status" style=${{ alignItems: 'flex-end', flex: 'none' }}>
         <${StatusBadge} r=${r} s=${s} acting=${acting} single />
         <span class="num" style=${{ fontSize: '18px' }}>${showing}</span>
       </div>
@@ -106,7 +115,7 @@ function SeatRow({ game, id, mode, compact, you, offline }) {
     <div class="row gap-10">
       <${Avatar} name=${p.name} index=${idx} size=${34} first=${id === r.first} />
       <div class="col grow" style=${{ minWidth: 0 }}>
-        <span class="title-m ellipsis">${label}</span>
+        <span class="title-m row" style=${{ minWidth: 0 }}>${label}</span>
         <span class="row gap-6 body-s c-dim"><${ChipIcon} size=${12} />${chipsLeft(s)} left${offline && html`<span class="label-s c-ember" style=${{ marginLeft: '4px' }}>OFFLINE</span>`}</span>
       </div>
       <${StatusBadge} r=${r} s=${s} acting=${acting} />
@@ -124,7 +133,7 @@ function SeatRow({ game, id, mode, compact, you, offline }) {
 /** Status tag plus this round's bet. `single` shows only the most important one (compact rows). */
 function StatusBadge({ r, s, acting, single = false }) {
   let tag = null;
-  if (s.folded) tag = html`<${Tag} text="Folded" color="var(--text-faint)" />`;
+  if (s.folded) tag = html`<${Tag} text="Folded" color="var(--text-dim)" />`;
   else if (isAllIn(s)) tag = html`<${Tag} text="All in" color="var(--ember)" filled />`;
   else if (r.phase === 'HITS' && s.stayed) tag = html`<${Tag} text="Stayed" color="var(--mint)" />`;
   else if (acting) tag = html`<${Tag} text="To act" color="var(--gold)" filled />`;
@@ -137,7 +146,8 @@ function StatusBadge({ r, s, acting, single = false }) {
 function HandStrip({ s, flipped, w, gap }) {
   const ref = useRef(null);
   const hand = s.hand;
-  useEffect(() => { if (ref.current) ref.current.scrollLeft = ref.current.scrollWidth; }, [hand.hits.length]);
+  // Keep the newest hit in view; with no hits the three dealt cards start at the left.
+  useEffect(() => { if (ref.current && hand.hits.length) ref.current.scrollLeft = ref.current.scrollWidth; }, [hand.hits.length]);
   return html`<div class="hand-strip" style=${{ '--gap': `${gap}px` }} ref=${ref}>
     ${hand.dealt.map((v, i) => (i === hand.revealIndex
       ? html`<${FlipCard} value=${v} faceUp=${flipped} w=${w} />`
@@ -185,7 +195,7 @@ function HandoffPanel({ game, onTakeTurn }) {
   const p = player(game, id);
   return html`<div class="panel action p-14">
     <${PanelHeader} game=${game} id=${id} title=${`Pass the phone to ${p.name}`} />
-    <div class="mt-10"><${Button} wide onClick=${() => onTakeTurn(id)} testid="take_turn">I'm ${p.name}<//></div>
+    <div class="mt-10"><${Button} wide onClick=${() => onTakeTurn(id)} testid="take_turn"><${VerbName} verb="I'm" name=${p.name} /><//></div>
     <div class="mt-10 row" style=${{ minHeight: `${controlsHeight(r)}px`, justifyContent: 'center' }}>
       <span class="body-s c-faint t-center">Only ${p.name} should see the next screen.</span>
     </div>
@@ -244,7 +254,7 @@ export function PeekArea({ s, limit }) {
   const total = handTotal(s.hand);
   const over = total > limit;
   return html`<button type="button" class=${`peek${holding ? ' on' : ''}`} data-testid="peek"
-    aria-label=${holding ? `Your cards: ${handCards(s.hand).map(cardLabel).join(', ')}. Total ${total}, limit ${limit}.` : 'Show my cards'}
+    aria-label=${holding ? `Your cards: ${handCards(s.hand).map(cardLabel).join(', ')}. Total ${total}, limit ${limit}.` : 'Hold to peek at your cards'}
     aria-live="polite"
     onPointerDown=${start} onPointerUp=${stop} onPointerCancel=${stop} onPointerLeave=${stop}
     onContextMenu=${(e) => e.preventDefault()} onClick=${toggle}>
@@ -279,7 +289,7 @@ function BettingControls({ r, id, actions }) {
       ? html`<div class="row" style=${{ gap: '0' }}>
           <button type="button" class="stepper" aria-label="Less" disabled=${amount <= min} onClick=${() => step(amount - 1)}>−</button>
           <div class="col grow" style=${{ alignItems: 'center' }}>
-            <span class="label-s c-faint">${high(r) === 0 ? 'BET' : 'RAISE TO'}</span>
+            <span class="label-s c-faint" style=${{ whiteSpace: 'nowrap' }}>${high(r) === 0 ? 'BET' : 'RAISE TO'}</span>
             <span class="num" style=${{ fontSize: '26px', fontWeight: 900, lineHeight: '30px' }} data-testid="amount">${amount}</span>
           </div>
           <button type="button" class="stepper" aria-label="More" disabled=${amount >= max} onClick=${() => step(amount + 1)}>+</button>
@@ -331,7 +341,7 @@ function NetWaitingPanel({ game, net }) {
     <div class="col mt-10" style=${{ minHeight: `${controlsHeight(r)}px`, justifyContent: 'center', alignItems: 'center' }}>
       ${absentActor
         ? html`<${Button} kind="secondary" wide accent="var(--ember)" testid="act_for_absent" onClick=${() => net.onActForAbsent(actor)}>
-              ${r.phase === 'HITS' ? `Stay for ${actorName}` : `Fold for ${actorName}`}
+              <${VerbName} verb=${r.phase === 'HITS' ? 'Stay for' : 'Fold for'} name=${actorName} />
             <//>
             <span class="body-s c-faint t-center mt-6">${actorName} is offline. You can keep the game moving for them.</span>`
         : html`<span class="body-s c-faint t-center">${!mine ? '' : mine.folded ? 'You folded this round.' : 'Your buttons appear here on your turn.'}</span>`}

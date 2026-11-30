@@ -10,11 +10,13 @@ export function HomeScreen({ onPlay, onOnline, onRules, resumeLabel, onResume })
       <div class="hero" aria-hidden="true">
         ${fan.map((v, i) => {
           const off = i - 1.5;
+          // The entrance animation sets its own transform, so the fan's rotation lives one level in.
           return html`<div class="rise" style=${{
             position: 'absolute', left: `${150 - 41 + off * 44}px`, top: `${Math.abs(off) * 10 + 8}px`,
-            transform: `rotate(${off * 12}deg)`, transformOrigin: '50% 120%', animationDelay: `${i * 70}ms`,
-            filter: 'drop-shadow(0 14px 18px rgba(0,0,0,.55))',
-          }}>${v == null ? html`<${CardBack} w=${82} label="?" />` : html`<${NumberCard} value=${v} w=${82} />`}</div>`;
+            animationDelay: `${i * 70}ms`, filter: 'drop-shadow(0 14px 18px rgba(0,0,0,.55))',
+          }}><div style=${{ transform: `rotate(${off * 12}deg)`, transformOrigin: '50% 120%' }}>
+            ${v == null ? html`<${CardBack} w=${82} label="?" />` : html`<${NumberCard} value=${v} w=${82} />`}
+          </div></div>`;
         })}
         <div style=${{ position: 'absolute', right: '6px', bottom: '-18px', transform: 'rotate(8deg)' }}><${LimitDie} value=${9} size=${70} /></div>
       </div>
@@ -62,15 +64,21 @@ export function SetupScreen({ setup, onChange, onShuffle, onStart, onBack, onRul
     <${TopBar} title="New game" onBack=${onBack} onRules=${onRules} />
     <div class="scroll pad">
       <${Section}>Players<//>
-      <${ChoiceRow} options=${counts} value=${setup.playerCount} testid="count" onChange=${(n) => onChange({ ...setup, playerCount: n })} />
+      <${ChoiceRow} options=${counts} value=${setup.playerCount} testid="count" label="Number of players" onChange=${(n) => onChange({ ...setup, playerCount: n })} />
       <div class="col mt-12" style=${{ gap: '8px' }}>
         ${setup.names.slice(0, setup.playerCount).map((name, i) => html`<div class="row gap-10" key=${i}>
           <span class="num c-faint" style=${{ width: '22px', fontSize: '15px' }}>${i + 1}</span>
           <${Avatar} name=${name} index=${i} size=${34} />
-          <input class="textbox" value=${name} maxLength="16" autocomplete="off" autocapitalize="words" enterkeyhint="next"
+          <input class="textbox" value=${name} maxLength="16" autocomplete="off" autocapitalize="words" enterkeyhint=${i + 1 < setup.playerCount ? 'next' : 'done'}
             aria-label=${`Player ${i + 1} name`} data-testid=${`name_${i}`}
             onInput=${(e) => { const names = [...setup.names]; names[i] = e.currentTarget.value.slice(0, 16); onChange({ ...setup, names }); }}
-            onFocus=${(e) => e.currentTarget.select()} />
+            onFocus=${(e) => e.currentTarget.select()}
+            onKeyDown=${(e) => {
+              if (e.key !== 'Enter') return;
+              e.preventDefault();
+              const next = document.querySelector(`[data-testid=name_${i + 1}]`);
+              if (next) next.focus(); else e.currentTarget.blur();
+            }} />
         </div>`)}
       </div>
       <p class="body-s c-faint mt-10">Seats go clockwise in this order; the first player moves one seat each round.${setup.playerCount > 5 ? " The show had 5 players; 6 is a house rule." : ''}</p>
@@ -79,9 +87,9 @@ export function SetupScreen({ setup, onChange, onShuffle, onStart, onBack, onRul
       <${Section}>Chips<//>
       <${Panel} cls="p-16">
         <${LabelValue} label="Starting chips" value=${s.startChips} note=${s.startChips === 30 ? 'show rule' : null} />
-        <div class="mt-8"><${ChoiceRow} options=${START_CHIP_OPTIONS} value=${s.startChips} testid="chips" onChange=${(v) => setSettings({ startChips: v })} /></div>
+        <div class="mt-8"><${ChoiceRow} options=${START_CHIP_OPTIONS} value=${s.startChips} testid="chips" label="Starting chips" onChange=${(v) => setSettings({ startChips: v })} /></div>
         <div class="mt-16"><${LabelValue} label="Base bet +1 every" value=${`${s.raiseBaseEvery} rounds`} note=${s.raiseBaseEvery === 10 ? 'show rule' : null} /></div>
-        <div class="mt-8"><${ChoiceRow} options=${RAISE_EVERY_OPTIONS} value=${s.raiseBaseEvery} testid="every" onChange=${(v) => setSettings({ raiseBaseEvery: v })} /></div>
+        <div class="mt-8"><${ChoiceRow} options=${RAISE_EVERY_OPTIONS} value=${s.raiseBaseEvery} testid="every" label="Base bet rises every this many rounds" onChange=${(v) => setSettings({ raiseBaseEvery: v })} /></div>
         <p class="body-s c-faint mt-12">Everyone puts in the base bet (1 chip at first) before the die is rolled.</p>
       <//>
 

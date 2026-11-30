@@ -62,9 +62,14 @@ export class OnlineTable {
     this.unsubs = [];
     this.inputOpenAt = 0;
     this.lastScreen = null;
+    /** Bumped whenever this phone starts or leaves a table, so late results of older attempts are dropped. */
+    this.gen = 0;
+    this.clientTransport = null;
     this.state = {
       role: 'none', // 'none' | 'host' | 'client'
       opening: false,
+      /** Reopening this phone's table after a reload (the table shows meanwhile). */
+      resuming: false,
       /** A guest's move is on its way to the host. */
       pending: false,
       snapshot: null,
@@ -108,18 +113,27 @@ export class OnlineTable {
 
   async openTable() {
     if (this.state.role !== 'none' || this.state.opening) return;
+    const gen = ++this.gen;
     const hostName = this.state.name.trim() || 'Host';
-    this.set({ opening: true, error: null, role: 'host', link: { state: 'opening' } });
+    this.lastScreen = null;
+    this.set({ opening: true, resuming: false, error: null, role: 'host', link: { state: 'opening' }, snapshot: null, code: null, pending: false });
+    let session = null;
     try {
       const net = await this.load();
-      const session = new net.HostSession({ hostName, transport: net.createTransport(), storage: this.storage });
+      if (gen !== this.gen) return; // left while loading
+      session = new net.HostSession({ hostName, transport: net.createTransport(), storage: this.storage });
       this.attachHost(session);
       const { code } = await session.open();
-      if (this.host !== session) return; // left while opening
+      if (gen !== this.gen || this.host !== session) return; // left while opening
       this.set({ code, opening: false });
     } catch (e) {
+      if (gen !== this.gen) {
+        try { session?.dispose?.(); } catch { /* already gone */ }
+        return;
+      }
       this.teardown();
-      this.set({ role: 'none', opening: false, link: null, error: readable(e, "Couldn't open a table. Check your internet connection and try again.") });
+      this.lastScreen = null;
+      this.set({ role: 'none', opening: false, link: null, snapshot: null, code: null, error: readable(e, "Couldn't open a table. Check your internet connection and try again.") });
     }
   }
 
@@ -130,6 +144,7 @@ export class OnlineTable {
    */
   async resumeHosting() {
     if (this.state.role !== 'none') return false;
+    const gen = ++this.gen;
     let net;
     try { net = await this.load(); } catch { return false; }
     let session = null;
@@ -138,16 +153,17 @@ export class OnlineTable {
     } catch {
       session = null;
     }
-    if (!session || this.state.role !== 'none') return false;
-    this.set({ role: 'host', opening: true, error: null, link: { state: 'opening' }, code: session.code ?? null });
+    if (!session || this.state.role !== 'none' || gen !== this.gen) return false;
+    this.set({ role: 'host', opening: true, resuming: true, error: null, link: { state: 'opening' }, code: session.code ?? null });
     this.attachHost(session);
     try {
       await session.open();
-      if (this.host === session) this.set({ opening: false });
+      if (gen === this.gen && this.host === session) this.set({ opening: false, resuming: false });
     } catch (e) {
-      if (this.host !== session) return true;
+      if (gen !== this.gen || this.host !== session) return true;
       this.teardown();
-      this.set({ role: 'none', opening: false, link: null, snapshot: null, error: readable(e, "Couldn't reopen your table. Check your internet connection and try again.") });
+      this.lastScreen = null;
+      this.set({ role: 'none', opening: false, resuming: false, link: null, snapshot: null, code: null, error: readable(e, "Couldn't reopen your table. Check your internet connection and try again.") });
     }
     return true;
   }
@@ -183,26 +199,47 @@ export class OnlineTable {
 
   // ---------------------------------------------------------------- joining
 
-  async join(code) {
+  /** `rejoin`: this phone was seated at that table before a reload, so keep trying for longer. */
+  async join(code, { rejoin = false } = {}) {
     if (this.state.role !== 'none') return;
+    const gen = ++this.gen;
     const name = this.state.name.trim() || 'Player';
-    this.set({ role: 'client', error: null, link: { state: 'connecting' }, code });
+    this.lastScreen = null;
+    this.set({ role: 'client', error: null, link: { state: 'connecting' }, code, snapshot: null, pending: false, opening: false, resuming: false });
     try {
       const net = await this.load();
-      if (this.state.role !== 'client') return;
-      const session = new net.ClientSession({ code, clientId: this.clientId, name, transport: net.createTransport() });
+      if (gen !== this.gen || this.state.role !== 'client') return;
+      const transport = net.createTransport();
+      const session = new net.ClientSession({ code, clientId: this.clientId, name, transport, rejoin });
       this.client = session;
+      this.clientTransport = transport;
       this.unsubs.push(session.subscribe((snap) => this.publish(snap)));
       this.unsubs.push(session.onLink((link) => {
+        if (gen !== this.gen) return;
         this.set({ link });
-        if (link.state === 'online') this.write(LAST_JOIN_KEY, JSON.stringify({ code, at: Date.now() }));
-        if (link.state === 'refused' || link.state === 'ended') this.write(LAST_JOIN_KEY, null);
+        if (link.state === 'online') {
+          this.write(LAST_JOIN_KEY, JSON.stringify({ code, at: Date.now() }));
+          // Seated at someone else's table: a table this phone hosted earlier is over.
+          this.write(HOST_SAVE_KEY, null);
+        }
+        if (link.state === 'refused' || link.state === 'ended') {
+          this.write(LAST_JOIN_KEY, null);
+          this.releaseTransport(transport);
+        }
       }));
       session.start();
     } catch (e) {
+      if (gen !== this.gen) return;
       this.teardown();
       this.set({ role: 'none', link: null, error: readable(e, "Couldn't load online play. Check your internet connection.") });
     }
+  }
+
+  /** Closes a guest's connection to the matchmaking service once its goodbye has gone out. */
+  releaseTransport(transport) {
+    if (!transport) return;
+    if (this.clientTransport === transport) this.clientTransport = null;
+    setTimeout(() => { try { transport.destroy(); } catch { /* already gone */ } }, 800);
   }
 
   /** Whether this phone was hosting a table when the page was last closed (see net/host.js). */
@@ -245,13 +282,17 @@ export class OnlineTable {
 
   /** Leaves the table (the host closes it for everyone). */
   leave() {
+    this.gen++;
     if (this.host) this.host.close();
-    if (this.client) this.client.leave();
-    this.write(LAST_JOIN_KEY, null);
+    if (this.client) {
+      this.client.leave();
+      this.write(LAST_JOIN_KEY, null);
+      this.releaseTransport(this.clientTransport);
+    }
     this.teardown();
     this.lastScreen = null;
     clearTimeout(this.pendingTimer);
-    this.set({ role: 'none', opening: false, pending: false, snapshot: null, link: null, code: null, error: null });
+    this.set({ role: 'none', opening: false, resuming: false, pending: false, snapshot: null, link: null, code: null, error: null });
   }
 
   clearError() {
@@ -285,7 +326,9 @@ export class OnlineTable {
   }
 }
 
+/** Shows only messages written for players; a browser's own errors get the friendly fallback. */
 function readable(e, fallback) {
   const m = e?.message;
-  return typeof m === 'string' && m.length > 0 && m.length < 200 ? m : fallback;
+  const ours = e?.readable === true || e?.name === 'TransportError';
+  return ours && typeof m === 'string' && m.length > 0 && m.length < 200 ? m : fallback;
 }

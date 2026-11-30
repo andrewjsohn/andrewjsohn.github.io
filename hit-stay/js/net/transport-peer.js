@@ -11,7 +11,15 @@ import { ErrorCode, Reassembler, TransportError, listeners, toFrames } from './t
 export const PEERJS_URL = new URL('../vendor/peerjs.min.js', import.meta.url).href;
 
 /** Google's public STUN servers let phones behind home routers find a direct path to each other. */
-export const ICE_SERVERS = [{ urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] }];
+/**
+ * Public STUN servers find each phone's address; PeerJS's free relay (TURN) carries the game when
+ * two phones can't reach each other directly (strict carrier or corporate networks). The relay
+ * only ever sees encrypted WebRTC traffic.
+ */
+export const ICE_SERVERS = [
+  { urls: ['stun:stun.l.google.com:19302', 'stun:stun1.l.google.com:19302'] },
+  { urls: ['turn:eu-0.turn.peerjs.com:3478', 'turn:us-0.turn.peerjs.com:3478'], username: 'peerjs', credential: 'peerjsp' },
+];
 
 /** Errors about the connection to the signalling server rather than to one other device. */
 const SIGNALLING_ERRORS = new Set(['network', 'server-error', 'socket-error', 'socket-closed', 'ssl-unavailable', 'invalid-key']);

@@ -9,14 +9,28 @@ import { PeekArea, TableScreen } from './table.js';
 import { MAX_PLAYERS, MIN_PLAYERS, START_CHIP_OPTIONS, RAISE_EVERY_OPTIONS, player } from '../engine.js';
 import { indexOf } from './labels.js';
 
+/** A name that may be cut short, with "(you)" kept visible after it. */
+function NameWithYou({ name, you, cls }) {
+  return html`<span class="row grow" style=${{ minWidth: 0 }}>
+    <span class=${`${cls} ellipsis`}>${name}</span>${you && html`<span class=${`${cls} c-dim`} style=${{ flex: 'none', marginLeft: '4px' }}>(you)</span>`}
+  </span>`;
+}
+
 /** Everything for online play; `onExit` returns to the main menu. */
 export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backRef }) {
-  const { role, snapshot: s, link, code, error, name, opening, pending } = state;
+  const { role, snapshot: s, link, code, error, name, opening, resuming, pending } = state;
   // For end-to-end tests: whether a move is waiting for the host's answer.
   useEffect(() => { document.documentElement.dataset.pending = pending ? '1' : '0'; }, [pending]);
   const [joining, setJoining] = useState(!!initialJoin);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [joinCode, setJoinCode] = useState(initialJoin ?? '');
+  // A join link that arrives while this screen is already showing.
+  useEffect(() => {
+    if (initialJoin && role === 'none') {
+      setJoining(true);
+      setJoinCode(initialJoin);
+    }
+  }, [initialJoin]);
 
   const stage = s?.stage ?? null;
   const othersSeated = (s?.table?.players?.length ?? 0) > 1;
@@ -28,7 +42,7 @@ export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backR
   if (backRef) backRef.current = () => {
     if (confirmLeave) setConfirmLeave(false);
     else if (ended) table.leave();
-    else if (role === 'none' && joining) setJoining(false);
+    else if (role === 'none' && joining) { onConsumeJoin?.(); setJoining(false); }
     else if (role === 'none') onExit();
     else leaveTable();
   };
@@ -44,7 +58,7 @@ export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backR
     body = html`<${JoinScreen} name=${name} onName=${(n) => table.setName(n)} code=${joinCode} onCode=${setJoinCode}
       onJoin=${(c) => { onConsumeJoin?.(); table.join(c); }} onBack=${() => { onConsumeJoin?.(); setJoining(false); }}
       error=${error} onDismissError=${() => table.clearError()} />`;
-  } else if (!s) {
+  } else if (!s || (role === 'host' && opening && !resuming)) {
     const hostErr = role === 'host' && link?.state === 'error';
     body = html`<${NetMessageScreen} busy=${!hostErr}
       title=${role === 'host' ? (hostErr ? "Couldn't open the table" : 'Opening your table…') : 'Joining the table…'}
@@ -57,7 +71,7 @@ export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backR
   }
 
   const reconnecting = (role === 'client' && link?.state === 'reconnecting') || (role === 'host' && link?.state === 'reconnecting');
-  const reopening = role === 'host' && opening && !!s;
+  const reopening = role === 'host' && resuming && !!s;
   return html`
     ${body}
     ${(reconnecting || reopening) && html`<div class="banner" role="status"><${PulseDot} color="#fff" />
@@ -72,12 +86,17 @@ export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backR
 
 // ---------------------------------------------------------------- menus
 
-function NameField({ name, onName }) {
+function NameField({ name, onName, onEnter }) {
   return html`<div>
     <${Eyebrow}>Your name<//>
     <input class="textbox mt-10" value=${name} maxLength="16" placeholder="Name shown at the table" autocomplete="nickname"
-      autocapitalize="words" enterkeyhint="done" data-testid="net_name" aria-label="Your name"
-      onInput=${(e) => onName(e.currentTarget.value)} />
+      autocapitalize="words" enterkeyhint=${onEnter ? 'next' : 'done'} data-testid="net_name" aria-label="Your name"
+      onInput=${(e) => onName(e.currentTarget.value)}
+      onKeyDown=${(e) => {
+        if (e.key !== 'Enter') return;
+        e.preventDefault();
+        if (onEnter) onEnter(); else e.currentTarget.blur();
+      }} />
   </div>`;
 }
 
@@ -123,13 +142,14 @@ function JoinScreen({ name, onName, code, onCode, onJoin, onBack, error, onDismi
   return html`<section class="screen" data-testid="join_screen">
     <${TopBar} title="Join a table" onBack=${onBack} />
     <div class="scroll pad">
-      <div class="mt-8"><${NameField} name=${name} onName=${onName} /></div>
+      <div class="mt-8"><${NameField} name=${name} onName=${onName} onEnter=${() => document.querySelector('[data-testid=join_code]')?.focus()} /></div>
       <div class="mt-22"><${Eyebrow}>Table code<//></div>
       <input class="textbox code mt-10" value=${code} maxLength="80" placeholder="ABC123" autocomplete="off" autocapitalize="characters"
         spellcheck="false" enterkeyhint="go" data-testid="join_code" aria-label="Table code"
+        aria-invalid=${bad} aria-describedby=${bad ? 'join-code-error' : undefined}
         onInput=${(e) => { onCode(e.currentTarget.value); setBad(false); }}
-        onKeyDown=${(e) => { if (e.key === 'Enter') submit(); }} />
-      ${bad && html`<p class="body-s c-ember mt-6">That doesn't look like a table code. It's shown on the host's screen.</p>`}
+        onKeyDown=${(e) => { if (e.key === 'Enter') { e.preventDefault(); submit(); } }} />
+      ${bad && html`<p class="body-s c-ember mt-6" id="join-code-error" role="alert">That doesn't look like a table code. It's shown on the host's screen.</p>`}
       <p class="body-s c-faint mt-12">The host's screen shows the code and a QR code. Scanning the QR code with your camera opens this page with the code filled in.</p>
       <div class="mt-24"></div>
     </div>
@@ -194,7 +214,7 @@ function LobbyScreen({ s, isHost, code, table, onBack }) {
         ${t.players.map((p, i) => html`<div class="row gap-12" style=${{ padding: '8px 14px' }} key=${p.id}>
           <span class="num c-faint" style=${{ width: '22px', fontSize: '15px' }}>${i + 1}</span>
           <${Avatar} name=${p.name} index=${i} size=${32} />
-          <span class="title-m grow ellipsis">${p.name}${p.id === s.you ? ' (you)' : ''}</span>
+          <${NameWithYou} name=${p.name} you=${p.id === s.you} cls="title-m" />
           ${p.isHost ? html`<${Tag} text="Host" color="var(--gold)" />` : !p.connected ? html`<${Tag} text="Offline" color="var(--ember)" />` : null}
         </div>`)}
         ${t.players.length < MIN_PLAYERS && html`<p class="body-s c-faint" style=${{ padding: '8px 14px' }}>Waiting for players to join…</p>`}
@@ -203,9 +223,9 @@ function LobbyScreen({ s, isHost, code, table, onBack }) {
       ${isHost
         ? html`<${Panel} cls="p-16 mt-8">
             <span class="title-s">Starting chips</span>
-            <div class="mt-8"><${ChoiceRow} options=${START_CHIP_OPTIONS} value=${t.settings.startChips} testid="net_chips" onChange=${(v) => table.updateSettings({ ...t.settings, startChips: v }, t.randomFirst)} /></div>
+            <div class="mt-8"><${ChoiceRow} options=${START_CHIP_OPTIONS} value=${t.settings.startChips} testid="net_chips" label="Starting chips" onChange=${(v) => table.updateSettings({ ...t.settings, startChips: v }, t.randomFirst)} /></div>
             <div class="mt-14"><span class="title-s">Base bet +1 every … rounds</span></div>
-            <div class="mt-8"><${ChoiceRow} options=${RAISE_EVERY_OPTIONS} value=${t.settings.raiseBaseEvery} testid="net_every" onChange=${(v) => table.updateSettings({ ...t.settings, raiseBaseEvery: v }, t.randomFirst)} /></div>
+            <div class="mt-8"><${ChoiceRow} options=${RAISE_EVERY_OPTIONS} value=${t.settings.raiseBaseEvery} testid="net_every" label="Base bet rises every this many rounds" onChange=${(v) => table.updateSettings({ ...t.settings, raiseBaseEvery: v }, t.randomFirst)} /></div>
             <div class="row gap-12 mt-14">
               <div class="col grow"><span class="title-s">Draw for first player</span><span class="body-s c-faint">Off: seat 1 starts.</span></div>
               <${Switch} on=${t.randomFirst} label="Draw for first player" onChange=${(v) => table.updateSettings(t.settings, v)} />
@@ -305,7 +325,7 @@ function ChoosingWaitScreen({ s, isHost, absent, onActForAbsent }) {
           else status = html`<${PulseDot} />`;
           return html`<div class="row gap-12" style=${{ padding: '8px 14px', minHeight: '44px' }} key=${id}>
             <${Avatar} name=${p.name} index=${indexOf(g, id)} size=${28} />
-            <span class="title-s grow ellipsis">${p.name}${id === s.you ? ' (you)' : ''}</span>
+            <${NameWithYou} name=${p.name} you=${id === s.you} cls="title-s" />
             ${status}
           </div>`;
         })}

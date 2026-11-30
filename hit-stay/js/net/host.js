@@ -41,7 +41,14 @@ export const HOST_TIMING = Object.freeze({
   maxSaveAgeMs: 24 * 60 * 60 * 1000,
 });
 
+/** A message written for players (the UI shows it as is). */
 function openError(e) {
+  const err = openErrorFor(e);
+  err.readable = true;
+  return err;
+}
+
+function openErrorFor(e) {
   switch (e?.code) {
     case ErrorCode.UNSUPPORTED:
       return new Error("This browser can't play online. Try an up-to-date Chrome, Safari or Firefox.");

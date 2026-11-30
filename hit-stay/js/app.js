@@ -50,11 +50,17 @@ function useWakeLock(active) {
   }, [active]);
 }
 
+/** Removes a join link's code from the address (it's kept in state), so reloads don't reuse it. */
+function stripHash() {
+  if (location.hash) history.replaceState(history.state, '', location.pathname + location.search);
+}
+
 function App() {
-  const initialJoin = useRef(joinFromHash());
+  // A join link's table code, until the join screen has used it.
+  const [join, setJoin] = useState(() => joinFromHash());
   const [screen, setScreenState] = useState(() => {
     // Opened from a join link, or reloaded while hosting or seated at a table: back to online play.
-    if (initialJoin.current || online.hasSavedHost() || online.recentJoin()) return 'net';
+    if (join || online.hasSavedHost() || online.recentJoin()) return 'net';
     const saved = (() => { try { return storage.getItem(SCREEN_KEY); } catch { return null; } })();
     if (saved === 'game' && local.hasGame) return 'game';
     if (saved === 'net') return 'net';
@@ -63,6 +69,8 @@ function App() {
   const [rulesFrom, setRulesFrom] = useState('home');
   const [setup, setSetup] = useState(() => loadSetup(storage));
   const [confirmQuit, setConfirmQuit] = useState(false);
+  /** A join link that arrived during a pass-and-play game, waiting for "leave this game?". */
+  const [joinAfterQuit, setJoinAfterQuit] = useState(null);
   const netBack = useRef(null);
   const game = useStore(local, (s) => ({ g: s.game, flow: s.flow }));
   const net = useStore(online, (s) => s.state);
@@ -74,12 +82,41 @@ function App() {
 
   // Reopen a table this phone was hosting, or rejoin one it had joined, after a reload.
   useEffect(() => {
-    if (initialJoin.current || screen !== 'net') return;
+    stripHash();
+    if (join || screen !== 'net') return;
     online.resumeHosting().then((resumed) => {
       if (resumed) return;
       const code = online.recentJoin();
-      if (code && online.state.name.trim()) online.join(code);
+      if (code && online.state.name.trim()) online.join(code, { rejoin: true });
     });
+  }, []);
+
+  /**
+   * A join link opened while the app is already showing (same tab, or an installed app catching
+   * the link) arrives as a fragment navigation, not a page load. Returns true if it was one.
+   */
+  const handleJoinLink = () => {
+    const code = joinFromHash();
+    if (!code) return false;
+    stripHash();
+    lastJoinLinkAt.current = Date.now();
+    if (online.state.role !== 'none') return true; // already at a table: ignore the invitation
+    if (screenRef.current === 'game' && local.hasGame && local.flow?.k !== 'over') {
+      setJoinAfterQuit(code);
+      setConfirmQuit(true);
+      return true;
+    }
+    setJoin(code);
+    setScreen('net');
+    return true;
+  };
+  const lastJoinLinkAt = useRef(0);
+  const joinLinkRef = useRef(handleJoinLink);
+  joinLinkRef.current = handleJoinLink;
+  useEffect(() => {
+    const onHash = () => joinLinkRef.current();
+    window.addEventListener('hashchange', onHash);
+    return () => window.removeEventListener('hashchange', onHash);
   }, []);
 
   useEffect(() => { setHaptics(screen === 'game' ? game.g?.settings?.haptics !== false : setup.settings.haptics); }, [screen, game.g, setup]);
@@ -92,8 +129,8 @@ function App() {
     return () => { document.removeEventListener('visibilitychange', onVis); window.removeEventListener('pagehide', onVis); };
   }, []);
 
-  const inNetGame = screen === 'net' && net.snapshot && net.snapshot.stage !== 'LOBBY';
-  useWakeLock((screen === 'game' && !!game.g) || inNetGame || (screen === 'net' && net.role === 'host'));
+  // Keep the screen awake through a game, and at an online table (a sleeping phone drops its seat).
+  useWakeLock((screen === 'game' && !!game.g) || (screen === 'net' && net.role !== 'none'));
 
   // Warn before closing the tab in the middle of something.
   useEffect(() => {
@@ -115,10 +152,21 @@ function App() {
   const backRef = useRef(onBack);
   backRef.current = onBack;
   useEffect(() => {
-    if (screen === 'home') return undefined;
+    if (screen === 'home') {
+      // Home was reached with an in-app button, leaving our extra history entry on top: the
+      // next back press only pops that entry, so carry on out of the app as the user meant.
+      if (history.state?.hs !== 'trap') return undefined;
+      const onPop = () => {
+        if (joinLinkRef.current() || Date.now() - lastJoinLinkAt.current < 300) return;
+        history.back();
+      };
+      window.addEventListener('popstate', onPop, { once: true });
+      return () => window.removeEventListener('popstate', onPop);
+    }
     if (history.state?.hs !== 'trap') history.pushState({ hs: 'trap' }, '');
     const onPop = () => {
-      backRef.current();
+      // A join link opened in this tab is a navigation, not a back press.
+      if (!joinLinkRef.current() && Date.now() - lastJoinLinkAt.current > 300) backRef.current();
       // Stay in the app: re-arm the trap unless we went home.
       setTimeout(() => { if (history.state?.hs !== 'trap' && screenRef.current !== 'home') history.pushState({ hs: 'trap' }, ''); }, 0);
     };
@@ -149,9 +197,9 @@ function App() {
   } else if (screen === 'game' && game.g) {
     body = html`<${GameContent} g=${game.g} flow=${game.flow} />`;
   } else if (screen === 'net') {
-    body = html`<${NetApp} table=${online} state=${net} backRef=${netBack} initialJoin=${initialJoin.current}
-      onConsumeJoin=${() => { initialJoin.current = null; if (location.hash) history.replaceState(history.state, '', location.pathname + location.search); }}
-      onExit=${() => setScreen('home')} />`;
+    body = html`<${NetApp} table=${online} state=${net} backRef=${netBack} initialJoin=${join}
+      onConsumeJoin=${() => setJoin(null)}
+      onExit=${() => { setJoin(null); setScreen('home'); }} />`;
   } else {
     body = html`<${HomeScreen} onPlay=${() => setScreen('setup')} onOnline=${() => setScreen('net')} onRules=${openRules}
       resumeLabel="Resume game" onResume=${local.hasGame && game.flow?.k !== 'over' ? () => setScreen('game') : null} />`;
@@ -159,8 +207,14 @@ function App() {
 
   return html`
     ${body}
-    ${confirmQuit && screen === 'game' && html`<${Dialog} title="Leave this game?" body="Chips and progress will be lost." confirm="Leave"
-      onConfirm=${() => { setConfirmQuit(false); local.clear(); setScreen('home'); }} onCancel=${() => setConfirmQuit(false)} />`}
+    ${confirmQuit && screen === 'game' && html`<${Dialog} title=${joinAfterQuit ? 'Leave this game to join a table?' : 'Leave this game?'}
+      body="Chips and progress will be lost." confirm="Leave"
+      onConfirm=${() => {
+        setConfirmQuit(false);
+        local.clear();
+        if (joinAfterQuit) { setJoin(joinAfterQuit); setJoinAfterQuit(null); setScreen('net'); } else setScreen('home');
+      }}
+      onCancel=${() => { setConfirmQuit(false); setJoinAfterQuit(null); }} />`}
   `;
 }
 

@@ -17,7 +17,8 @@
   --mint: #41d3a0;
   --text: #f4f0e8;
   --text-dim: #a7a3b2;
-  --text-faint: #6c6878;
+  /* Faint, but still about 4.5:1 on the panels for small text. */
+  --text-faint: #8d899a;
   --card-face: #fbf8f1;
   --card-edge: #e6e0d2;
   --card-red: #d0233a;
@@ -166,10 +167,13 @@ p { margin: 0; }
   text-transform: uppercase;
   cursor: pointer;
   transition: transform 120ms ease, opacity 160ms ease, background-color 160ms ease;
-  white-space: nowrap;
   overflow: hidden;
-  text-overflow: ellipsis;
+  min-width: 0;
 }
+.btn-label { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.name-clip { display: inline-block; max-width: 60%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; vertical-align: bottom; }
+.clamp-2 { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; border: 0; }
 .btn:active:not(:disabled) { transform: scale(0.97); }
 .btn:focus-visible { outline: 2px solid var(--gold-bright); outline-offset: 2px; }
 .btn.wide { width: 100%; }
@@ -231,9 +235,9 @@ p { margin: 0; }
 .ornament span { width: 7px; height: 7px; transform: rotate(45deg); background: rgba(231, 198, 119, 0.7); }
 
 .waiting {
-  height: 56px; border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 10px;
+  min-height: 56px; border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 10px;
   background: rgba(255, 255, 255, 0.03); border: 1px solid var(--stroke-soft); color: var(--text-dim);
-  font-weight: 600; font-size: 14px; padding: 0 14px; text-align: center;
+  font-weight: 600; font-size: 14px; padding: 8px 14px; text-align: center; line-height: 1.35;
 }
 .pulse-dot { flex: none; border-radius: 50%; background: var(--dot, var(--gold)); animation: pulse 1.6s ease-in-out infinite; }
 @keyframes pulse { 0%, 100% { opacity: 0.3; } 50% { opacity: 1; } }
@@ -252,7 +256,7 @@ p { margin: 0; }
   display: grid; place-items: center; cursor: pointer; flex: none;
 }
 .icon-btn:active { background: rgba(255, 255, 255, 0.06); }
-.topbar .title { font-family: var(--serif); font-weight: 700; font-size: 20px; letter-spacing: 0.04em; flex: 1; }
+.topbar .title { font-family: var(--serif); font-weight: 700; font-size: 20px; letter-spacing: 0.04em; flex: 1; margin: 0; line-height: 1.3; }
 
 /* ------------------------------------------------------------------ cards */
 
@@ -406,6 +410,22 @@ p { margin: 0; }
 .qr svg, .qr img { width: 160px; height: 160px; display: block; }
 
 @media (min-height: 760px) { :root { --gutter: 22px; } }
+
+/* The status column of compact seat rows; narrower on small phones so names and cards fit. */
+.seat-status { width: 84px; }
+@media (max-width: 359px) {
+  .seat-status { width: 60px; }
+  .stepper { width: 44px; height: 44px; }
+  .quick { padding: 0 8px; }
+}
+
+/* Phones held sideways: the table scrolls as one column so the controls stay reachable. */
+@media (max-height: 520px) {
+  .screen[data-testid='table'] { overflow-y: auto; }
+  .screen[data-testid='table'] .seats { flex: none; overflow: visible; }
+  .table-header { padding-top: 6px; padding-bottom: 6px; }
+  .peek { min-height: 56px; }
+}
 @media (prefers-reduced-motion: reduce) {
   *, *::before, *::after { animation-duration: 1ms !important; animation-iteration-count: 1 !important; transition-duration: 1ms !important; }
 }

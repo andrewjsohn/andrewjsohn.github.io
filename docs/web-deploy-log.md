@@ -24,11 +24,13 @@ host and run. See [web-architecture.md](web-architecture.md) for how it's built.
   for the custom domain.
 - **Online play** uses WebRTC data channels between the phones. The free public PeerJS broker
   (`0.peerjs.com`) only introduces them, and Google's public STUN servers help them find each
-  other. No server, account or cost on our side.
-- **Limitation:** there is no TURN relay. A small share of networks (some carrier-grade NAT and
-  corporate firewalls) block direct connections, and players there see "Couldn't connect".
-  Being on the same Wi-Fi always works. A TURN relay would fix the rest but costs money or
-  needs an account.
+  other. When two phones can't reach each other directly (some carrier or corporate networks),
+  PeerJS's free relay (`*.turn.peerjs.com`) carries the encrypted traffic. No server, account
+  or cost on our side.
+- **Limitation:** the PeerJS broker and relay are free community services with no uptime
+  guarantee. If they're down, online play can't start; pass-and-play is unaffected and works
+  offline. Moving to a paid relay later only means changing `ICE_SERVERS` in
+  `hit-stay/js/net/transport-peer.js`.
 
 ## Manual steps (only you can do these)
 

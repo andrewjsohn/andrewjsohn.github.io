@@ -55,7 +55,9 @@ Queries: `seat(r,id)`, `inPlay`, `pot`, `cap`, `high`, `toCall`, `maxRaiseTo`, `
 
 Browsers can't run a server, so phones connect peer-to-peer with WebRTC data channels. The free
 public PeerJS broker (0.peerjs.com) only introduces the phones; game messages flow directly
-between them. No accounts, no server of our own, no cost.
+between them, or through PeerJS's free TURN relay when a network blocks direct connections. No
+accounts, no server of our own, no cost. Messages are JSON text, split into frames of up to
+5000 characters (PeerJS refuses larger single messages).
 
 - The host's browser is authoritative (port of the Android `HostController`) and sends each
   phone a snapshot redacted for its player (port of `Redaction.kt`): other players' hidden cards,
