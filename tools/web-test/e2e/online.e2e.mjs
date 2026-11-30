@@ -83,6 +83,8 @@ try {
   while (!over && steps++ < 3000) {
     let acted = false;
     for (const p of phones) {
+      // Don't read a screen while this phone's last move is still on its way to the host.
+      await p.page.waitForFunction(() => document.documentElement.dataset.pending !== '1', null, { timeout: 5000 }).catch(() => {});
       const s = await screenOf(p.page);
       if (s === 'over') { over = true; await maybeShot(p, 'over'); break; }
       if (p === host && s === 'intro' && await isVisible(p.page, 'roll')) { await maybeShot(p, 'intro'); await tap(p.page, 'roll'); acted = true; }
@@ -124,7 +126,7 @@ try {
     if (!acted) await host.page.waitForTimeout(150);
   }
   console.log(JSON.stringify({ code, over, dropped, steps, missedTaps: missed.length, errors }, null, 2));
-  if (!over || errors.length || missed.length > 10) process.exitCode = 1;
+  if (!over || errors.length || missed.length > 3) process.exitCode = 1;
 } catch (e) {
   console.error('FAILED', e);
   for (const p of globalThis.__phones ?? []) {

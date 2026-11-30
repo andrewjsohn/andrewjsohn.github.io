@@ -3,6 +3,7 @@
 import { safeStorage } from './flow.js';
 
 export const INPUT_LOCK_MS = 450;
+const PENDING_MAX_MS = 4000;
 const NAME_KEY = 'hitstay.net.name';
 const ID_KEY = 'hitstay.net.clientId';
 const LAST_JOIN_KEY = 'hitstay.net.lastJoin';
@@ -64,6 +65,8 @@ export class OnlineTable {
     this.state = {
       role: 'none', // 'none' | 'host' | 'client'
       opening: false,
+      /** A guest's move is on its way to the host. */
+      pending: false,
       snapshot: null,
       link: null, // client: {state, attempt?, title?, reason?}; host: {state:'open'|'reconnecting'|'error'|'closed', message?}
       code: null,
@@ -221,9 +224,18 @@ export class OnlineTable {
   /** Plays `action` from the screen that showed `from`; the host ignores it if the game moved on. */
   act(from, action) {
     const r = from.game?.round;
-    if (!r || this.locked()) return;
-    if (this.host) this.host.act(action, r.number, from.seq);
-    else this.client?.act(action, r.number, from.seq);
+    if (!r || this.locked() || this.state.pending) return;
+    if (this.host) {
+      this.host.act(action, r.number, from.seq);
+      return;
+    }
+    // A guest's move takes a round trip: show it as sent (and ignore more taps) until the host
+    // answers with a new snapshot, or for a few seconds if the answer never comes.
+    if (this.client?.act(action, r.number, from.seq)) {
+      clearTimeout(this.pendingTimer);
+      this.pendingTimer = setTimeout(() => this.set({ pending: false }), PENDING_MAX_MS);
+      this.set({ pending: true });
+    }
   }
 
   /** "Leave/Close table" on the final standings, which sits where the previous button was. */
@@ -238,7 +250,8 @@ export class OnlineTable {
     this.write(LAST_JOIN_KEY, null);
     this.teardown();
     this.lastScreen = null;
-    this.set({ role: 'none', opening: false, snapshot: null, link: null, code: null, error: null });
+    clearTimeout(this.pendingTimer);
+    this.set({ role: 'none', opening: false, pending: false, snapshot: null, link: null, code: null, error: null });
   }
 
   clearError() {
@@ -267,7 +280,8 @@ export class OnlineTable {
       this.lastScreen = key;
       this.inputOpenAt = now() + INPUT_LOCK_MS;
     }
-    this.set({ snapshot: s });
+    clearTimeout(this.pendingTimer);
+    this.set({ snapshot: s, pending: false });
   }
 }
 

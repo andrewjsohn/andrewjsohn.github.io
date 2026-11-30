@@ -104,7 +104,7 @@ export function PassScreen({ game, id, onReady }) {
 }
 
 /** A player privately chooses which of their three cards everyone will see. */
-export function ChooseScreen({ game, id, onChoose }) {
+export function ChooseScreen({ game, id, onChoose, busy = false }) {
   const r = game.round;
   const p = player(game, id);
   const hand = seat(r, id).hand;
@@ -126,8 +126,8 @@ export function ChooseScreen({ game, id, onChoose }) {
       <p class="body-m c-dim mt-28">Your three cards total ${handTotal(hand)}. The card you pick goes face-up for everyone; the other two stay secret until the showdown.</p>
     </div>
     <div class="bottom-bar">
-      <${Button} wide disabled=${selected == null} testid="show_card" onClick=${() => selected != null && onChoose(selected)}>
-        ${selected == null ? 'Tap a card' : `Show the ${cardLabel(hand.dealt[selected])}`}
+      <${Button} wide disabled=${selected == null || busy} testid="show_card" onClick=${() => selected != null && onChoose(selected)}>
+        ${busy ? 'Showing…' : selected == null ? 'Tap a card' : `Show the ${cardLabel(hand.dealt[selected])}`}
       <//>
     </div>
   </section>`;

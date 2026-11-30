@@ -15,7 +15,7 @@ const FULL_ROW = 112;
  * net (online play): {viewer, absent: Set, isHost, onActForAbsent(id)}. The panel then shows the
  * viewer's own controls on their turn and a waiting panel otherwise.
  */
-export function TableScreen({ game, mode, actions, net = null }) {
+export function TableScreen({ game, mode, actions, net = null, busy = false }) {
   const r = game.round;
   const seatsRef = useRef(null);
   const [compact, setCompact] = useState(false);
@@ -40,7 +40,7 @@ export function TableScreen({ game, mode, actions, net = null }) {
   else if (net && r.toAct !== net.viewer) panel = html`<${NetWaitingPanel} game=${game} net=${net} />`;
   else if (mode === 'revealing') panel = html`<${RevealPanel} game=${game} onStart=${actions.onStart} />`;
   else if (mode === 'handoff') panel = html`<${HandoffPanel} game=${game} onTakeTurn=${actions.onTakeTurn} />`;
-  else panel = html`<${ActionPanel} game=${game} actions=${actions} />`;
+  else panel = html`<${ActionPanel} game=${game} actions=${actions} busy=${busy} />`;
 
   return html`<section class="screen" data-testid="table">
     <${TableHeader} r=${r} mode=${mode} />
@@ -193,7 +193,8 @@ function HandoffPanel({ game, onTakeTurn }) {
 }
 
 /** Controls for whoever's turn it is. */
-function ActionPanel({ game, actions }) {
+/** `busy`: this phone's move is on its way to the host (online play); the controls wait for it. */
+function ActionPanel({ game, actions, busy = false }) {
   const r = game.round;
   const id = r.toAct;
   if (id == null) return null;
@@ -201,11 +202,11 @@ function ActionPanel({ game, actions }) {
   return html`<div class="panel action p-14" data-testid="action_panel">
     <${PanelHeader} game=${game} id=${id} title=${`${p.name}'s turn`} />
     <div class="mt-10"><${PeekArea} key=${id} s=${seat(r, id)} limit=${r.limit} /></div>
-    <div class="mt-10">
+    <div class="mt-10" style=${busy ? { opacity: 0.55, pointerEvents: 'none' } : null} aria-busy=${busy}>
       ${r.phase === 'HITS'
         ? html`<div class="row gap-10">
-            <${Button} kind="secondary" style=${{ flex: 1 }} testid="stay" onClick=${() => { buzz(); actions.onStay(id); }}>Stay<//>
-            <${Button} style=${{ flex: 1 }} testid="hit" onClick=${() => { buzz(); actions.onHit(id); }}>Hit<//>
+            <${Button} kind="secondary" style=${{ flex: 1 }} testid="stay" disabled=${busy} onClick=${() => { buzz(); actions.onStay(id); }}>Stay<//>
+            <${Button} style=${{ flex: 1 }} testid="hit" disabled=${busy} onClick=${() => { buzz(); actions.onHit(id); }}>Hit<//>
           </div>`
         : html`<${BettingControls} key=${`${id}:${r.phase}:${high(r)}`} r=${r} id=${id} actions=${actions} />`}
     </div>

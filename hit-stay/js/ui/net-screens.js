@@ -11,7 +11,9 @@ import { indexOf } from './labels.js';
 
 /** Everything for online play; `onExit` returns to the main menu. */
 export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backRef }) {
-  const { role, snapshot: s, link, code, error, name, opening } = state;
+  const { role, snapshot: s, link, code, error, name, opening, pending } = state;
+  // For end-to-end tests: whether a move is waiting for the host's answer.
+  useEffect(() => { document.documentElement.dataset.pending = pending ? '1' : '0'; }, [pending]);
   const [joining, setJoining] = useState(!!initialJoin);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [joinCode, setJoinCode] = useState(initialJoin ?? '');
@@ -51,7 +53,7 @@ export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backR
   } else if (s.stage === 'LOBBY') {
     body = html`<${LobbyScreen} s=${s} isHost=${role === 'host'} code=${code} table=${table} onBack=${leaveTable} />`;
   } else {
-    body = html`<${NetGame} s=${s} isHost=${role === 'host'} table=${table} />`;
+    body = html`<${NetGame} s=${s} isHost=${role === 'host'} table=${table} busy=${!!pending} />`;
   }
 
   const reconnecting = (role === 'client' && link?.state === 'reconnecting') || (role === 'host' && link?.state === 'reconnecting');
@@ -224,7 +226,7 @@ function LobbyScreen({ s, isHost, code, table, onBack }) {
 
 // ---------------------------------------------------------------- in game
 
-function NetGame({ s, isHost, table }) {
+function NetGame({ s, isHost, table, busy }) {
   const g = s.game;
   if (!g) return null;
   const host = s.table.hostName;
@@ -240,12 +242,12 @@ function NetGame({ s, isHost, table }) {
     case 'CHOOSING': {
       const mine = r.seats[s.you];
       if (mine && mine.hand.revealIndex == null) {
-        return html`<${ChooseScreen} key=${`choose${r.number}`} game=${g} id=${s.you} onChoose=${(i) => table.act(s, { t: 'reveal', index: i })} />`;
+        return html`<${ChooseScreen} key=${`choose${r.number}`} game=${g} id=${s.you} busy=${busy} onChoose=${(i) => table.act(s, { t: 'reveal', index: i })} />`;
       }
       return html`<${ChoosingWaitScreen} s=${s} isHost=${isHost} absent=${absent} onActForAbsent=${(id) => table.actForAbsent(s, id)} />`;
     }
     case 'TABLE':
-      return html`<${NetTable} key=${`table${r.number}`} s=${s} isHost=${isHost} absent=${absent} table=${table} />`;
+      return html`<${NetTable} key=${`table${r.number}`} s=${s} isHost=${isHost} absent=${absent} table=${table} busy=${busy} />`;
     case 'RESULT':
       return html`<${ResultScreen} key=${`result${r.number}`} game=${g} onContinue=${() => table.nextRound()} waitingText=${isHost ? null : `Waiting for ${host}`} />`;
     case 'OVER':
@@ -258,7 +260,7 @@ function NetGame({ s, isHost, table }) {
 }
 
 /** The table, after a short reveal animation at the start of each round. */
-function NetTable({ s, isHost, absent, table }) {
+function NetTable({ s, isHost, absent, table, busy }) {
   const [revealing, setRevealing] = useState(true);
   useEffect(() => { const t = setTimeout(() => setRevealing(false), 2600); return () => clearTimeout(t); }, []);
   const actions = useMemo(() => ({
@@ -268,7 +270,7 @@ function NetTable({ s, isHost, absent, table }) {
     onHit: () => table.act(s, { t: 'hit' }),
     onStay: () => table.act(s, { t: 'stay' }),
   }), [s]);
-  return html`<${TableScreen} game=${s.game} mode=${revealing ? 'revealing' : 'play'} actions=${actions}
+  return html`<${TableScreen} game=${s.game} mode=${revealing ? 'revealing' : 'play'} actions=${actions} busy=${busy}
     net=${{ viewer: s.you, absent, isHost, onActForAbsent: (id) => table.actForAbsent(s, id) }} />`;
 }
 
