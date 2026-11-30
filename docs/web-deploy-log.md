@@ -7,16 +7,18 @@ host and run. See [web-architecture.md](web-architecture.md) for how it's built.
 
 | Step | State |
 | --- | --- |
-| Rules engine ported to JavaScript (`hit-stay/js/engine.js`) | done |
-| Pass-and-play UI (all screens, curtains, hand-off gate, hold-to-peek, input lock, resume after reload) | done |
-| Online play between browsers (WebRTC via the free PeerJS broker; host-authoritative, redacted snapshots) | done |
-| PWA: installable, offline pass-and-play, screen wake lock | done |
-| Landing page for andrewjsohn.com, `CNAME`, `.nojekyll`, 404 page | in progress |
-| Tests: engine parity with the Android engine, broadcast replay, flow, online layer | in progress |
-| End-to-end tests in phone-sized Chromium (pass-and-play and three-phone online game) | in progress |
-| Review with adversarial verification | pending |
+| Rules engine ported to JavaScript (`hit-stay/js/engine.js`); matches the Android engine move for move | done |
+| Pass-and-play UI: all screens, curtains, hand-off gate, hold-to-peek, input lock, resume after reload | done |
+| Online play between phones on any network: WebRTC via the free PeerJS broker and relay, host-authoritative, redacted snapshots | done |
+| PWA: installable, offline pass-and-play, screen kept awake, phone back button handled | done |
+| Site root for andrewjsohn.com: landing page, 404 page, `CNAME`, `.nojekyll`, `robots.txt` | done |
+| Tests: 64 unit tests and 13 site/PWA tests pass; end-to-end pass-and-play and three-phone online games pass in phone-sized Chromium | done |
+| Review: 4 reviewers plus adversarial verifiers (39 findings fixed), then two rounds checking the fixes (14 more fixed) | done |
 | Android projects moved from `hit-stay/` and `memory-poker/` to `android/` | done |
-| Published on andrewjsohn.com | **needs the manual steps below** |
+| Published on andrewjsohn.com | **waiting on the manual steps below** |
+
+The work is on branch `ccr-73c68865-ka8obd`, in PR #1. Nothing is published until it is merged into
+`main` and GitHub Pages is pointed at the domain.
 
 ## Hosting choice
 
