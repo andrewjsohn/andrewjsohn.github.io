@@ -1,6 +1,6 @@
 # Hit, Stay (Android)
 
-A pass-and-play Android game based on **Hit, Stay (힛, 스테이)**, the Day 6 main match of Netflix's
+An Android game, pass-and-play or one phone per player, based on **Hit, Stay (힛, 스테이)**, the Day 6 main match of Netflix's
 *The Devil's Plan: Dead Again* (Season 3, Episode 13). It plays like blackjack with a moving target and secret cards.
 
 **Each round**
@@ -21,6 +21,23 @@ A pass-and-play Android game based on **Hit, Stay (힛, 스테이)**, the Day 6 
   thumbnail are blocked on private screens. The screen stays awake, and a game in progress survives Android killing the
   app in the background.
 
+## Several phones (local network)
+Each player can use their own phone instead. It's free and needs no server, internet or account: the phones only have to be
+on the same Wi-Fi, or connected to one phone's hotspot.
+
+- One phone taps **Host a table**. It runs the game (a small TCP server on port 47447) and its owner plays seat 1.
+  Others tap **Join a table** and pick it from the list (found via Android network service discovery), or type the
+  **join code** shown on the host, which is just its local IP address.
+- The host is the only source of truth. Each phone gets a snapshot **redacted for that player**: their own cards, face-up
+  cards, and hands shown at a showdown. Other players' hidden cards, the deck order, the shuffle seed and other players'
+  choices (until everyone has chosen) never leave the host. `RedactionTest` checks this, and `NetworkPlayTest` plays full
+  games between four "phones" over real sockets, checking every message for leaks.
+- Moves are stamped with the round and the host's move count, so a double tap or a move from an outdated screen is ignored.
+- A phone that drops out (Wi-Fi blip, app closed) reconnects automatically and gets its seat back. While it's gone the host
+  can fold or stay for it so the game keeps moving. Nobody can join a game that has already started.
+- The host's phone must keep the app open, since it runs the table. Playing over the internet would need a hosted relay
+  (a paid or account-based service), which this deliberately avoids.
+
 ## How the rules were checked
 `BroadcastReplayTest` replays all 24 rounds played on the show: seats, starting chips, limits, first players, and every
 bet, raise, call, fold, hit and stay. It checks that the engine asks the same player to act at every step and produces the
@@ -30,7 +47,7 @@ covers edge cases (ties, everyone over, cap changes, deck exhaustion, simultaneo
 games for termination and chip conservation.
 
 House rules (not from the show): the base bet is lowered to the poorest player's chips if someone can't afford it, starting
-chips and the base-bet schedule are adjustable, and turns are pass-and-play. The show's players also received 10 bonus chips
+chips and the base-bet schedule are adjustable, and turns are pass-and-play or played on each player's own phone. The show's players also received 10 bonus chips
 plus converted Pieces.
 
 ## Build

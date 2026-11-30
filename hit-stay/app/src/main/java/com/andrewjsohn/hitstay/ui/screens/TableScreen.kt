@@ -109,6 +109,14 @@ enum class TableMode {
     PLAY,
 }
 
+/** Multi-device play: who is looking at this phone, and who has dropped off the network. */
+class NetTable(
+    val viewer: Int,
+    val absent: Set<Int> = emptySet(),
+    val isHost: Boolean = false,
+    val onActForAbsent: (Int) -> Unit = {},
+)
+
 /** Approximate heights of the two seat layouts, used to pick one that fits. */
 private val FULL_ROW = 122.dp
 private val COMPACT_ROW = 66.dp
@@ -120,6 +128,7 @@ fun TableScreen(
     mode: TableMode,
     actions: TableActions,
     peekPreview: Boolean = false,
+    net: NetTable? = null,
 ) {
     val r = game.round ?: return
     val listState = rememberLazyListState()
@@ -146,15 +155,21 @@ fun TableScreen(
                 verticalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
             ) {
                 items(seats, key = { it }) { id ->
-                    SeatRow(game, r, r.seat(id), mode = mode, compact = compact, modifier = Modifier.animateItem())
+                    SeatRow(
+                        game, r, r.seat(id), mode = mode, compact = compact,
+                        you = net?.viewer == id, offline = net != null && id in net.absent,
+                        modifier = Modifier.animateItem(),
+                    )
                 }
             }
         }
         Box(Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 16.dp)) {
-            when (mode) {
-                TableMode.REVEALING -> RevealPanel(game, r, actions.onStart)
-                TableMode.HANDOFF -> HandoffPanel(game, r, actions)
-                TableMode.PLAY -> ActionPanel(game, r, actions, peekPreview)
+            when {
+                net != null && mode == TableMode.REVEALING -> NetRevealPanel(game, r)
+                net != null && r.toAct != net.viewer -> NetWaitingPanel(game, r, net, peekPreview)
+                mode == TableMode.REVEALING -> RevealPanel(game, r, actions.onStart)
+                mode == TableMode.HANDOFF -> HandoffPanel(game, r, actions)
+                else -> ActionPanel(game, r, actions, peekPreview)
             }
         }
     }
@@ -197,8 +212,18 @@ private fun TableHeader(r: Round, mode: TableMode) {
 }
 
 @Composable
-private fun SeatRow(game: GameState, r: Round, seat: SeatState, mode: TableMode, compact: Boolean, modifier: Modifier = Modifier) {
+private fun SeatRow(
+    game: GameState,
+    r: Round,
+    seat: SeatState,
+    mode: TableMode,
+    compact: Boolean,
+    modifier: Modifier = Modifier,
+    you: Boolean = false,
+    offline: Boolean = false,
+) {
     val p = game.player(seat.id)
+    val label = if (you) "${p.name} (you)" else p.name
     val idx = game.players.indexOf(p)
     val revealing = mode == TableMode.REVEALING
     val acting = !revealing && r.toAct == seat.id
@@ -226,8 +251,8 @@ private fun SeatRow(game: GameState, r: Round, seat: SeatState, mode: TableMode,
             Spacer(Modifier.width(8.dp))
             // Name and cards share the row, so a long hand never squeezes the name away.
             Column(Modifier.weight(0.9f)) {
-                Text(p.name, style = MaterialTheme.typography.titleSmall, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
-                Text("${seat.chipsLeft} left", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim, maxLines = 1)
+                Text(label, style = MaterialTheme.typography.titleSmall, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(if (offline) "offline · ${seat.chipsLeft} left" else "${seat.chipsLeft} left", style = MaterialTheme.typography.bodySmall, color = if (offline) Palette.Ember else Palette.TextDim, maxLines = 1)
             }
             Spacer(Modifier.width(6.dp))
             Box(Modifier.weight(1.1f)) { HandStrip(seat, flipped, cardWidth = 24.dp, gap = 3.dp) }
@@ -246,11 +271,15 @@ private fun SeatRow(game: GameState, r: Round, seat: SeatState, mode: TableMode,
             SeatAvatar(p.name, idx, first = seat.id == r.first, size = 34.dp)
             Spacer(Modifier.width(10.dp))
             Column(Modifier.weight(1f)) {
-                Text(p.name, style = MaterialTheme.typography.titleMedium, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(label, style = MaterialTheme.typography.titleMedium, color = Palette.Text, maxLines = 1, overflow = TextOverflow.Ellipsis)
                 Row(verticalAlignment = Alignment.CenterVertically) {
                     ChipIcon(size = 12.dp)
                     Spacer(Modifier.width(4.dp))
                     Text("${seat.chipsLeft} left", style = MaterialTheme.typography.bodySmall, color = Palette.TextDim)
+                    if (offline) {
+                        Spacer(Modifier.width(8.dp))
+                        Text("OFFLINE", style = MaterialTheme.typography.labelSmall, color = Palette.Ember)
+                    }
                 }
             }
             StatusBadge(r, seat, acting)
@@ -611,6 +640,81 @@ private fun QuickChip(label: String, enabled: Boolean, onClick: () -> Unit) {
             contentAlignment = Alignment.Center,
         ) {
             Text(label.uppercase(), style = MaterialTheme.typography.labelMedium, color = if (enabled) Palette.TextDim else Palette.TextFaint)
+        }
+    }
+}
+
+@Composable
+private fun NetRevealPanel(game: GameState, r: Round) {
+    val firstActor = r.toAct?.let { game.player(it).name }
+    Panel(Modifier.fillMaxWidth()) {
+        Text(
+            if (firstActor != null) "Everyone's face-up card is on the table. $firstActor opens." else "Everyone's face-up card is on the table.",
+            style = MaterialTheme.typography.bodyMedium,
+            color = Palette.TextDim,
+            textAlign = TextAlign.Center,
+            modifier = Modifier.fillMaxWidth().padding(18.dp),
+        )
+    }
+}
+
+/** On your own phone while someone else acts: your cards are a press away, and you see who's up. */
+@Composable
+private fun NetWaitingPanel(game: GameState, r: Round, net: NetTable, peekPreview: Boolean) {
+    val actor = r.toAct
+    val actorName = actor?.let { game.player(it).name }
+    val mine = r.seats[net.viewer]
+    val haptics = LocalHapticFeedback.current
+    val buzz = { if (game.settings.haptics) haptics.performHapticFeedback(HapticFeedbackType.SegmentTick) }
+    Panel(Modifier.fillMaxWidth(), borderColor = Palette.StrokeSoft, background = Palette.SurfaceHigh.copy(alpha = 0.9f)) {
+        Column(Modifier.padding(14.dp)) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                if (actor != null) {
+                    val p = game.player(actor)
+                    PlayerAvatar(p.name, game.players.indexOf(p), size = 28.dp)
+                    Spacer(Modifier.width(10.dp))
+                }
+                Column(Modifier.weight(1f)) {
+                    Text(
+                        if (actorName != null) "Waiting for $actorName" else "Waiting…",
+                        style = MaterialTheme.typography.titleMedium,
+                        color = Palette.Text,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                    Text(
+                        r.events.lastOrNull()?.let { eventText(game, it) } ?: phaseTitle(r.phase),
+                        style = MaterialTheme.typography.bodySmall,
+                        color = Palette.TextFaint,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                    )
+                }
+            }
+            Spacer(Modifier.height(10.dp))
+            if (mine != null) {
+                PeekArea(mine, r.limit, preview = peekPreview, buzz = buzz)
+            } else {
+                Text("You're out of chips: watching the table.", style = MaterialTheme.typography.bodyMedium, color = Palette.TextDim)
+            }
+            if (net.isHost && actor != null && actor in net.absent) {
+                Spacer(Modifier.height(10.dp))
+                SecondaryButton(
+                    when (r.phase) {
+                        Phase.HITS -> "Stay for $actorName"
+                        else -> "Fold for $actorName"
+                    },
+                    { net.onActForAbsent(actor) },
+                    Modifier.fillMaxWidth().testTag("act_for_absent"),
+                    accent = Palette.Ember,
+                )
+                Text(
+                    "$actorName is offline. You can keep the game moving for them.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = Palette.TextFaint,
+                    modifier = Modifier.padding(top = 6.dp),
+                )
+            }
         }
     }
 }

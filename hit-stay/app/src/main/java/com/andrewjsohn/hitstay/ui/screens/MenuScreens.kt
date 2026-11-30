@@ -74,7 +74,7 @@ import com.andrewjsohn.hitstay.ui.theme.Inter
 import com.andrewjsohn.hitstay.ui.theme.Palette
 
 @Composable
-fun HomeScreen(onPlay: () -> Unit, onRules: () -> Unit, animate: Boolean = true) {
+fun HomeScreen(onPlay: () -> Unit, onRules: () -> Unit, onPlayNetwork: () -> Unit = {}, animate: Boolean = true) {
     val enter = if (animate) rememberEntrance("home") else 1f
     val bob by rememberInfiniteTransition(label = "float").animateFloat(
         if (animate) -1f else 0f,
@@ -128,9 +128,17 @@ fun HomeScreen(onPlay: () -> Unit, onRules: () -> Unit, animate: Boolean = true)
             }
         }
         Column(Modifier.fillMaxWidth().padding(bottom = 20.dp).graphicsLayer { alpha = enter }) {
-            PrimaryButton("Play", onPlay, Modifier.fillMaxWidth().testTag("play"))
+            PrimaryButton("Pass and play", onPlay, Modifier.fillMaxWidth().testTag("play"))
             Spacer(Modifier.height(12.dp))
-            SecondaryButton("How to play", onRules, Modifier.fillMaxWidth())
+            SecondaryButton("Play on several phones", onPlayNetwork, Modifier.fillMaxWidth().testTag("play_network"))
+            Spacer(Modifier.height(4.dp))
+            Text(
+                "How to play",
+                style = MaterialTheme.typography.labelLarge,
+                color = Palette.TextDim,
+                textAlign = TextAlign.Center,
+                modifier = Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).clickable(role = Role.Button, onClick = onRules).padding(vertical = 14.dp),
+            )
         }
     }
 }
@@ -277,11 +285,22 @@ fun RulesScreen(onBack: () -> Unit) {
                 color = Palette.TextDim,
             )
             Spacer(Modifier.height(24.dp))
+            Eyebrow("Several phones", color = Palette.TextDim)
+            Spacer(Modifier.height(8.dp))
+            Text(
+                "• Put every phone on the same Wi-Fi, or have everyone join one phone's hotspot. No internet or account is needed.\n" +
+                    "• One player taps \"Host a table\" and plays too; the others tap \"Join a table\" and pick it, or type the join code shown on the host's phone.\n" +
+                    "• Each phone only ever receives its owner's hidden cards. Choose, peek and act on your own phone.\n" +
+                    "• The host's phone runs the game, so keep the app open there. If a phone drops out it can rejoin its seat; meanwhile the host can fold or stay for it.",
+                style = MaterialTheme.typography.bodyMedium,
+                color = Palette.TextDim,
+            )
+            Spacer(Modifier.height(24.dp))
             Eyebrow("Show rules vs. house rules", color = Palette.TextDim)
             Spacer(Modifier.height(8.dp))
             Text(
                 "From the show: the deck, the 5–12 die, 30 starting chips, the base bet and its schedule, one card shown of three, call/raise/fold with the poorest-player cap, hit/stay order, the showdown and tie rules, and elimination order.\n\n" +
-                    "House rules: pass-and-play turns and peeking, a lowered base bet if someone can't afford it, and adjustable starting chips. The show's players also had 10 bonus chips and Pieces converted to chips.",
+                    "House rules: pass-and-play or one phone each, peeking, a lowered base bet if someone can't afford it, and adjustable starting chips. The show's players also had 10 bonus chips and Pieces converted to chips.",
                 style = MaterialTheme.typography.bodySmall,
                 color = Palette.TextDim,
             )

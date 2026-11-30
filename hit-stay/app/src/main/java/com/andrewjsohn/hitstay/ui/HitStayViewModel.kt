@@ -22,7 +22,7 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import kotlin.random.Random
 
-enum class AppScreen { HOME, SETUP, RULES, GAME }
+enum class AppScreen { HOME, SETUP, RULES, GAME, NET }
 
 /** Which game screen is showing; derived from the engine state plus a few "seen" markers. */
 sealed interface Flow {
@@ -140,6 +140,9 @@ class HitStayViewModel(app: Application, private val handle: SavedStateHandle) :
     // ---- navigation ----
 
     fun openSetup() = navigate(AppScreen.SETUP)
+
+    /** Multi-device play; [NetViewModel] runs it. */
+    fun openNet() = navigate(AppScreen.NET)
 
     fun openRules() {
         if (_screen.value != AppScreen.RULES) screenBeforeRules = _screen.value

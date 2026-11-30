@@ -32,6 +32,24 @@ class SetupRepository(private val context: Context) {
         val count = intPreferencesKey("player_count")
         val names = stringPreferencesKey("player_names")
         val randomFirst = booleanPreferencesKey("random_first")
+        val netName = stringPreferencesKey("net_name")
+        val clientId = stringPreferencesKey("client_id")
+    }
+
+    /** The name this phone uses at network tables. */
+    suspend fun netName(): String = runCatching { context.dataStore.data.first()[Keys.netName] }.getOrNull() ?: ""
+
+    suspend fun saveNetName(name: String) {
+        runCatching { context.dataStore.edit { it[Keys.netName] = name } }
+    }
+
+    /** A stable random id for this phone, so a dropped connection gets its seat back. */
+    suspend fun clientId(): String {
+        val existing = runCatching { context.dataStore.data.first()[Keys.clientId] }.getOrNull()
+        if (!existing.isNullOrBlank()) return existing
+        val id = java.util.UUID.randomUUID().toString()
+        runCatching { context.dataStore.edit { it[Keys.clientId] = id } }
+        return id
     }
 
     suspend fun load(): SavedSetup = runCatching {

@@ -93,7 +93,15 @@ private fun Modifier.rise(t: Float) = graphicsLayer {
 
 /** Before a round ([rolled] = false) and right after the die is rolled ([rolled] = true). */
 @Composable
-fun RoundIntroScreen(game: GameState, rolled: Boolean, onRoll: () -> Unit, onDeal: () -> Unit, animateRoll: Boolean = true) {
+fun RoundIntroScreen(
+    game: GameState,
+    rolled: Boolean,
+    onRoll: () -> Unit,
+    onDeal: () -> Unit,
+    animateRoll: Boolean = true,
+    /** Multi-device play: shown instead of the buttons on phones that don't run the table. */
+    waitingText: String? = null,
+) {
     val number = if (rolled) game.round!!.number else game.roundsPlayed + 1
     val first = if (rolled) game.round!!.first else game.nextFirst
     val base = if (rolled) game.round!!.baseBet else minOf(game.settings.baseBetFor(number), game.alive.minOf { game.chips.getValue(it) })
@@ -175,7 +183,9 @@ fun RoundIntroScreen(game: GameState, rolled: Boolean, onRoll: () -> Unit, onDea
             }
             Spacer(Modifier.height(20.dp))
         }
-        if (!rolled) {
+        if (waitingText != null) {
+            WaitingNote(if (rolled && !landed) "Rolling…" else waitingText, Modifier.padding(bottom = 16.dp))
+        } else if (!rolled) {
             PrimaryButton("Roll the die", onRoll, Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("roll"))
         } else {
             PrimaryButton("Deal the cards", onDeal, Modifier.fillMaxWidth().padding(bottom = 16.dp).testTag("deal"), enabled = landed)
@@ -296,7 +306,7 @@ fun ChooseScreen(game: GameState, id: Int, onChoose: (Int) -> Unit, initialSelec
 
 /** The round's outcome: hands shown, pot awarded, eliminations. */
 @Composable
-fun ResultScreen(game: GameState, onContinue: () -> Unit) {
+fun ResultScreen(game: GameState, onContinue: () -> Unit, waitingText: String? = null) {
     val r = game.round ?: return
     val res = r.result ?: return
     val names = { ids: List<Int> -> ids.joinToString(" & ") { game.player(it).name } }
@@ -350,11 +360,15 @@ fun ResultScreen(game: GameState, onContinue: () -> Unit) {
             r.order.forEachIndexed { i, id -> ResultRow(game, id, i) }
             Spacer(Modifier.height(12.dp))
         }
-        PrimaryButton(
-            if (game.isOver) "Final standings" else "Next round",
-            onContinue,
-            Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 16.dp).testTag("continue"),
-        )
+        if (waitingText != null) {
+            WaitingNote(waitingText, Modifier.padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 16.dp))
+        } else {
+            PrimaryButton(
+                if (game.isOver) "Final standings" else "Next round",
+                onContinue,
+                Modifier.fillMaxWidth().padding(horizontal = 16.dp).padding(top = 8.dp, bottom = 16.dp).testTag("continue"),
+            )
+        }
     }
 }
 
@@ -447,7 +461,14 @@ private fun GlowDisc(color: Color, maxAlpha: Float, size: androidx.compose.ui.un
 
 /** Final standings. */
 @Composable
-fun GameOverScreen(game: GameState, onPlayAgain: () -> Unit, onHome: () -> Unit) {
+fun GameOverScreen(
+    game: GameState,
+    onPlayAgain: () -> Unit,
+    onHome: () -> Unit,
+    /** Multi-device play: only the host can start a rematch. */
+    waitingText: String? = null,
+    homeLabel: String = "Main menu",
+) {
     val standings = game.standings
     val champ = standings.first().single()
     val outRound = game.history.flatMap { r -> r.result!!.eliminated.map { it to r.number } }.toMap()
@@ -501,9 +522,29 @@ fun GameOverScreen(game: GameState, onPlayAgain: () -> Unit, onHome: () -> Unit)
             Spacer(Modifier.height(20.dp))
         }
         Column(Modifier.padding(horizontal = 20.dp).padding(top = 8.dp, bottom = 16.dp)) {
-            PrimaryButton("Play again", onPlayAgain, Modifier.fillMaxWidth())
+            if (waitingText != null) WaitingNote(waitingText) else PrimaryButton("Play again", onPlayAgain, Modifier.fillMaxWidth())
             Spacer(Modifier.height(10.dp))
-            SecondaryButton("Main menu", onHome, Modifier.fillMaxWidth(), accent = Palette.TextDim)
+            SecondaryButton(homeLabel, onHome, Modifier.fillMaxWidth(), accent = Palette.TextDim)
         }
+    }
+}
+
+/** A calm placeholder where a button would be, for players waiting on someone else. */
+@Composable
+fun WaitingNote(text: String, modifier: Modifier = Modifier) {
+    val pulse = rememberInfiniteTransition(label = "wait").animateFloat(0.35f, 1f, infiniteRepeatable(tween(900, easing = LinearEasing), RepeatMode.Reverse), label = "w")
+    Row(
+        modifier
+            .fillMaxWidth()
+            .height(56.dp)
+            .background(Color.White.copy(alpha = 0.03f), androidx.compose.foundation.shape.RoundedCornerShape(16.dp))
+            .padding(horizontal = 16.dp)
+            .testTag("waiting"),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.Center,
+    ) {
+        Box(Modifier.size(8.dp).drawBehind { drawCircle(Palette.Gold.copy(alpha = pulse.value)) })
+        Spacer(Modifier.width(10.dp))
+        Text(text, style = MaterialTheme.typography.titleSmall, color = Palette.TextDim, maxLines = 2, overflow = TextOverflow.Ellipsis, textAlign = TextAlign.Center)
     }
 }

@@ -1,5 +1,7 @@
 package com.andrewjsohn.hitstay.game
 
+import kotlinx.serialization.SerialName
+import kotlinx.serialization.Serializable
 import kotlin.random.Random
 
 /** One 7, two 6s, three 5s, four 4s, five 3s, six 2s, seven 1s and seven -1s: 35 cards (sum 77). */
@@ -13,8 +15,10 @@ const val DEALT = 3
 const val MIN_PLAYERS = 2
 const val MAX_PLAYERS = 6
 
+@Serializable
 data class Player(val id: Int, val name: String)
 
+@Serializable
 data class HitStaySettings(
     /** Chips each player starts with (the rules say 30; the broadcast players had 40 + Pieces). */
     val startChips: Int = 30,
@@ -32,6 +36,7 @@ data class HitStaySettings(
     }
 }
 
+@Serializable
 enum class Phase {
     /** Everyone privately chooses which of their three cards to turn face-up. */
     REVEAL,
@@ -49,6 +54,7 @@ enum class Phase {
     DONE,
 }
 
+@Serializable
 data class Hand(
     val dealt: List<Int>,
     /** Index into [dealt] of the card turned face-up, once chosen. */
@@ -67,6 +73,7 @@ data class Hand(
 }
 
 /** A player's state within one round. */
+@Serializable
 data class SeatState(
     val id: Int,
     /** Chips held when the round began (before the base bet). */
@@ -83,18 +90,27 @@ data class SeatState(
     val allIn: Boolean get() = chipsLeft == 0
 }
 
+@Serializable
 sealed interface RoundEvent {
     val playerId: Int
 
+    @Serializable @SerialName("reveal")
     data class Reveal(override val playerId: Int, val card: Int) : RoundEvent
+    @Serializable @SerialName("bet")
     data class Bet(override val playerId: Int, val to: Int) : RoundEvent
+    @Serializable @SerialName("raise")
     data class Raise(override val playerId: Int, val to: Int) : RoundEvent
+    @Serializable @SerialName("call")
     data class Call(override val playerId: Int, val to: Int) : RoundEvent
+    @Serializable @SerialName("fold")
     data class Fold(override val playerId: Int) : RoundEvent
+    @Serializable @SerialName("hit")
     data class Hit(override val playerId: Int, val card: Int) : RoundEvent
+    @Serializable @SerialName("stay")
     data class Stay(override val playerId: Int) : RoundEvent
 }
 
+@Serializable
 enum class EndReason {
     /** Everyone else folded; the last player takes the pot without showing. */
     FOLDS,
@@ -106,6 +122,7 @@ enum class EndReason {
     ALL_OVER,
 }
 
+@Serializable
 data class RoundResult(
     val reason: EndReason,
     val pot: Int,
@@ -118,6 +135,7 @@ data class RoundResult(
     val eliminated: List<Int>,
 )
 
+@Serializable
 data class Round(
     val number: Int,
     val baseBet: Int,
@@ -157,6 +175,7 @@ data class Round(
     val awaitingReveal: List<Int> get() = order.filter { seat(it).hand.revealIndex == null }
 }
 
+@Serializable
 data class GameState(
     val settings: HitStaySettings,
     /** Seats in clockwise order. */

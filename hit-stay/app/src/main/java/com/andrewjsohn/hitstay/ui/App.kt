@@ -23,11 +23,13 @@ import androidx.compose.ui.platform.LocalView
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.compose.LifecycleEventEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.lifecycle.viewmodel.compose.viewModel
 import com.andrewjsohn.hitstay.game.GameState
 import com.andrewjsohn.hitstay.ui.components.AppBackground
 import com.andrewjsohn.hitstay.ui.screens.ChooseScreen
 import com.andrewjsohn.hitstay.ui.screens.GameOverScreen
 import com.andrewjsohn.hitstay.ui.screens.HomeScreen
+import com.andrewjsohn.hitstay.ui.screens.NetApp
 import com.andrewjsohn.hitstay.ui.screens.PassScreen
 import com.andrewjsohn.hitstay.ui.screens.ResultScreen
 import com.andrewjsohn.hitstay.ui.screens.RoundIntroScreen
@@ -52,26 +54,28 @@ fun HitStayApp(vm: HitStayViewModel) {
     // A game can sit on one player's turn for a while: keep the display awake.
     val view = LocalView.current
     DisposableEffect(screen) {
-        view.keepScreenOn = screen == AppScreen.GAME
+        view.keepScreenOn = screen == AppScreen.GAME || screen == AppScreen.NET
         onDispose { view.keepScreenOn = false }
     }
 
-    BackHandler(enabled = screen != AppScreen.HOME) {
+    // The network screens handle back themselves.
+    BackHandler(enabled = screen != AppScreen.HOME && screen != AppScreen.NET) {
         when (screen) {
             AppScreen.SETUP -> vm.goHome()
             AppScreen.RULES -> vm.closeRules()
             AppScreen.GAME -> if (flow == Flow.Over) vm.goHome() else confirmQuit = true
-            AppScreen.HOME -> Unit
+            AppScreen.HOME, AppScreen.NET -> Unit
         }
     }
 
     AppBackground {
         AnimatedContent(targetState = screen, transitionSpec = { fadeIn(tween(320)) togetherWith fadeOut(tween(200)) }, label = "app") { s ->
             when (s) {
-                AppScreen.HOME -> HomeScreen(onPlay = vm::openSetup, onRules = vm::openRules)
+                AppScreen.HOME -> HomeScreen(onPlay = vm::openSetup, onRules = vm::openRules, onPlayNetwork = vm::openNet)
                 AppScreen.SETUP -> SetupScreen(setup, vm::updateSetup, vm::shufflePlayers, vm::startGame, vm::goHome, vm::openRules)
                 AppScreen.RULES -> RulesScreen(onBack = vm::closeRules)
                 AppScreen.GAME -> game?.let { g -> GameContent(g, flow, vm) }
+                AppScreen.NET -> NetApp(viewModel<NetViewModel>(), onExit = vm::goHome)
             }
         }
     }
