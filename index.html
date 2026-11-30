@@ -54,7 +54,7 @@
       padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
     }
     main, footer { width: 100%; max-width: 460px; margin: 0 auto; padding: 0 20px; }
-    main { padding-top: clamp(56px, 13vh, 128px); }
+    main { padding-top: clamp(48px, 15vh, 140px); }
     header { display: flex; flex-direction: column; align-items: center; text-align: center; }
     .eyebrow {
       margin: 0; color: var(--gold); font-weight: 600; font-size: 12px;
@@ -68,7 +68,7 @@
     .ornament::before, .ornament::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, rgba(231, 198, 119, 0.6)); }
     .ornament::after { transform: scaleX(-1); }
     .ornament span { width: 7px; height: 7px; transform: rotate(45deg); background: rgba(231, 198, 119, 0.75); }
-    .lede { margin: 18px 0 0; color: var(--text-dim); font-size: 15px; max-width: 30ch; }
+    .lede { margin: 18px 0 0; color: var(--text-dim); font-size: 15px; max-width: 32ch; text-wrap: balance; }
 
     .game {
       position: relative; margin-top: 40px; padding: 18px; border-radius: 24px;
@@ -87,7 +87,7 @@
     h2 a { color: var(--text); text-decoration: none; outline: none; }
     /* The whole card is the link's hit area; only the title is the accessible link text. */
     h2 a::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
-    .desc { margin: 14px 0 0; color: var(--text-dim); font-size: 15px; line-height: 1.55; }
+    .desc { margin: 14px 0 0; color: var(--text-dim); font-size: 15px; line-height: 1.55; text-wrap: pretty; }
     .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; padding: 0; list-style: none; }
     .tags li {
       height: 24px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 999px;
@@ -105,6 +105,12 @@
     footer { margin-top: auto; padding-top: 48px; padding-bottom: 28px; text-align: center; color: var(--text-faint); font-size: 12px; }
     footer p { margin: 0; }
 
+    @media (max-width: 359px) {
+      .head { gap: 14px; }
+      .head img { width: 60px; height: 60px; border-radius: 15px; }
+      .kicker { font-size: 10px; letter-spacing: 0.1em; }
+      h2 { font-size: 24px; }
+    }
     @media (prefers-reduced-motion: reduce) { .game { transition: none; } .game:active { transform: none; } }
   </style>
 </head>
@@ -114,18 +120,18 @@
       <p class="eyebrow">andrewjsohn.com</p>
       <h1>Games</h1>
       <div class="ornament" aria-hidden="true"><span></span></div>
-      <p class="lede">Play together in the browser. Nothing to install, no accounts.</p>
+      <p class="lede">Play together in the browser. Nothing to install, no&nbsp;accounts.</p>
     </header>
 
     <article class="game">
       <div class="head">
         <img src="/hit-stay/icons/icon-192.png" width="72" height="72" alt="">
         <div>
-          <p class="kicker">Card game · 2–6 players</p>
+          <p class="kicker">Card game · 2–6&nbsp;players</p>
           <h2><a href="/hit-stay/">Hit, Stay</a></h2>
         </div>
       </div>
-      <p class="desc">A card game of nerve from The Devil's Plan. Play on one phone or on everyone's phones.</p>
+      <p class="desc">A card game of nerve from The Devil’s Plan. Play on one phone or on everyone’s phones.</p>
       <ul class="tags" aria-label="Ways to play">
         <li>Pass and play</li>
         <li class="red">Online</li>
