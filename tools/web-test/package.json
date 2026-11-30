@@ -5,7 +5,8 @@
   "description": "Tests for the Hit, Stay web app (not loaded by the site).",
   "scripts": {
     "test": "node --test --test-reporter=spec *.test.mjs",
-    "e2e": "node e2e/passplay.e2e.mjs && node e2e/online.e2e.mjs"
+    "e2e": "node e2e/passplay.e2e.mjs && node e2e/online.e2e.mjs",
+    "e2e:relay": "node e2e/relay.e2e.mjs"
   },
   "devDependencies": {
     "jsqr": "^1.4.0",

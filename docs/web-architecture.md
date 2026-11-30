@@ -24,6 +24,7 @@ There is no build step: the browser loads ES modules directly.
   android/hit-stay/       Android app (Gradle project)
   android/memory-poker/   Android app (Gradle project)
   tools/web-test/         Node and Playwright tests for the web app (not loaded by the site)
+  tools/turn-worker/      Cloudflare Worker that issues short-lived TURN credentials (deployed separately)
   docs/                   this file and the deploy log
 ```
 
@@ -55,9 +56,9 @@ Queries: `seat(r,id)`, `inPlay`, `pot`, `cap`, `high`, `toCall`, `maxRaiseTo`, `
 
 Browsers can't run a server, so phones connect peer-to-peer with WebRTC data channels. The free
 public PeerJS broker (0.peerjs.com) only introduces the phones; game messages flow directly
-between them, or through PeerJS's free TURN relay when a network blocks direct connections. No
-accounts, no server of our own, no cost. Messages are JSON text, split into frames of up to
-5000 characters (PeerJS refuses larger single messages).
+between them, or through a Cloudflare Realtime TURN relay when a network blocks direct
+connections. Messages are JSON text, split into frames of up to 5000 characters (PeerJS refuses
+larger single messages).
 
 - The host's browser is authoritative (port of the Android `HostController`) and sends each
   phone a snapshot redacted for its player (port of `Redaction.kt`): other players' hidden cards,
@@ -67,7 +68,7 @@ accounts, no server of our own, no cost. Messages are JSON text, split into fram
 - Messages are JSON objects, discriminated by `t`:
   - client to host: `{t:'hello', clientId, name, protocol}`, `{t:'act', action, round, seq}`,
     `{t:'ping'}`, `{t:'bye'}`
-  - host to client: `{t:'snapshot', snapshot}`, `{t:'rejected', reason}`,
+  - host to client: `{t:'welcome', seat}`, `{t:'snapshot', snapshot}`, `{t:'rejected', reason}`,
     `{t:'closed', reason, title}`, `{t:'pong'}`
   - actions: `{t:'reveal', index}`, `{t:'fold'}`, `{t:'call'}`, `{t:'raise', to}`, `{t:'hit'}`,
     `{t:'stay'}`
@@ -76,6 +77,8 @@ accounts, no server of our own, no cost. Messages are JSON text, split into fram
   `'LOBBY' | 'INTRO' | 'ROLLED' | 'CHOOSING' | 'TABLE' | 'RESULT' | 'OVER'`.
 - Moves are stamped with the round number and the host's move count (`seq`). Card choices skip
   the `seq` check because everyone chooses at once.
+- When a hello is accepted the host answers `{t:'welcome', seat}` and then the lobby snapshot, so
+  a guest can tell "the host never answered" from "the host answered but the lobby didn't arrive".
 - A dropped phone reconnects with its persisted `clientId` and gets its seat back. The host can
   act for an absent player (random card, fold, or stay), stamped like any move. A rematch goes
   back to the lobby without players who left.
@@ -98,13 +101,52 @@ host.close(reason?);
 const client = new ClientSession({ code, clientId, name, transport });
 client.start();
 client.subscribe(snap => ...);
-client.onLink(link => ...);       // {state: 'connecting' | 'online' | 'reconnecting' | 'refused' | 'ended', attempt?, title?, reason?}
+client.onLink(link => ...);       // {state: 'connecting' | 'online' | 'reconnecting' | 'refused' | 'ended', attempt?, title?, reason?, stage?, code?}
+client.onProgress(p => ...);      // {attempt, stages: {lookup, negotiate, channel, hello, snapshot}, failed?, path?, waiting}
 client.act(action, round, seq);
 client.leave();
 ```
 
 Transports (`net/transport-peer.js`, `net/transport-memory.js` for tests) share one small
 interface, so the sessions can be tested in Node without WebRTC.
+
+### Relay (TURN) credentials
+
+- `net/ice-config.js` holds `ICE_ENDPOINT`, the credential Worker's URL. Empty means STUN only.
+- `net/ice.js` fetches `{iceServers, ttl}` from it, drops port-53 URLs (browsers block them), and
+  caches the result until 15 minutes before it expires. If the fetch fails it returns STUN only
+  and tries again a minute later, so phones that can connect directly still can. The host and
+  guests share one provider; the host refreshes the credentials of its open PeerJS connection
+  every 10 minutes, so phones joining a long-running table get valid ones.
+- `tools/turn-worker/worker.js` (Cloudflare Worker) keeps the TURN key's API token in Worker
+  secrets and calls Cloudflare's `generate-ice-servers` API. It answers only allowed origins
+  (`ALLOWED_ORIGINS`) and never returns the token. Setup: `tools/turn-worker/README.md`.
+- `?relay=1` on the page URL sets `iceTransportPolicy: 'relay'`, forcing every connection through
+  the relay (for tests and troubleshooting). The share link and QR code keep it.
+
+### Join stages and diagnostics
+
+A guest's join goes through five stages, each shown on the joining screen as it happens:
+
+| Stage | Done when | Failure code |
+| --- | --- | --- |
+| `lookup` (Finding the table) | the broker routes the offer to the host | `not-found` (table not online), `no-answer` |
+| `negotiate` (Connecting the two phones) | ICE finds a working path | `no-path` (no direct path and no usable relay) |
+| `channel` (Opening the game channel) | the data channel opens; the selected path (relay or direct, and UDP/TCP/TLS) is read from `getStats` | `channel` |
+| `hello` (Asking to join) | the host answers `welcome` | `no-welcome`, or `rejected` |
+| `snapshot` (Receiving the lobby) | the first snapshot arrives | `no-snapshot` |
+
+- If the table isn't online yet (`not-found`), the guest keeps trying for a minute and says
+  "Waiting for the table…" instead of failing at once.
+- A failed join names the stage and offers **Copy details for the host** and **Try again**.
+- The host re-registers with the broker when Chrome returns to the foreground after 5 seconds or
+  more (Android freezes background tabs and the broker drops them). The lobby shows a
+  "Ready for players to join" badge only while the registration is live.
+- **Check this phone's connection** (`net/diagnostics.js`) gathers ICE candidates against the
+  real credentials: STUN (server-reflexive candidate), then relay-only over UDP, TCP and TLS on
+  443, showing browser errors such as "701: TURN host lookup received error".
+- For tests, the page exposes `data-net-path`, `data-net-path-protocol` and `data-net-failed` on
+  `<html>`.
 
 ## Pass-and-play (`hit-stay/js/flow.js`)
 

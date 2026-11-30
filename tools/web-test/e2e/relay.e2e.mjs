@@ -2,10 +2,11 @@
 // it can only pass if the relay path works. Uses a local coturn with time-limited (HMAC)
 // credentials, handed out by a mock of the credential Worker in Cloudflare's response shape.
 //
-// Table A: relay over UDP/TCP/TLS. Guests join by code and by the host's QR code; the host is then
-//   frozen (as Android Chrome does to background tabs) while another guest tries to join by link;
-//   after the host resumes and shows "ready" again, that guest and one more (by code) get in, and
-//   one round is played to its result.
+// Table A: relay over UDP/TCP/TLS. Guests join by code and by the host's QR code; the host then
+//   goes to the background (hidden, its JavaScript stopped as Android Chrome does, so the
+//   matchmaking server drops its registration after the keep-alive timeout) while another guest
+//   tries to join by link; after the host comes back and shows "ready" again, that guest and one
+//   more (by code) get in, and one round is played to its result.
 // Table B: relay over TLS on port 443 only (the path that survives strict networks).
 // Table C: the relay's hostnames don't resolve (as with the old PeerJS relay): joining must stop
 //   at "Connecting the two phones", not hang or blame the wrong step.
@@ -78,7 +79,10 @@ await new Promise((r) => iceServer.listen(0, '127.0.0.1', r));
 const ICE = `http://127.0.0.1:${iceServer.address().port}`;
 
 const PEER_PORT = 9600 + Math.floor(Math.random() * 300);
-const peerServer = PeerServer({ port: PEER_PORT, host: '127.0.0.1', path: '/' });
+// A short keep-alive timeout: a host whose JavaScript is stopped (backgrounded) is dropped quickly,
+// as the public server eventually does.
+const ALIVE_TIMEOUT_MS = 8000;
+const peerServer = PeerServer({ port: PEER_PORT, host: '127.0.0.1', path: '/', alive_timeout: ALIVE_TIMEOUT_MS });
 const { server, url } = await serve();
 await new Promise((r) => setTimeout(r, 800));
 // Chrome checks TURN-over-TLS certificates; the local relay's is self-signed.
@@ -88,6 +92,11 @@ const pageFor = (ice) => `${url}/hit-stay/?peer=127.0.0.1:${PEER_PORT}&ice=${enc
 
 async function phone(label, device) {
   const ctx = await browser.newContext({ ...devices[device] });
+  // Lets the test hide and show the page (headless pages are always visible).
+  await ctx.addInitScript(() => {
+    Object.defineProperty(document, 'visibilityState', { configurable: true, get: () => window.__hsVisibility ?? 'visible' });
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => (window.__hsVisibility ?? 'visible') === 'hidden' });
+  });
   const page = await ctx.newPage();
   page.on('pageerror', (e) => errors.push(`${label}: ${e.message}`));
   page.on('console', (m) => { if (m.type() === 'error' && !/Failed to load resource|ERR_NAME_NOT_RESOLVED|turn\.invalid/.test(m.text())) errors.push(`${label} console: ${m.text()}`); });
@@ -172,18 +181,29 @@ try {
   check(true, 'host sees both guests (3 players)');
   check(iceRequests.includes('/ice'), 'credentials came from the credential endpoint');
 
-  // Background the host: Android Chrome freezes the page. A guest tries to join meanwhile.
+  // Background the host: the page is hidden and its JavaScript stops (Android Chrome freezes
+  // background tabs), so it stops answering and the matchmaking server drops its registration.
+  // A guest tries to join meanwhile.
+  await host.page.evaluate(() => {
+    window.__hsVisibility = 'hidden';
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
   const cdp = await host.ctx.newCDPSession(host.page);
-  await cdp.send('Page.setWebLifecycleState', { state: 'frozen' });
+  await cdp.send('Debugger.enable');
+  await cdp.send('Debugger.pause');
   const theo = await joinByLink('theo', 'iPhone 13', link, 'Theo');
   await waitScreen(theo, 'join_progress_screen');
-  await shot(theo, 'a3-guest-joining-host-frozen');
-  await theo.page.waitForTimeout(19000);
-  const theoWhileFrozen = await screenOf(theo.page);
-  const lookupState = await theo.page.getByTestId('stage_lookup').getAttribute('data-state').catch(() => null);
-  check(theoWhileFrozen === 'join_progress_screen', `while the host is frozen the guest waits (screen ${theoWhileFrozen}, lookup ${lookupState})`);
+  await shot(theo, 'a3-guest-joining-host-away');
+  await theo.page.waitForSelector('[data-testid=stage_lookup][data-state=failed]', { timeout: 40000 });
+  await theo.page.waitForFunction(() => /Waiting for the table/i.test(document.body.innerText), null, { timeout: 40000 });
+  check((await screenOf(theo.page)) === 'join_progress_screen', 'while the host is away, the guest is told it is waiting for the table');
   await shot(theo, 'a4-guest-waiting-for-table');
-  await cdp.send('Page.setWebLifecycleState', { state: 'active' });
+  await cdp.send('Debugger.resume');
+  await cdp.send('Debugger.disable');
+  await host.page.evaluate(() => {
+    window.__hsVisibility = 'visible';
+    document.dispatchEvent(new Event('visibilitychange'));
+  });
   // On resume the host re-registers, showing it isn't joinable until that's confirmed.
   await host.page.waitForSelector('[data-testid=host_ready][data-ready="0"]', { timeout: 5000 }).then(() => check(true, 'after resuming, the host re-checks its table ("not ready" shown)')).catch(() => check(false, 'after resuming, the host re-checks its table'));
   await h_ready(host, true, 'the host is "Ready for players to join" again after resuming');
@@ -193,7 +213,7 @@ try {
   await host.page.waitForFunction(() => /players · 5/i.test(document.body.innerText), null, { timeout: 20000 });
   check(true, 'host sees all four guests (5 players), connected');
   const offline = await host.page.locator('[data-testid=lobby] >> text=Offline').count();
-  check(offline === 0, 'no guest dropped while the host was frozen');
+  check(offline === 0, 'no seated guest dropped while the host was away');
   await shot(host, 'a5-host-lobby-after-resume');
 
   // One round, to its result, everyone through the relay.

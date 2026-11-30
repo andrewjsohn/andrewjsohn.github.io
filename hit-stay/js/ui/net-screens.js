@@ -504,7 +504,7 @@ function ConnectionCheckScreen({ onBack }) {
     <${TopBar} title="Connection check" onBack=${onBack} />
     <div class="scroll pad">
       <p class="body-m c-dim mt-8">Checks whether this phone can reach the services online play uses. Run it on each phone that has trouble joining.</p>
-      <ol class="stage-list mt-18">
+      <div class="mt-18"><ol class="stage-list">
         ${Object.keys(CHECK_LABELS).map((k) => {
           const r = results?.[k];
           const state = !r ? (running ? 'active' : 'pending') : r.ok ? 'ok' : r.skipped ? 'pending' : 'failed';
@@ -516,7 +516,7 @@ function ConnectionCheckScreen({ onBack }) {
             </span>
           </li>`;
         })}
-      </ol>
+      </ol></div>
       <div class="mt-24"></div>
     </div>
     <div class="bottom-bar"><${Button} kind="secondary" wide disabled=${running} onClick=${run}>${running ? 'Checking…' : 'Check again'}<//></div>
