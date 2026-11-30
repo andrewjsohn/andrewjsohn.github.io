@@ -1,0 +1,151 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Games · andrewjsohn.com</title>
+  <meta name="description" content="Games to play together in the browser. Hit, Stay: a card game of nerve from The Devil's Plan, on one phone or on everyone's phones.">
+  <meta name="theme-color" content="#07070B">
+  <meta name="color-scheme" content="dark">
+  <link rel="canonical" href="https://andrewjsohn.com/">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://andrewjsohn.com/">
+  <meta property="og:title" content="Games · andrewjsohn.com">
+  <meta property="og:description" content="Games to play together in the browser. Hit, Stay: a card game of nerve from The Devil's Plan.">
+  <meta property="og:image" content="https://andrewjsohn.com/hit-stay/icons/icon-512.png">
+  <meta name="twitter:card" content="summary">
+  <link rel="icon" href="/hit-stay/icons/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="/hit-stay/icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="/hit-stay/icons/apple-touch-icon.png">
+  <link rel="preload" href="/hit-stay/fonts/cinzel-900.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="/hit-stay/fonts/cinzel-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="/hit-stay/css/fonts.css">
+  <style>
+    :root {
+      color-scheme: dark;
+      --ink: #07070b;
+      --night: #0c0b12;
+      --gold: #e7c677;
+      --gold-bright: #f6dfa0;
+      --gold-deep: #b8913f;
+      --crimson: #d6283f;
+      --text: #f4f0e8;
+      --text-dim: #a7a3b2;
+      --text-faint: #6c6878;
+      --gold-gradient: linear-gradient(135deg, var(--gold-bright), var(--gold) 50%, var(--gold-deep));
+      --serif: 'Cinzel', 'Times New Roman', serif;
+      --sans: 'Inter', system-ui, -apple-system, 'Segoe UI', Roboto, sans-serif;
+    }
+    *, *::before, *::after { box-sizing: border-box; }
+    html { background: var(--ink); -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
+    body {
+      margin: 0;
+      min-height: 100vh;
+      min-height: 100svh;
+      display: flex;
+      flex-direction: column;
+      color: var(--text);
+      font: 400 16px/1.5 var(--sans);
+      -webkit-font-smoothing: antialiased;
+      background:
+        radial-gradient(120% 55% at 50% -12%, rgba(214, 40, 63, 0.2), transparent 62%),
+        radial-gradient(90% 45% at 50% 112%, rgba(231, 198, 119, 0.08), transparent 60%),
+        var(--night);
+      padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+    }
+    main, footer { width: 100%; max-width: 460px; margin: 0 auto; padding: 0 20px; }
+    main { padding-top: clamp(48px, 15vh, 140px); }
+    header { display: flex; flex-direction: column; align-items: center; text-align: center; }
+    .eyebrow {
+      margin: 0; color: var(--gold); font-weight: 600; font-size: 12px;
+      letter-spacing: 0.22em; text-transform: uppercase;
+    }
+    h1 {
+      margin: 10px 0 0; font: 900 52px/1.05 var(--serif); letter-spacing: 0.06em;
+      background: var(--gold-gradient); -webkit-background-clip: text; background-clip: text; color: transparent;
+    }
+    .ornament { display: flex; align-items: center; gap: 10px; width: 168px; margin: 18px 0 0; }
+    .ornament::before, .ornament::after { content: ''; flex: 1; height: 1px; background: linear-gradient(90deg, transparent, rgba(231, 198, 119, 0.6)); }
+    .ornament::after { transform: scaleX(-1); }
+    .ornament span { width: 7px; height: 7px; transform: rotate(45deg); background: rgba(231, 198, 119, 0.75); }
+    .lede { margin: 18px 0 0; color: var(--text-dim); font-size: 15px; max-width: 32ch; text-wrap: balance; }
+
+    .game {
+      position: relative; margin-top: 40px; padding: 18px; border-radius: 24px;
+      background: linear-gradient(180deg, rgba(255, 255, 255, 0.055), rgba(255, 255, 255, 0.02));
+      border: 1px solid rgba(231, 198, 119, 0.28);
+      box-shadow: 0 24px 60px -28px rgba(0, 0, 0, 0.9), 0 0 0 1px rgba(0, 0, 0, 0.25), inset 0 1px 0 rgba(255, 255, 255, 0.05);
+      transition: transform 160ms ease, border-color 160ms ease;
+    }
+    .game:hover { border-color: rgba(231, 198, 119, 0.5); }
+    .game:active { transform: scale(0.985); }
+    .game:focus-within { border-color: var(--gold-bright); }
+    .head { display: flex; align-items: center; gap: 16px; }
+    .head img { width: 72px; height: 72px; flex: none; border-radius: 18px; box-shadow: 0 10px 24px -10px rgba(214, 40, 63, 0.55); }
+    .kicker { margin: 0; color: var(--text-faint); font-weight: 600; font-size: 11px; letter-spacing: 0.14em; text-transform: uppercase; }
+    h2 { margin: 4px 0 0; font: 700 26px/1.15 var(--serif); letter-spacing: 0.03em; }
+    h2 a { color: var(--text); text-decoration: none; outline: none; }
+    /* The whole card is the link's hit area; only the title is the accessible link text. */
+    h2 a::after { content: ''; position: absolute; inset: 0; border-radius: inherit; }
+    .desc { margin: 14px 0 0; color: var(--text-dim); font-size: 15px; line-height: 1.55; text-wrap: pretty; }
+    .tags { display: flex; flex-wrap: wrap; gap: 6px; margin: 14px 0 0; padding: 0; list-style: none; }
+    .tags li {
+      height: 24px; display: inline-flex; align-items: center; padding: 0 10px; border-radius: 999px;
+      font-size: 10.5px; font-weight: 700; letter-spacing: 0.1em; text-transform: uppercase;
+      color: var(--gold); border: 1px solid rgba(231, 198, 119, 0.35); background: rgba(231, 198, 119, 0.06);
+    }
+    .tags li.red { color: #ff7a86; border-color: rgba(214, 40, 63, 0.5); background: rgba(214, 40, 63, 0.1); }
+    .play {
+      margin-top: 18px; height: 52px; border-radius: 16px; display: flex; align-items: center; justify-content: center; gap: 8px;
+      background: var(--gold-gradient); color: var(--ink); font-weight: 700; font-size: 16px; letter-spacing: 0.02em;
+      border: 1px solid rgba(246, 223, 160, 0.6); box-shadow: 0 12px 30px -14px rgba(231, 198, 119, 0.6);
+    }
+    .play svg { width: 18px; height: 18px; }
+
+    footer { margin-top: auto; padding-top: 48px; padding-bottom: 28px; text-align: center; color: var(--text-faint); font-size: 12px; }
+    footer p { margin: 0; }
+
+    @media (max-width: 359px) {
+      .head { gap: 14px; }
+      .head img { width: 60px; height: 60px; border-radius: 15px; }
+      .kicker { font-size: 10px; letter-spacing: 0.1em; }
+      h2 { font-size: 24px; }
+    }
+    @media (prefers-reduced-motion: reduce) { .game { transition: none; } .game:active { transform: none; } }
+  </style>
+</head>
+<body>
+  <main>
+    <header>
+      <p class="eyebrow">andrewjsohn.com</p>
+      <h1>Games</h1>
+      <div class="ornament" aria-hidden="true"><span></span></div>
+      <p class="lede">Play together in the browser. Nothing to install, no&nbsp;accounts.</p>
+    </header>
+
+    <article class="game">
+      <div class="head">
+        <img src="/hit-stay/icons/icon-192.png" width="72" height="72" alt="">
+        <div>
+          <p class="kicker">Card game · 2–6&nbsp;players</p>
+          <h2><a href="/hit-stay/">Hit, Stay</a></h2>
+        </div>
+      </div>
+      <p class="desc">A card game of nerve from The Devil’s Plan. Play on one phone or on everyone’s phones.</p>
+      <ul class="tags" aria-label="Ways to play">
+        <li>Pass and play</li>
+        <li class="red">Online</li>
+        <li>Free</li>
+      </ul>
+      <div class="play" aria-hidden="true">
+        Play
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round"><path d="M5 12h14M13 6l6 6-6 6"/></svg>
+      </div>
+    </article>
+  </main>
+
+  <footer>
+    <p>Fan-made; not affiliated with Netflix.</p>
+  </footer>
+</body>
+</html>

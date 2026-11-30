@@ -1,0 +1,20 @@
+{
+  "id": "./",
+  "name": "Hit, Stay",
+  "short_name": "Hit, Stay",
+  "description": "A card game of nerve from The Devil's Plan. Play on one phone or on everyone's phones.",
+  "lang": "en",
+  "dir": "ltr",
+  "start_url": "./",
+  "scope": "./",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#07070B",
+  "theme_color": "#07070B",
+  "categories": ["games"],
+  "icons": [
+    { "src": "icons/icon-192.png", "sizes": "192x192", "type": "image/png", "purpose": "any" },
+    { "src": "icons/icon-512.png", "sizes": "512x512", "type": "image/png", "purpose": "any" },
+    { "src": "icons/maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

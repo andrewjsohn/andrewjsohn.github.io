@@ -1,0 +1,61 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+  <title>Hit, Stay</title>
+  <meta name="description" content="Hit, Stay: the card game of nerve from The Devil's Plan. Pass one phone around, or play on everyone's phones.">
+  <meta name="theme-color" content="#07070B">
+  <meta name="color-scheme" content="dark">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Hit, Stay">
+  <meta property="og:title" content="Hit, Stay">
+  <meta property="og:description" content="The card game of nerve from The Devil's Plan. Play on one phone or on everyone's phones.">
+  <meta property="og:type" content="website">
+  <meta property="og:image" content="https://andrewjsohn.com/hit-stay/icons/icon-512.png">
+  <link rel="manifest" href="manifest.webmanifest">
+  <link rel="icon" href="icons/favicon.svg" type="image/svg+xml">
+  <link rel="icon" href="icons/favicon-32.png" sizes="32x32" type="image/png">
+  <link rel="apple-touch-icon" href="icons/apple-touch-icon.png">
+  <link rel="preload" href="fonts/cinzel-700.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/inter-600.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="css/fonts.css">
+  <link rel="stylesheet" href="css/app.css">
+  <script>
+    // If the app couldn't start (most likely a browser without import maps, such as iOS before
+    // 16.4), say so instead of showing a blank page. Module scripts run before DOMContentLoaded.
+    document.addEventListener('DOMContentLoaded', function () {
+      setTimeout(function () {
+        if (window.__hsStarted) return;
+        document.getElementById('app').innerHTML =
+          '<div style="padding:48px 24px;font-family:system-ui,sans-serif;color:#f4f0e8;text-align:center">' +
+          '<h1 style="font-size:22px;margin:0 0 12px">Hit, Stay needs a newer browser</h1>' +
+          '<p style="color:#a7a3b2;line-height:1.5;margin:0">Please update to iOS 16.4 or later, or a current Chrome, Firefox or Samsung Internet, then reload.</p></div>';
+      }, 0);
+    });
+  </script>
+  <script type="importmap">
+    {
+      "imports": {
+        "preact": "./js/vendor/preact.mjs",
+        "preact/hooks": "./js/vendor/preact-hooks.mjs",
+        "htm": "./js/vendor/htm.mjs"
+      }
+    }
+  </script>
+  <link rel="modulepreload" href="js/vendor/preact.mjs">
+  <link rel="modulepreload" href="js/vendor/preact-hooks.mjs">
+  <link rel="modulepreload" href="js/vendor/htm.mjs">
+  <link rel="modulepreload" href="js/engine.js">
+  <script type="module" src="js/app.js"></script>
+</head>
+<body>
+  <div id="app">
+    <noscript>
+      <p style="padding:24px;font-family:system-ui,sans-serif;color:#f4f0e8">Hit, Stay needs JavaScript. Please enable it and reload.</p>
+    </noscript>
+  </div>
+</body>
+</html>

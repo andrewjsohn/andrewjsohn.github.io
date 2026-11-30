@@ -1,0 +1,4 @@
+node_modules/
+tools/web-test/shots/
+tools/web-test/test-results/
+.DS_Store
