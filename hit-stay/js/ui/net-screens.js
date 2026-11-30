@@ -201,9 +201,9 @@ function LobbyScreen({ s, isHost, code, table, onBack }) {
       ${isHost
         ? html`<${Panel} cls="p-16 mt-8">
             <span class="title-s">Starting chips</span>
-            <div class="mt-8"><${ChoiceRow} options=${START_CHIP_OPTIONS} value=${t.settings.startChips} onChange=${(v) => table.updateSettings({ ...t.settings, startChips: v }, t.randomFirst)} /></div>
+            <div class="mt-8"><${ChoiceRow} options=${START_CHIP_OPTIONS} value=${t.settings.startChips} testid="net_chips" onChange=${(v) => table.updateSettings({ ...t.settings, startChips: v }, t.randomFirst)} /></div>
             <div class="mt-14"><span class="title-s">Base bet +1 every … rounds</span></div>
-            <div class="mt-8"><${ChoiceRow} options=${RAISE_EVERY_OPTIONS} value=${t.settings.raiseBaseEvery} onChange=${(v) => table.updateSettings({ ...t.settings, raiseBaseEvery: v }, t.randomFirst)} /></div>
+            <div class="mt-8"><${ChoiceRow} options=${RAISE_EVERY_OPTIONS} value=${t.settings.raiseBaseEvery} testid="net_every" onChange=${(v) => table.updateSettings({ ...t.settings, raiseBaseEvery: v }, t.randomFirst)} /></div>
             <div class="row gap-12 mt-14">
               <div class="col grow"><span class="title-s">Draw for first player</span><span class="body-s c-faint">Off: seat 1 starts.</span></div>
               <${Switch} on=${t.randomFirst} label="Draw for first player" onChange=${(v) => table.updateSettings(t.settings, v)} />

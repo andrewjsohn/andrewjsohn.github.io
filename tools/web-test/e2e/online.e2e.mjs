@@ -25,7 +25,23 @@ async function phone(label, device) {
 
 const screenOf = (page) => page.locator('section.screen').last().getAttribute('data-testid').catch(() => null);
 const isVisible = async (page, id) => (await page.getByTestId(id).count()) > 0;
-const tap = async (page, id) => { await page.waitForTimeout(480); await page.getByTestId(id).click({ timeout: 5000 }); };
+/** Taps a control; if the screen moved on meanwhile (a race with the host), records what it shows instead. */
+const missed = [];
+const tap = async (page, id, label = '?') => {
+  await page.waitForTimeout(480);
+  try {
+    await page.getByTestId(id).click({ timeout: 5000 });
+  } catch (e) {
+    if (e.name !== 'TimeoutError') throw e;
+    const state = await page.evaluate(() => ({
+      screen: [...document.querySelectorAll('section.screen')].map((s) => s.dataset.testid),
+      testids: [...document.querySelectorAll('[data-testid]')].map((x) => x.dataset.testid).filter((t) => !/^seat_|^result_/.test(t)),
+      header: document.querySelector('.table-header')?.innerText.replace(/\s+/g, ' ').slice(0, 80),
+    })).catch(() => null);
+    missed.push({ label, id, state });
+    console.log('missed tap', label, id, JSON.stringify(state));
+  }
+};
 
 try {
   const base = `${url}/hit-stay/?peer=127.0.0.1:${PEER_PORT}`;
@@ -52,7 +68,10 @@ try {
   await host.page.waitForFunction(() => /players · 3/i.test(document.body.innerText), null, { timeout: 15000 });
   await shot(host.page, '03-lobby-host');
   await shot(guests[0].page, '04-lobby-guest');
-  await tap(host.page, 'start_game');
+  // Short games: fewer chips and a quickly rising base bet.
+  await host.page.getByTestId('net_chips_20').click();
+  await host.page.getByTestId('net_every_5').click();
+  await tap(host.page, 'start_game', 'host');
 
   const phones = [host, ...guests];
   globalThis.__phones = phones;
@@ -72,7 +91,7 @@ try {
         await p.page.waitForSelector('[data-testid=deal]:not([disabled])', { timeout: 5000 });
         await tap(p.page, 'deal'); acted = true;
       } else if (s === 'choose') {
-        await tap(p.page, `card_${steps % 3}`); await maybeShot(p, 'choose'); await tap(p.page, 'show_card'); acted = true;
+        await tap(p.page, `card_${steps % 3}`, p.label); await maybeShot(p, 'choose'); await tap(p.page, 'show_card', p.label); acted = true;
       } else if (s === 'choosing_wait') await maybeShot(p, 'choosing-wait');
       else if (s === 'table') {
         if (await isVisible(p.page, 'waiting_panel')) { await maybeShot(p, 'table-waiting'); continue; }
@@ -91,12 +110,12 @@ try {
           acted = true;
           continue;
         }
-        if (await isVisible(p.page, 'hit')) { await maybeShot(p, 'hits'); await tap(p.page, steps % 3 === 0 ? 'hit' : 'stay'); }
+        if (await isVisible(p.page, 'hit')) { await maybeShot(p, 'hits'); await tap(p.page, steps % 3 === 0 ? 'hit' : 'stay', p.label); }
         else {
           await maybeShot(p, 'betting');
-          if (await isVisible(p.page, 'call')) await tap(p.page, 'call');
-          else if (await isVisible(p.page, 'raise')) await tap(p.page, 'raise');
-          else await tap(p.page, 'fold');
+          if (await isVisible(p.page, 'call')) await tap(p.page, 'call', p.label);
+          else if (await isVisible(p.page, 'raise')) await tap(p.page, 'raise', p.label);
+          else await tap(p.page, 'fold', p.label);
         }
         acted = true;
       } else if (p === host && s === 'result' && await isVisible(p.page, 'continue')) { await maybeShot(p, 'result'); await tap(p.page, 'continue'); acted = true; }
@@ -104,8 +123,8 @@ try {
     }
     if (!acted) await host.page.waitForTimeout(150);
   }
-  console.log(JSON.stringify({ code, over, dropped, steps, errors }, null, 2));
-  if (!over || errors.length) process.exitCode = 1;
+  console.log(JSON.stringify({ code, over, dropped, steps, missedTaps: missed.length, errors }, null, 2));
+  if (!over || errors.length || missed.length > 10) process.exitCode = 1;
 } catch (e) {
   console.error('FAILED', e);
   for (const p of globalThis.__phones ?? []) {
