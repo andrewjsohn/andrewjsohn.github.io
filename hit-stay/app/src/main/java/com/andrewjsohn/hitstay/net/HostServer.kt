@@ -26,6 +26,8 @@ import java.net.ServerSocket
 import java.net.Socket
 import java.net.SocketTimeoutException
 import java.util.concurrent.ConcurrentHashMap
+import java.util.concurrent.ConcurrentLinkedQueue
+import java.util.concurrent.atomic.AtomicBoolean
 
 /**
  * Runs the table on the host phone: accepts players over TCP, applies their moves to the
@@ -42,6 +44,9 @@ class HostServer(
     private val server: ServerSocket = bind(port, bindAddress)
     private val connections = ConcurrentHashMap.newKeySet<Connection>()
 
+    /** Connections that haven't introduced themselves yet, oldest first. */
+    private val unseated = ConcurrentLinkedQueue<Connection>()
+
     /** The live connection for each seat (a reconnect replaces the old one). */
     private val bySeat = ConcurrentHashMap<Int, Connection>()
 
@@ -53,6 +58,9 @@ class HostServer(
     @Volatile
     private var closed = false
 
+    @Volatile
+    private var goodbye = ServerMsg.Closed("The host closed the table.").encode()
+
     fun start() {
         scope.launch {
             while (isActive && !closed) {
@@ -61,11 +69,9 @@ class HostServer(
                 } catch (e: IOException) {
                     break
                 }
-                // Each connection holds a thread while it waits: refuse a flood of them.
-                if (connections.size >= MAX_CONNECTIONS) {
-                    runCatching { socket.close() }
-                    continue
-                }
+                // Each connection holds a thread while it waits. Too many strangers at once: drop the
+                // oldest, so a phone that's joining or coming back can always get in.
+                while (unseated.size >= MAX_UNSEATED) unseated.poll()?.close() ?: break
                 serve(socket)
             }
         }
@@ -80,10 +86,11 @@ class HostServer(
 
     fun close(reason: String = "The host closed the table.") {
         if (closed) return
+        goodbye = ServerMsg.Closed(reason).encode()
         closed = true
         runCatching { server.close() }
         // Queue the goodbye without blocking on a slow or vanished phone, then give it a moment to go out.
-        val msg = ServerMsg.Closed(reason).encode()
+        val msg = goodbye
         connections.forEach { it.closeAfter(msg) }
         scope.launch {
             delay(CLOSE_GRACE_MS)
@@ -102,11 +109,17 @@ class HostServer(
     private fun serve(socket: Socket) {
         val conn = Connection(socket)
         connections += conn
+        unseated += conn
+        val seatedYet = AtomicBoolean(false)
         conn.writer = scope.launch { conn.writeLoop() }
+        // A device must introduce itself promptly (a deadline, not just an idle timeout).
+        scope.launch {
+            delay(HELLO_TIMEOUT_MS.toLong())
+            if (!seatedYet.get()) conn.close()
+        }
         scope.launch {
             var seat: Int? = null
             try {
-                // A device must introduce itself promptly; after that, pings keep the connection alive.
                 socket.soTimeout = HELLO_TIMEOUT_MS
                 val reader = BufferedReader(InputStreamReader(socket.getInputStream(), Charsets.UTF_8))
                 while (!closed) {
@@ -124,6 +137,8 @@ class HostServer(
                                 controller.join(msg.clientId, msg.name).also { r ->
                                     if (r is JoinResult.Seated) {
                                         seat = r.seatId
+                                        seatedYet.set(true)
+                                        unseated -= conn
                                         bySeat.put(r.seatId, conn)?.takeIf { it !== conn }
                                             ?.closeAfter(ServerMsg.Closed("This seat was joined from another phone.", title = "Joined elsewhere").encode())
                                         broadcastLocked()
@@ -146,8 +161,10 @@ class HostServer(
             } catch (_: IOException) {
             } catch (_: kotlinx.serialization.SerializationException) {
             } finally {
-                conn.close()
+                // When the table is closing, let the goodbye go out before the socket closes.
+                if (closed) conn.closeAfter(goodbye) else conn.close()
                 connections -= conn
+                unseated -= conn
                 val s = seat
                 // Only a seat's current connection may mark it gone (a reconnect may have replaced it).
                 if (s != null && !closed) {
@@ -223,7 +240,7 @@ class HostServer(
         const val HELLO_TIMEOUT_MS = 5_000
         private const val CLOSE_GRACE_MS = 1_500L
         private const val MAX_LINE = 4 * 1024
-        private const val MAX_CONNECTIONS = 16
+        private const val MAX_UNSEATED = 8
 
         private fun bind(port: Int, address: String?): ServerSocket {
             fun open(p: Int): ServerSocket {

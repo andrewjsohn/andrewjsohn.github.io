@@ -128,17 +128,32 @@ class TableDiscovery(context: Context) {
 
         lateinit var resolveNext: () -> Unit
 
-        fun finish(listener: NsdManager.ResolveListener, p: Pending, info: NsdServiceInfo?) {
-            if (current !== listener) return // timed out earlier, or discovery stopped
-            current = null
+        fun finish(listener: NsdManager.ResolveListener, p: Pending, info: NsdServiceInfo?, errorCode: Int? = null) {
             val address = info?.let(::ipv4Of)
+            if (current !== listener) {
+                // A late answer after this resolve timed out: still worth listing.
+                if (!closed && info != null && address != null && p.name in advertised && p.name !in found) {
+                    found[p.name] = FoundTable(p.name, address, info.port)
+                    publish()
+                }
+                return
+            }
+            current = null
             if (info != null && address != null) {
                 found[p.name] = FoundTable(p.name, address, info.port)
                 publish()
+            } else if (errorCode == NsdManager.FAILURE_ALREADY_ACTIVE && p.busy < MAX_BUSY_RETRIES && !closed) {
+                // Before Android 14 the resolver handles one request at a time: wait for it to free up.
+                main.postDelayed({
+                    if (!closed && p.name in advertised && p.name !in found && queue.none { it.name == p.name }) {
+                        queue.addLast(p.copy(busy = p.busy + 1))
+                        resolveNext()
+                    }
+                }, BUSY_RETRY_DELAY_MS)
             } else if (p.tries < MAX_RESOLVE_TRIES && !closed) {
                 // Busy resolver, a flaky network, or only an IPv6 answer so far: try again shortly.
                 main.postDelayed({
-                    if (!closed && p.name in advertised && queue.none { it.name == p.name }) {
+                    if (!closed && p.name in advertised && p.name !in found && queue.none { it.name == p.name }) {
                         queue.addLast(p.copy(tries = p.tries + 1))
                         resolveNext()
                     }
@@ -157,7 +172,7 @@ class TableDiscovery(context: Context) {
             }
             val listener = object : NsdManager.ResolveListener {
                 override fun onResolveFailed(info: NsdServiceInfo, errorCode: Int) {
-                    main.post { finish(this, p, null) }
+                    main.post { finish(this, p, null, errorCode) }
                 }
 
                 override fun onServiceResolved(info: NsdServiceInfo) {
@@ -165,13 +180,14 @@ class TableDiscovery(context: Context) {
                 }
             }
             current = listener
-            // Some resolvers never call back: don't let one table block the rest.
+            // Some resolvers never call back: don't let one table block the rest. Before Android 14 a
+            // resolve can't be cancelled and blocks the next one anyway, so give it longer.
             main.postDelayed({
                 if (current === listener) {
                     stopResolution(listener)
                     finish(listener, p, null)
                 }
-            }, RESOLVE_TIMEOUT_MS)
+            }, if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) RESOLVE_TIMEOUT_MS else LEGACY_RESOLVE_TIMEOUT_MS)
             @Suppress("DEPRECATION")
             val started = runCatching { nsd?.resolveService(p.info, listener) }.isSuccess && nsd != null
             if (!started) finish(listener, p, null)
@@ -190,7 +206,7 @@ class TableDiscovery(context: Context) {
                     advertised += name
                     // The same table can be announced on several interfaces: resolve it once.
                     if (name !in found && queue.none { it.name == name }) {
-                        queue.addLast(Pending(name, info, tries = 0))
+                        queue.addLast(Pending(name, info))
                         resolveNext()
                     }
                 }
@@ -233,11 +249,14 @@ class TableDiscovery(context: Context) {
         return addresses.firstOrNull { it is Inet4Address }?.hostAddress
     }
 
-    private data class Pending(val name: String, val info: NsdServiceInfo, val tries: Int)
+    private data class Pending(val name: String, val info: NsdServiceInfo, val tries: Int = 0, val busy: Int = 0)
 
     private companion object {
         const val MAX_RESOLVE_TRIES = 3
         const val RETRY_DELAY_MS = 600L
         const val RESOLVE_TIMEOUT_MS = 5_000L
+        const val LEGACY_RESOLVE_TIMEOUT_MS = 15_000L
+        const val MAX_BUSY_RETRIES = 20
+        const val BUSY_RETRY_DELAY_MS = 750L
     }
 }

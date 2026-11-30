@@ -128,8 +128,8 @@ class NetViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    fun updateSettings(settings: HitStaySettings, randomFirst: Boolean) = hostCall(guard = false) { updateSettings(settings, randomFirst) }
-    fun shuffleSeats() = hostCall(guard = false) { shuffleSeats() }
+    fun updateSettings(settings: HitStaySettings, randomFirst: Boolean) = hostCall { updateSettings(settings, randomFirst) }
+    fun shuffleSeats() = hostCall { shuffleSeats() }
     fun startGame() = hostCall { startGame() }
     fun roll() = hostCall { roll() }
     fun deal() = hostCall { deal() }
@@ -142,9 +142,9 @@ class NetViewModel(app: Application) : AndroidViewModel(app) {
         hostCall { actForAbsent(seat, r.number, from.seq) }
     }
 
-    private fun hostCall(guard: Boolean = true, block: HostController.() -> Unit) {
+    private fun hostCall(block: HostController.() -> Unit) {
         val s = server ?: return
-        if (guard && locked()) return
+        if (locked()) return
         viewModelScope.launch { s.mutate(block) }
     }
 
@@ -230,8 +230,14 @@ class NetViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     private fun publish(s: Snapshot) {
-        // While choosing, other players' choices change the move count: only the stage counts then.
-        val screen = Triple(s.stage, s.game?.round?.number, if (s.stage == Stage.TABLE) s.seq else -1)
+        // While choosing, other players' choices change the move count: only the stage and your own
+        // choice (which swaps your screen) count then.
+        val step = when {
+            s.stage == Stage.TABLE -> s.seq
+            s.stage == Stage.CHOOSING && s.you in s.chosen -> -2
+            else -> -1
+        }
+        val screen = Triple(s.stage, s.game?.round?.number, step)
         if (screen != lastScreen) {
             lastScreen = screen
             inputOpenAt = SystemClock.uptimeMillis() + INPUT_LOCK_MILLIS

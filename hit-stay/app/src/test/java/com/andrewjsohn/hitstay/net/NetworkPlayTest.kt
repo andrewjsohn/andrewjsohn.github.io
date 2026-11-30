@@ -228,6 +228,26 @@ class NetworkPlayTest {
         server.close()
     }
 
+    @Test fun aDeviceThatNeverSaysHelloIsDisconnected() = runBlocking {
+        val server = HostServer(HostController("Host", Random(7)), port = 0, bindAddress = "127.0.0.1")
+        server.start()
+        val dropped = kotlinx.coroutines.withContext(kotlinx.coroutines.Dispatchers.IO) {
+            java.net.Socket("127.0.0.1", server.port).use { s ->
+                // Keeps the connection busy with empty lines, which used to reset the timeout forever.
+                val start = System.nanoTime()
+                while (System.nanoTime() - start < 12_000_000_000L) {
+                    if (runCatching { s.getOutputStream().apply { write('\n'.code); flush() } }.isFailure) return@use true
+                    s.soTimeout = 1_000
+                    val r = runCatching { s.getInputStream().read() }
+                    if (r.getOrNull() == -1 || (r.isFailure && r.exceptionOrNull() !is java.net.SocketTimeoutException)) return@use true
+                }
+                false
+            }
+        }
+        assertTrue("host kept a silent connection open", dropped)
+        server.close()
+    }
+
     /** A legal move for [seat] using only what its own device can see. */
     private fun choose(view: Snapshot, seat: Int, rnd: Random): NetAction? {
         val r = view.game?.round ?: return null
