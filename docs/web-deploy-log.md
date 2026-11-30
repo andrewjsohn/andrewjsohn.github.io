@@ -13,7 +13,7 @@ host and run. See [web-architecture.md](web-architecture.md) for how it's built.
 | PWA: installable, offline pass-and-play, screen kept awake, phone back button handled | done |
 | Site root for andrewjsohn.com: landing page, 404 page, `CNAME`, `.nojekyll`, `robots.txt` | done |
 | Tests: 64 unit tests and 13 site/PWA tests pass; end-to-end pass-and-play and three-phone online games pass in phone-sized Chromium | done |
-| Review: 4 reviewers plus adversarial verifiers (39 findings fixed), then two rounds checking the fixes (14 more fixed) | done |
+| Review: 4 reviewers plus adversarial verifiers (39 findings fixed), then two rounds checking the fixes (14 + 4 more fixed) | done |
 | Android projects moved from `hit-stay/` and `memory-poker/` to `android/` | done |
 | Published on andrewjsohn.com | **waiting on the manual steps below** |
 
@@ -72,4 +72,14 @@ Home Screen* in Safari, or *Install app* in Chrome's menu.
 ## Changelog
 
 - 2026-11-30: web version built (engine, UI, online play, PWA, tests); Android projects moved to
-  `android/`.
+  `android/`. Reviewed and fixed in three rounds; all tests pass. Waiting on the manual steps.
+
+## How to check it after publishing
+
+1. On a phone, open https://andrewjsohn.com/hit-stay/ and play a short pass-and-play game.
+2. On two phones (one on mobile data is a good test), tap **Play on everyone's phones**. Host on
+   one; join on the other by scanning the QR code. Play a round.
+3. Optional: *Add to Home Screen* and open it with flight mode on; pass-and-play should still work.
+
+If a deploy ever seems stale on a phone, pull to refresh once; the app always fetches the current
+release when it's online.
