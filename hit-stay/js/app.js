@@ -84,11 +84,7 @@ function App() {
   useEffect(() => {
     stripHash();
     if (join || screen !== 'net') return;
-    online.resumeHosting().then((resumed) => {
-      if (resumed) return;
-      const code = online.recentJoin();
-      if (code && online.state.name.trim()) online.join(code, { rejoin: true });
-    });
+    online.restore();
   }, []);
 
   /**
@@ -98,9 +94,14 @@ function App() {
   const handleJoinLink = () => {
     const code = joinFromHash();
     if (!code) return false;
-    stripHash();
+    // The link's history entry becomes our trap entry (the app is about to leave the home screen),
+    // so it doesn't add an extra back press on the way out.
+    history.replaceState({ hs: 'trap' }, '', location.pathname + location.search);
     lastJoinLinkAt.current = Date.now();
-    if (online.state.role !== 'none') return true; // already at a table: ignore the invitation
+    const st = online.state;
+    const seated = st.role === 'host' || (st.role === 'client' && st.snapshot && !['ended', 'refused'].includes(st.link?.state));
+    if (seated || st.restoring) return true; // already at a table: ignore the invitation
+    if (st.role === 'client') online.leave(); // a finished or still-connecting attempt gives way to the new link
     if (screenRef.current === 'game' && local.hasGame && local.flow?.k !== 'over') {
       setJoinAfterQuit(code);
       setConfirmQuit(true);
@@ -146,7 +147,7 @@ function App() {
     if (screen === 'setup') setScreen('home');
     else if (screen === 'rules') setScreen(rulesFrom);
     else if (screen === 'game') {
-      if (game.flow?.k === 'over') { local.clear(); setScreen('home'); } else setConfirmQuit((v) => !v);
+      if (game.flow?.k === 'over') { local.clear(); setScreen('home'); } else if (confirmQuit) { setConfirmQuit(false); setJoinAfterQuit(null); } else setConfirmQuit(true);
     } else if (screen === 'net') netBack.current?.();
   };
   const backRef = useRef(onBack);
@@ -267,6 +268,7 @@ local.subscribe((s) => {
   }
 });
 
+window.__hsStarted = true;
 render(html`<${App} />`, document.getElementById('app'));
 
 // Offline support and installability. Updates apply on the next visit.

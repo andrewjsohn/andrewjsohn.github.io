@@ -324,7 +324,9 @@ export class HostSession {
         if (this.#closed || this.#disposed) throw openError({ code: ErrorCode.CLOSED });
         const fatal = e?.code === ErrorCode.UNSUPPORTED || e?.code === ErrorCode.CLOSED;
         if (fatal || (!forever && i >= delays.length)) {
-          const err = e?.code === ErrorCode.ID_TAKEN ? new Error("Couldn't reopen the table: its code is still in use. Try again in a minute.") : openError(e);
+          const err = e?.code === ErrorCode.ID_TAKEN
+            ? Object.assign(new Error("Couldn't reopen the table: its code is still in use. Try again in a minute."), { readable: true })
+            : openError(e);
           this.#setStatus({ state: 'error', message: err.message });
           throw err;
         }

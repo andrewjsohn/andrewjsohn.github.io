@@ -30,10 +30,12 @@ export function TableScreen({ game, mode, actions, net = null, busy = false }) {
     return () => ro.disconnect();
   }, [r.order.length]);
 
-  // Keep the acting seat in view.
+  // Keep the acting seat in view, when the seat list scrolls on its own (in landscape the whole
+  // screen scrolls instead, and scrolling it would push the controls away).
   useEffect(() => {
-    const el = seatsRef.current?.querySelector('.seat.acting');
-    el?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
+    const seats = seatsRef.current;
+    if (!seats || seats.scrollHeight <= seats.clientHeight + 1) return;
+    seats.querySelector('.seat.acting')?.scrollIntoView?.({ block: 'nearest', behavior: 'smooth' });
   }, [r.toAct, r.phase]);
 
   let panel;

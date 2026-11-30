@@ -18,7 +18,7 @@ function NameWithYou({ name, you, cls }) {
 
 /** Everything for online play; `onExit` returns to the main menu. */
 export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backRef }) {
-  const { role, snapshot: s, link, code, error, name, opening, resuming, pending } = state;
+  const { role, snapshot: s, link, code, error, name, opening, resuming, restoring, pending } = state;
   // For end-to-end tests: whether a move is waiting for the host's answer.
   useEffect(() => { document.documentElement.dataset.pending = pending ? '1' : '0'; }, [pending]);
   const [joining, setJoining] = useState(!!initialJoin);
@@ -48,7 +48,10 @@ export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backR
   };
 
   let body;
-  if (ended) {
+  if (restoring && role === 'none') {
+    body = html`<${NetMessageScreen} busy title=${restoring === 'host' ? 'Reopening your table…' : 'Rejoining the table…'}
+      body="" onBack=${() => table.leave()} />`;
+  } else if (ended) {
     body = html`<${NetMessageScreen} title=${link.state === 'refused' ? "Couldn't join" : link.title || 'Table closed'}
       body=${link.reason || ''} onBack=${() => table.leave()} />`;
   } else if (role === 'none' && !joining) {

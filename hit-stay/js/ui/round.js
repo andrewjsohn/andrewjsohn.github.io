@@ -110,14 +110,15 @@ export function ChooseScreen({ game, id, onChoose, busy = false }) {
   const hand = seat(r, id).hand;
   const [selected, setSelected] = useState(null);
   useEffect(() => setSelected(null), [id, r.number]);
-  const cardW = Math.min(108, Math.floor((Math.min(window.innerWidth, 560) - 40 - 28) / 3));
+  // Three cards across; on a phone held sideways, also small enough to fit the height.
+  const cardW = Math.max(56, Math.min(108, Math.floor((Math.min(window.innerWidth, 560) - 40 - 28) / 3), Math.floor((window.innerHeight - 230) * 5 / 7)));
   return html`<section class="screen" data-testid="choose">
     <div class="row pad" style=${{ paddingTop: '14px' }}>
       <div class="col grow"><${Eyebrow}>Round ${r.number} · ${p.name}<//><h2 class="headline-s mt-4">Choose a card to show</h2></div>
       <${DieWithCaption} value=${r.limit} size=${52} />
     </div>
     <div class="grow center-col pad">
-      <div class="row" style=${{ gap: '14px' }} role="radiogroup" aria-label="Your cards">
+      <div class="row" style=${{ gap: '14px', paddingTop: '18px' }} role="radiogroup" aria-label="Your cards">
         ${hand.dealt.map((v, i) => html`<button type="button" role="radio" aria-checked=${selected === i} class=${`card-pick${selected === i ? ' on' : ''}`}
           data-testid=${`card_${i}`} onClick=${() => { setSelected(i); buzz(); }}>
           <${NumberCard} value=${v} w=${cardW} />
@@ -256,7 +257,7 @@ export function GameOverScreen({ game, onPlayAgain, onHome, waitingText = null, 
     <div class="scroll pad center-col top">
       <div class="mt-28"><${Eyebrow}>Hit, Stay · final<//></div>
       <div style=${{ margin: '8px 0' }}><${Halo} color="var(--gold)" size=${140} alpha=${0.28}><${Crown} size=${72} /><//></div>
-      <h1 class="display-s gold-text">${player(game, champ).name}</h1>
+      <h1 class="display-s gold-text" style=${{ overflowWrap: 'anywhere', maxWidth: '100%' }}>${player(game, champ).name}</h1>
       <p class="body-l c-dim mt-6">is the last player standing with all ${chips(game.chips[champ])} after ${game.roundsPlayed} round${game.roundsPlayed === 1 ? '' : 's'}</p>
       <div class="mt-20"><${Ornament} width=${220} /></div>
       <div class="mt-20" style=${{ width: '100%', textAlign: 'left' }}>${rows}</div>

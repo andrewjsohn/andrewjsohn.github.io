@@ -97,7 +97,7 @@ export function Button({ kind = 'primary', children, onClick, disabled = false, 
 }
 
 /** "Fold for <name>"-style label: the verb always shows; a long name is cut short. */
-export const VerbName = ({ verb, name }) => html`${verb} <span class="name-clip">${name}</span>`;
+export const VerbName = ({ verb, name }) => html`<span class="verb-name"><span class="verb">${verb} </span><span class="name-clip">${name}</span></span>`;
 
 export const Eyebrow = ({ children, color }) => html`<div class="eyebrow" style=${color ? { color } : null}>${children}</div>`;
 

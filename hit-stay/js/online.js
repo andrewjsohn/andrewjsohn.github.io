@@ -70,6 +70,8 @@ export class OnlineTable {
       opening: false,
       /** Reopening this phone's table after a reload (the table shows meanwhile). */
       resuming: false,
+      /** Deciding after a reload whether to reopen a table or rejoin one: 'host' | 'guest' | null. */
+      restoring: null,
       /** A guest's move is on its way to the host. */
       pending: false,
       snapshot: null,
@@ -112,7 +114,8 @@ export class OnlineTable {
   // ---------------------------------------------------------------- hosting
 
   async openTable() {
-    if (this.state.role !== 'none' || this.state.opening) return;
+    // Never replace a saved table while it's being restored after a reload.
+    if (this.state.role !== 'none' || this.state.opening || this.state.restoring) return;
     const gen = ++this.gen;
     const hostName = this.state.name.trim() || 'Host';
     this.lastScreen = null;
@@ -199,9 +202,32 @@ export class OnlineTable {
 
   // ---------------------------------------------------------------- joining
 
+  /**
+   * After a reload: reopen this phone's table, or rejoin the table it was seated at. Decided at
+   * once, so the Host/Join choices never show while a saved table is coming back.
+   */
+  async restore() {
+    if (this.state.role !== 'none' || this.state.restoring) return false;
+    const code = this.recentJoin();
+    const canRejoin = !!code && this.state.name.trim().length > 0;
+    if (!this.hasSavedHost() && !canRejoin) return false;
+    this.set({ restoring: this.hasSavedHost() ? 'host' : 'guest' });
+    try {
+      if (await this.resumeHosting()) return true;
+      if (canRejoin && this.state.role === 'none') {
+        this.set({ restoring: 'guest' });
+        await this.join(code, { rejoin: true, restoring: true });
+        return true;
+      }
+      return false;
+    } finally {
+      this.set({ restoring: null });
+    }
+  }
+
   /** `rejoin`: this phone was seated at that table before a reload, so keep trying for longer. */
-  async join(code, { rejoin = false } = {}) {
-    if (this.state.role !== 'none') return;
+  async join(code, { rejoin = false, restoring = false } = {}) {
+    if (this.state.role !== 'none' || (this.state.restoring && !restoring)) return;
     const gen = ++this.gen;
     const name = this.state.name.trim() || 'Player';
     this.lastScreen = null;

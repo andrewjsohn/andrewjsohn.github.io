@@ -17,6 +17,11 @@ export const CLIENT_TIMING = Object.freeze({
   backoffMaxMs: 3000,
   /** A table lost mid-game is retried this long. */
   giveUpAfterMs: 6 * 60_000,
+  /**
+   * Rejoining after a reload: a table the matchmaking service doesn't know is given up after this
+   * long (longer than a reloaded host takes to re-register its code, about a minute).
+   */
+  rejoinNotFoundMs: 90_000,
   /** Lets the goodbye go out before the connection closes. */
   leaveGraceMs: 300,
 });
@@ -116,6 +121,8 @@ export class ClientSession {
   async #run() {
     const t = this.#timing;
     let everConnected = this.#rejoin;
+    let reached = false;
+    let notFoundSince = null;
     let attempt = 0;
     let lostAt = null;
     let lastError = null;
@@ -133,6 +140,8 @@ export class ClientSession {
       if (conn) {
         await this.#serve(conn, () => {
           everConnected = true;
+          reached = true;
+          notFoundSince = null;
           attempt = 0;
           lostAt = null;
         });
@@ -152,6 +161,16 @@ export class ClientSession {
           break;
         }
       } else {
+        // Rejoining after a reload, and the table is gone (closed while this phone was away).
+        if (!reached && !conn && lastError?.code === ErrorCode.NOT_FOUND) {
+          notFoundSince ??= Date.now();
+          if (Date.now() - notFoundSince > t.rejoinNotFoundMs) {
+            this.#stop({ state: 'ended', title: "Couldn't connect", reason: `No table with the code ${this.#code} is open any more.` });
+            break;
+          }
+        } else if (!conn) {
+          notFoundSince = null;
+        }
         lostAt ??= Date.now();
         if (Date.now() - lostAt > t.giveUpAfterMs) {
           this.#stop({ state: 'ended', title: 'Connection lost', reason: "Lost the connection to the table. If it's still running, you can join again." });
