@@ -790,3 +790,75 @@ test('a table that never answers the hello, or never sends the lobby, says where
   assert.equal(ben.link.stage, 'snapshot');
   assert.equal(ben.session.progress.stages.hello, 'ok');
 });
+
+test('waiting for a table does not use up the retries for what happens once it is there', async (t) => {
+  const net = new MemoryNetwork();
+  const ana = new Phone(net, 'WAKEUQ', 'Ana', { timing: WAIT_CLIENT });
+  cleanup(t, [ana]);
+  const noPathAttempts = new Set();
+  ana.session.onProgress((p) => {
+    if (p.failed?.code === 'no-path') noPathAttempts.add(p.attempt);
+  });
+  // Several attempts find no table...
+  await until(() => ana.session.progress.attempt >= 5, 'a few attempts while waiting');
+  assert.equal(ana.link.state, 'connecting');
+  // ...then it comes online, but the phones have no network path: still two tries, as for a
+  // table that was there from the start.
+  net.noPath = true;
+  const host = new HostSession({ hostName: 'Host', transport: net.transport(), code: 'WAKEUQ', timing: FAST_HOST });
+  t.after(() => host.close());
+  await host.open();
+  await until(() => ana.link.state === 'ended', 'gave up');
+  assert.equal(ana.link.code, 'no-path');
+  assert.equal(noPathAttempts.size, WAIT_CLIENT.pathAttempts ?? 2);
+});
+
+test('a seated phone that loses the table for good keeps its last view and says the connection was lost', async (t) => {
+  const net = new MemoryNetwork();
+  const host = new HostSession({ hostName: 'Host', transport: net.transport(), code: 'GQNEAA', timing: FAST_HOST });
+  await host.open();
+  const ana = new Phone(net, 'GQNEAA', 'Ana', { timing: WAIT_CLIENT });
+  cleanup(t, [ana]);
+  await until(() => ana.link.state === 'online', 'seated');
+  host.close();
+  await until(() => ana.link.state === 'ended', 'gave up', 8000);
+  // The screen keeps the snapshot, so it shows "Connection lost" rather than a failed join.
+  assert.ok(ana.snap, 'the last snapshot is kept');
+  assert.notEqual(ana.link.title, "Couldn't join");
+});
+
+test("an attempt the phone gave up on can't change the next attempt's progress", async (t) => {
+  // A transport whose first attempt reports its stages only after the phone's own deadline.
+  let calls = 0;
+  const transport = {
+    connect(id, { timeoutMs, onStage }) {
+      calls++;
+      onStage('lookup', 'active');
+      if (calls === 1) {
+        setTimeout(() => {
+          onStage('lookup', 'ok');
+          onStage('negotiate', 'active');
+          onStage('negotiate', 'ok');
+          onStage('channel', 'active');
+          onStage('channel', 'ok', { path: { kind: 'relay' } });
+        }, timeoutMs + 2300);
+      }
+      return new Promise(() => {}); // never settles
+    },
+    listen() {
+      return new Promise(() => {});
+    },
+    destroy() {},
+  };
+  const session = new ClientSession({ code: 'STXEAA', clientId: 'c1', name: 'Ana', transport, timing: { ...WAIT_CLIENT, connectTimeoutMs: 100 } });
+  t.after(() => session.leave());
+  session.start();
+  await until(() => calls === 2, 'second attempt', 5000);
+  await sleep(600); // past the first attempt's late reports
+  const p = session.progress;
+  assert.equal(p.attempt, 2);
+  assert.equal(p.stages.lookup, 'active');
+  assert.equal(p.stages.negotiate, 'pending');
+  assert.equal(p.stages.channel, 'pending');
+  assert.equal(p.path, null);
+});

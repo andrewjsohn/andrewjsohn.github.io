@@ -184,10 +184,13 @@ export class ClientSession {
     let waitingSince = null;
     let attempt = 0;
     let pathFailures = 0;
+    /** Failures other than "the table isn't online": waiting for a table doesn't use these up. */
+    let otherFailures = 0;
     let lostAt = null;
     let lastError = null;
     while (!this.#stopped) {
-      this.#setProgress({ ...freshProgress(attempt + 1), path: this.#progress.path, waiting: this.#progress.waiting });
+      // Each attempt reports its own path: one from an earlier, dropped connection would mislead.
+      this.#setProgress({ ...freshProgress(attempt + 1), waiting: this.#progress.waiting });
       let conn = null;
       let failure = null;
       try {
@@ -207,6 +210,7 @@ export class ClientSession {
           notFoundSince = null;
           waitingSince = null;
           pathFailures = 0;
+          otherFailures = 0;
           attempt = 0;
           lostAt = null;
         });
@@ -222,14 +226,18 @@ export class ClientSession {
         // A table that isn't online yet (the host's phone asleep, or re-registering after it woke
         // up): wait for it, showing that we're waiting, rather than giving up at once.
         const tableAway = failure && (failure.code === ErrorCode.NOT_FOUND || failure.code === ErrorCode.NO_ANSWER);
-        if (failure?.code === ErrorCode.NO_PATH) pathFailures++;
         let give = false;
         if (tableAway) {
           waitingSince ??= Date.now();
           give = Date.now() - waitingSince > t.waitForTableMs;
           if (!give) this.#setProgress({ ...this.#progress, waiting: true });
         } else {
-          give = pathFailures >= t.pathAttempts || attempt >= t.firstAttempts;
+          // The table answered (or this phone couldn't reach the service): a later absence gets a
+          // fresh wait.
+          waitingSince = null;
+          otherFailures++;
+          if (failure?.code === ErrorCode.NO_PATH) pathFailures++;
+          give = pathFailures >= t.pathAttempts || otherFailures >= t.firstAttempts;
         }
         if (give) {
           this.#stop({ state: 'ended', title: "Couldn't join", reason: failureReason(failure?.code, failure, this.#code), stage: failure?.stage ?? 'lookup', code: failure?.code ?? null });
@@ -267,7 +275,11 @@ export class ClientSession {
         const stage = JOIN_STAGES.find((st) => this.#progress.stages[st] === 'active') ?? 'lookup';
         reject(new TransportError(stage === 'lookup' ? ErrorCode.NO_ANSWER : stage === 'negotiate' ? ErrorCode.NO_PATH : ErrorCode.CHANNEL, "Couldn't reach the table in time.", stage));
       }, timeoutMs + 2000);
-      const onStage = (stage, state, info) => this.#stage(stage, state, info);
+      // An attempt this deadline gave up on can still report stages later: ignore them, or they
+      // would land in the next attempt's progress.
+      const onStage = (stage, state, info) => {
+        if (!settled) this.#stage(stage, state, info);
+      };
       this.#transport.connect(peerIdFor(this.#code), { timeoutMs, maxMessageChars: MAX_SERVER_MESSAGE, onStage }).then(
         (conn) => {
           if (settled) {

@@ -3,16 +3,19 @@
 // credentials, handed out by a mock of the credential Worker in Cloudflare's response shape.
 //
 // Table A: relay over UDP/TCP/TLS. Guests join by code and by the host's QR code; the host then
-//   goes to the background (hidden, its JavaScript stopped as Android Chrome does, so the
-//   matchmaking server drops its registration after the keep-alive timeout) while another guest
-//   tries to join by link; after the host comes back and shows "ready" again, that guest and one
-//   more (by code) get in, and one round is played to its result.
+//   goes to the background (hidden, its JavaScript stopped as Android Chrome does, until the
+//   matchmaking server drops its registration) while another guest tries to join by link. That
+//   guest is told it's waiting for the table; the seated guests stay connected. After the host
+//   comes back it re-checks its table and shows "ready" again, that guest and one more (by code)
+//   get in, and one round is played to its result.
 // Table B: relay over TLS on port 443 only (the path that survives strict networks).
 // Table C: the relay's hostnames don't resolve (as with the old PeerJS relay): joining must stop
 //   at "Connecting the two phones", not hang or blame the wrong step.
 // Then the in-app connection check runs against the local relay.
 //
-// Needs coturn (turnserver) and root for TLS on port 443. Usage: node e2e/relay.e2e.mjs [outDir]
+// Needs coturn (turnserver), and root for TLS on port 443 (TURN_TLS_PORT=5349 to run without; the
+// connection check's "TLS on 443" line is then expected to be skipped).
+// Usage: node e2e/relay.e2e.mjs [outDir]
 import { spawn, execFileSync } from 'node:child_process';
 import crypto from 'node:crypto';
 import fs from 'node:fs';
@@ -82,7 +85,11 @@ const PEER_PORT = 9600 + Math.floor(Math.random() * 300);
 // A short keep-alive timeout: a host whose JavaScript is stopped (backgrounded) is dropped quickly,
 // as the public server eventually does.
 const ALIVE_TIMEOUT_MS = 8000;
-const peerServer = PeerServer({ port: PEER_PORT, host: '127.0.0.1', path: '/', alive_timeout: ALIVE_TIMEOUT_MS });
+// Offers to a table that isn't registered are answered "unavailable" after this long.
+const EXPIRE_TIMEOUT_MS = 2000;
+const peerServer = PeerServer({ port: PEER_PORT, host: '127.0.0.1', path: '/', alive_timeout: ALIVE_TIMEOUT_MS, expire_timeout: EXPIRE_TIMEOUT_MS });
+const dropped = [];
+peerServer.on('disconnect', (client) => dropped.push(client.getId()));
 const { server, url } = await serve();
 await new Promise((r) => setTimeout(r, 800));
 // Chrome checks TURN-over-TLS certificates; the local relay's is self-signed.
@@ -131,14 +138,47 @@ async function joinByCode(label, device, ice, code, name) {
   return g;
 }
 
-async function joinByLink(label, device, link, name) {
+async function joinByLink(label, device, link, name, { go = true } = {}) {
   const g = await phone(label, device);
   await g.page.goto(link);
   await waitScreen(g, 'join_screen');
   await g.page.getByTestId('net_name').fill(name);
-  await g.page.getByTestId('join_with_code').click();
+  if (go) await g.page.getByTestId('join_with_code').click();
   return g;
 }
+
+/** Records every change of the host's "ready" badge, with the time it happened. */
+const watchReady = (h) => h.page.evaluate(() => {
+  window.__readyLog = [];
+  let last = null;
+  const note = () => {
+    const v = document.querySelector('[data-testid=host_ready]')?.getAttribute('data-ready') ?? null;
+    if (v !== last) window.__readyLog.push([v, Date.now()]);
+    last = v;
+  };
+  note();
+  new MutationObserver(note).observe(document.documentElement, { subtree: true, childList: true, attributes: true });
+});
+
+/** Records whether a seated guest ever lost the table (the "Reconnecting to the table" banner). */
+const watchDrops = (g) => g.page.evaluate(() => {
+  window.__sawReconnect = false;
+  const note = () => {
+    if (/Reconnecting to the table/i.test(document.querySelector('.banner')?.textContent ?? '')) window.__sawReconnect = true;
+  };
+  new MutationObserver(note).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+});
+
+/** Records the smallest player count the host's lobby shows. */
+const watchPlayers = (h) => h.page.evaluate(() => {
+  window.__minPlayers = Infinity;
+  const note = () => {
+    const m = /players · (\d+)/i.exec(document.body.innerText);
+    if (m) window.__minPlayers = Math.min(window.__minPlayers, Number(m[1]));
+  };
+  note();
+  new MutationObserver(note).observe(document.documentElement, { subtree: true, childList: true, characterData: true });
+});
 
 /** Reads the link encoded in the host's QR code, from a screenshot. */
 async function scanQr(h) {
@@ -183,7 +223,13 @@ try {
 
   // Background the host: the page is hidden and its JavaScript stops (Android Chrome freezes
   // background tabs), so it stops answering and the matchmaking server drops its registration.
-  // A guest tries to join meanwhile.
+  // A guest tries to join meanwhile. The pause is kept well under the 20 s after which phones
+  // treat a silent table as gone, so the seated guests must not notice anything.
+  const theo = await joinByLink('theo', 'iPhone 13', link, 'Theo', { go: false });
+  await watchReady(host);
+  await watchPlayers(host);
+  for (const g of [jae, olivia]) await watchDrops(g);
+  const hostId = `hs1-${host.code}`;
   await host.page.evaluate(() => {
     window.__hsVisibility = 'hidden';
     document.dispatchEvent(new Event('visibilitychange'));
@@ -191,29 +237,41 @@ try {
   const cdp = await host.ctx.newCDPSession(host.page);
   await cdp.send('Debugger.enable');
   await cdp.send('Debugger.pause');
-  const theo = await joinByLink('theo', 'iPhone 13', link, 'Theo');
+  const pausedAt = Date.now();
+  for (let i = 0; i < 200 && !dropped.includes(hostId); i++) await new Promise((r) => setTimeout(r, 100));
+  check(dropped.includes(hostId), `the matchmaking server dropped the backgrounded host (after ${Date.now() - pausedAt} ms)`);
+  await theo.page.getByTestId('join_with_code').click();
   await waitScreen(theo, 'join_progress_screen');
   await shot(theo, 'a3-guest-joining-host-away');
-  await theo.page.waitForSelector('[data-testid=stage_lookup][data-state=failed]', { timeout: 40000 });
-  await theo.page.waitForFunction(() => /Waiting for the table/i.test(document.body.innerText), null, { timeout: 40000 });
+  await theo.page.waitForSelector('[data-testid=stage_lookup][data-state=failed]', { timeout: 15000 });
+  await theo.page.waitForFunction(() => /Waiting for the table/i.test(document.body.innerText), null, { timeout: 15000 });
   check((await screenOf(theo.page)) === 'join_progress_screen', 'while the host is away, the guest is told it is waiting for the table');
   await shot(theo, 'a4-guest-waiting-for-table');
   await cdp.send('Debugger.resume');
   await cdp.send('Debugger.disable');
-  await host.page.evaluate(() => {
+  const awayMs = Date.now() - pausedAt;
+  const shownAt = await host.page.evaluate(() => {
     window.__hsVisibility = 'visible';
     document.dispatchEvent(new Event('visibilitychange'));
+    return Date.now();
   });
-  // On resume the host re-registers, showing it isn't joinable until that's confirmed.
-  await host.page.waitForSelector('[data-testid=host_ready][data-ready="0"]', { timeout: 5000 }).then(() => check(true, 'after resuming, the host re-checks its table ("not ready" shown)')).catch(() => check(false, 'after resuming, the host re-checks its table'));
+  // On resume the host re-registers, showing it isn't joinable until that's confirmed, then ready.
   await h_ready(host, true, 'the host is "Ready for players to join" again after resuming');
+  const readyLog = await host.page.evaluate(() => window.__readyLog);
+  const notReadyAt = readyLog.findIndex(([v, at]) => v === '0' && at >= shownAt - 2000);
+  check(notReadyAt >= 0 && readyLog.slice(notReadyAt + 1).some(([v]) => v === '1'),
+    `after resuming, the host re-checked its table: "not ready", then "ready" (${readyLog.map(([v]) => v).join(' → ')})`);
   await expectRelayed(theo, 'table A by link after the host resumed');
   const sam = await joinByCode('sam', 'Pixel 7', '/ice', host.code, 'Sam');
   await expectRelayed(sam, 'table A by code after the host resumed');
   await host.page.waitForFunction(() => /players · 5/i.test(document.body.innerText), null, { timeout: 20000 });
-  check(true, 'host sees all four guests (5 players), connected');
-  const offline = await host.page.locator('[data-testid=lobby] >> text=Offline').count();
-  check(offline === 0, 'no seated guest dropped while the host was away');
+  check(true, 'host sees all four guests (5 players)');
+  const minPlayers = await host.page.evaluate(() => window.__minPlayers);
+  check(minPlayers >= 3, `the host never lost a seated guest while it was away (fewest players shown: ${minPlayers}; away ${awayMs} ms)`);
+  for (const g of [jae, olivia]) {
+    const sawReconnect = await g.page.evaluate(() => window.__sawReconnect);
+    check(!sawReconnect && (await screenOf(g.page)) === 'lobby', `${g.label} stayed connected while the host was away`);
+  }
   await shot(host, 'a5-host-lobby-after-resume');
 
   // One round, to its result, everyone through the relay.
@@ -262,6 +320,8 @@ try {
   check(failedAt === 'negotiate', `with a dead relay, joining stops at "Connecting the two phones" (stopped at: ${failedAt})`);
   const lookup = await dee.page.getByTestId('stage_lookup').getAttribute('data-state');
   check(lookup === 'ok', 'the room lookup itself succeeded');
+  const said = await dee.page.getByTestId('join_failed').innerText();
+  check(/network path/i.test(said), 'the guest is told the phones found no network path (not to check its internet)');
   await shot(dee, 'c1-join-failed-dead-relay');
 
   // ------------------------------------------------------------ the in-app connection check
@@ -269,12 +329,17 @@ try {
   await diag.page.goto(pageFor('/ice'));
   await diag.page.getByTestId('play_online').click();
   await diag.page.getByTestId('check_connection').click();
-  for (const k of ['config', 'relayUdp', 'relayTcp', 'relayTls']) {
+  // "TLS on 443" is only offered when the local relay listens there.
+  for (const k of ['config', 'relayUdp', 'relayTcp', ...(TLS_PORT === 443 ? ['relayTls'] : [])]) {
     await diag.page.waitForSelector(`[data-testid=check_${k}]:is([data-state=ok],[data-state=failed])`, { timeout: 30000 });
     const st = await diag.page.getByTestId(`check_${k}`).getAttribute('data-state');
     check(st === 'ok', `connection check: ${k} ok against the local relay (${st})`);
   }
   await diag.page.waitForSelector('[data-testid=check_stun]:is([data-state=ok],[data-state=failed])', { timeout: 30000 });
+  if (TLS_PORT !== 443) {
+    await diag.page.waitForFunction(() => !document.querySelector('[data-testid^=check_][data-state=active]'), null, { timeout: 30000 });
+    check((await diag.page.getByTestId('check_relayTls').getAttribute('data-state')) === 'pending', 'connection check: TLS on 443 skipped (the local relay uses another port)');
+  }
   await shot(diag, 'd1-connection-check');
 
   check(errors.length === 0, `no page errors (${errors.join(' | ')})`);

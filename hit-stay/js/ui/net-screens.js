@@ -54,8 +54,9 @@ export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backR
   } else if (restoring && role === 'none') {
     body = html`<${NetMessageScreen} busy title=${restoring === 'host' ? 'Reopening your table…' : 'Rejoining the table…'}
       body="" onBack=${() => table.cancelRestore()} />`;
-  } else if (ended && progress && (link.stage || progress.failed) && !progress.stages.snapshot.startsWith('ok')) {
-    // A join that never reached the lobby: show which step failed.
+  } else if (ended && !s && progress && (link.stage || progress.failed) && !progress.stages.snapshot.startsWith('ok')) {
+    // A join that never reached the lobby: show which step failed. (A seated player who lost the
+    // table has a snapshot, and gets the "Connection lost" message below instead.)
     body = html`<${JoinFailedScreen} link=${link} progress=${progress} code=${code} ice=${ice}
       onRetry=${() => table.retryJoin()} onCheck=${() => setChecking(true)} onBack=${() => table.leave()} />`;
   } else if (ended) {

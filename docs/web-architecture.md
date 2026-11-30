@@ -114,10 +114,12 @@ interface, so the sessions can be tested in Node without WebRTC.
 
 - `net/ice-config.js` holds `ICE_ENDPOINT`, the credential Worker's URL. Empty means STUN only.
 - `net/ice.js` fetches `{iceServers, ttl}` from it, drops port-53 URLs (browsers block them), and
-  caches the result until 15 minutes before it expires. If the fetch fails it returns STUN only
-  and tries again a minute later, so phones that can connect directly still can. The host and
-  guests share one provider; the host refreshes the credentials of its open PeerJS connection
-  every 10 minutes, so phones joining a long-running table get valid ones.
+  caches the result until 15 minutes before it expires. If a renewal fails, credentials that are
+  still valid stay in use; with none, it returns STUN only (phones that can connect directly
+  still can). Either way it asks again after a minute. The host and guests share one provider.
+  The host renews the credentials on its open PeerJS connection every 10 minutes (sooner for
+  short-lived ones, and a minute after a failed request), so phones joining a long-running table
+  get valid ones.
 - `tools/turn-worker/worker.js` (Cloudflare Worker) keeps the TURN key's API token in Worker
   secrets and calls Cloudflare's `generate-ice-servers` API. It answers only allowed origins
   (`ALLOWED_ORIGINS`) and never returns the token. Setup: `tools/turn-worker/README.md`.
@@ -136,12 +138,18 @@ A guest's join goes through five stages, each shown on the joining screen as it 
 | `hello` (Asking to join) | the host answers `welcome` | `no-welcome`, or `rejected` |
 | `snapshot` (Receiving the lobby) | the first snapshot arrives | `no-snapshot` |
 
-- If the table isn't online yet (`not-found`), the guest keeps trying for a minute and says
-  "Waiting for the table…" instead of failing at once.
+- Each attempt has one deadline (15 s), reaching the matchmaking service included.
+- If the table isn't online yet (`not-found`, `no-answer`), the guest keeps trying for a minute and
+  says "Waiting for the table…" instead of failing at once. Those attempts don't count against
+  the retries for other failures (2 for `no-path`, 3 otherwise).
+- A phone that was seated and later loses the table for good sees "Connection lost", not the
+  join-failure screen.
 - A failed join names the stage and offers **Copy details for the host** and **Try again**.
 - The host re-registers with the broker when Chrome returns to the foreground after 5 seconds or
-  more (Android freezes background tabs and the broker drops them). The lobby shows a
-  "Ready for players to join" badge only while the registration is live.
+  more, or comes back online (Android freezes background tabs and the broker drops them). If the
+  broker attaches the new socket to an old registration without confirming it, the host leaves
+  and registers afresh after 8 seconds. The lobby shows a "Ready for players to join" badge only
+  while the registration is confirmed.
 - **Check this phone's connection** (`net/diagnostics.js`) gathers ICE candidates against the
   real credentials: STUN (server-reflexive candidate), then relay-only over UDP, TCP and TLS on
   443, showing browser errors such as "701: TURN host lookup received error".

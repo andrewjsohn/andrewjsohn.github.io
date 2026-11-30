@@ -147,9 +147,11 @@ The game requests `/ice`. The Worker calls
 `POST https://rtc.live.cloudflare.com/v1/turn/keys/<TURN_KEY_ID>/credentials/generate-ice-servers`
 with the API token and `{"ttl": TTL_SECONDS}`. It passes back only the resulting ICE server list:
 a generated `username` and `credential` that stop working after `TTL_SECONDS`, which defaults to
-12 hours and is clamped to 5 minutes through 48 hours. The API token is read only inside
-Cloudflare. It is never in the page, the repository, or any response, so a player who reads the
-credentials from their browser can use the relay only until those credentials expire.
+12 hours and is clamped to 30 minutes through 48 hours. (The game renews a waiting host's
+credentials every 10 minutes, so shorter lifetimes would leave it holding expired ones.) The API
+token is read only inside Cloudflare. It is never in the page, the repository, or any response, so
+a player who reads the credentials from their browser can use the relay only until those
+credentials expire.
 
 ## Rotate or revoke
 

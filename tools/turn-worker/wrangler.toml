@@ -12,7 +12,7 @@ workers_dev = true
 [vars]
 # Comma-separated list of page origins allowed to request credentials (exact match, no trailing slash).
 ALLOWED_ORIGINS = "https://andrewjsohn.com"
-# Credential lifetime in seconds (clamped to 300..172800). Relayed calls may drop when credentials expire.
+# Credential lifetime in seconds (clamped to 1800..172800). Relayed calls may drop when credentials expire.
 TTL_SECONDS = "43200"
 
 # Optional abuse limit: at most 30 credential requests per minute per IP address.

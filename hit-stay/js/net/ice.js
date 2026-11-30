@@ -82,8 +82,18 @@ export function createIceProvider({ endpoint, fetchFn = globalThis.fetch?.bind(g
     /** Fresh-enough ICE servers (cached until shortly before they expire). */
     async get() {
       if (cached && now() < cached.expiresAt - (cached.relay ? REFRESH_MARGIN_MS : 0)) return cached;
-      if (cached && !cached.relay && now() - failedAt < RETRY_AFTER_MS) return cached;
-      inflight ??= load().then((v) => { cached = v; return v; }).finally(() => { inflight = null; });
+      // A request failed a moment ago: don't ask again yet. Relay credentials that are due for
+      // renewal but still valid keep being used meanwhile.
+      if (cached && now() - failedAt < RETRY_AFTER_MS && (!cached.relay || now() < cached.expiresAt)) return cached;
+      inflight ??= load()
+        .then((v) => {
+          if (!v.relay && cached?.relay && now() < cached.expiresAt) return cached; // renewal failed: keep them
+          cached = v;
+          return v;
+        })
+        .finally(() => {
+          inflight = null;
+        });
       return inflight;
     },
     /** The last result, without fetching. */

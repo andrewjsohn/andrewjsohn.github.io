@@ -8,7 +8,9 @@
 const API_BASE = 'https://rtc.live.cloudflare.com/v1/turn/keys/';
 const DEFAULT_ORIGINS = 'https://andrewjsohn.com';
 const DEFAULT_TTL = 43200;
-const MIN_TTL = 300;
+// The game renews a host's credentials every 10 minutes and 15 minutes before they expire, so
+// shorter lifetimes would leave a waiting table with expired ones.
+const MIN_TTL = 1800;
 const MAX_TTL = 172800;
 const UPSTREAM_TIMEOUT_MS = 8000;
 const ICE_SCHEMES = new Set(['stun', 'turn', 'turns']);

@@ -89,6 +89,29 @@ test('without an endpoint, or when it fails, phones still get STUN (direct conne
   assert.equal((await p.get()).relay, true);
 });
 
+test('a failed renewal keeps relay credentials that are still valid, and waits before asking again', async () => {
+  let t = 0;
+  const fetchFn = fakeFetch([{ status: 200, body: { ...CLOUDFLARE, ttl: 3600 } }, new Error('offline'), { status: 200, body: CLOUDFLARE }]);
+  const p = createIceProvider({ endpoint: 'https://w.example/ice', fetchFn, now: () => t });
+  assert.equal((await p.get()).relay, true);
+  t += 50 * 60_000; // inside the renewal margin, 10 minutes before they expire
+  const kept = await p.get();
+  assert.equal(fetchFn.calls.length, 2);
+  assert.equal(kept.relay, true, 'the renewal failed, but the current credentials still work');
+  assert.ok(kept.iceServers.some((s) => s.username === 'u'));
+  t += 30_000; // within a minute of the failure: no new request
+  assert.equal((await p.get()).relay, true);
+  assert.equal(fetchFn.calls.length, 2);
+  t += 31_000;
+  assert.equal((await p.get()).relay, true);
+  assert.equal(fetchFn.calls.length, 3);
+  // Once they have expired, a failure means STUN only.
+  const q = createIceProvider({ endpoint: 'https://w.example/ice', fetchFn: fakeFetch([{ status: 200, body: { ...CLOUDFLARE, ttl: 3600 } }, new Error('offline')]), now: () => t });
+  await q.get();
+  t += 2 * 3600_000;
+  assert.equal((await q.get()).relay, false);
+});
+
 test('release guards: no dead PeerJS relay, and existing installs pick up the fix', () => {
   const files = [];
   const walk = (dir) => {
