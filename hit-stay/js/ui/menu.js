@@ -7,7 +7,7 @@ export function HomeScreen({ onPlay, onOnline, onRules, resumeLabel, onResume })
   const fan = [5, -1, null, 7];
   return html`<section class="screen pad" data-testid="home">
     <div class="grow center-col">
-      <div style=${{ position: 'relative', width: '300px', height: '190px' }} aria-hidden="true">
+      <div class="hero" aria-hidden="true">
         ${fan.map((v, i) => {
           const off = i - 1.5;
           return html`<div class="rise" style=${{
@@ -20,11 +20,11 @@ export function HomeScreen({ onPlay, onOnline, onRules, resumeLabel, onResume })
       </div>
       <div class="mt-28"></div>
       <${Eyebrow}>Get close. Don't go over.<//>
-      <h1 class="display-l mt-12" style=${{ fontSize: '58px', lineHeight: '60px' }}>
+      <h1 class="display-l hero-title mt-12">
         <span class="gold-text">HIT</span><span class="c-crimson">,</span> <span>STAY</span>
       </h1>
       <div class="mt-18"><${Ornament} /></div>
-      <p class="body-l c-dim mt-18">A die sets the limit. Bet on your hidden cards,<br />then hit or stay. Last player with chips wins.</p>
+      <p class="body-l c-dim mt-18" style=${{ textWrap: 'balance', maxWidth: '340px' }}>A die sets the limit. Bet on your hidden cards, then hit or stay. Last player with chips wins.</p>
     </div>
     <div class="bottom-bar" style=${{ paddingLeft: 0, paddingRight: 0, paddingBottom: '20px' }}>
       ${onResume && html`<${Button} kind="secondary" wide onClick=${onResume} testid="resume">${resumeLabel}<//>`}

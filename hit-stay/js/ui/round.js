@@ -253,7 +253,7 @@ export function GameOverScreen({ game, onPlayAgain, onHome, waitingText = null, 
     place += group.length;
   }
   return html`<section class="screen" data-testid="over">
-    <div class="scroll pad center-col" style=${{ justifyContent: 'flex-start' }}>
+    <div class="scroll pad center-col top">
       <div class="mt-28"><${Eyebrow}>Hit, Stay · final<//></div>
       <div style=${{ margin: '8px 0' }}><${Halo} color="var(--gold)" size=${140} alpha=${0.28}><${Crown} size=${72} /><//></div>
       <h1 class="display-s gold-text">${player(game, champ).name}</h1>

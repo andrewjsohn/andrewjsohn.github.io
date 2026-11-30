@@ -94,7 +94,24 @@ input, .selectable { -webkit-user-select: text; user-select: text; }
   overscroll-behavior: contain;
 }
 .pad { padding-left: var(--gutter); padding-right: var(--gutter); }
-.center-col { display: flex; flex-direction: column; align-items: center; justify-content: center; text-align: center; }
+/* Centred when there's room; when the content is taller than the screen, the spacers collapse so
+   nothing is pushed above the top (where it couldn't be scrolled to). */
+.center-col { display: flex; flex-direction: column; align-items: center; text-align: center; }
+.center-col::before, .center-col::after { content: ''; flex: 1 0 0px; }
+.center-col.top::before { flex: 0 0 0px; }
+.center-col > * { flex-shrink: 0; }
+.center-col:not(.scroll) { overflow-y: auto; overscroll-behavior: contain; }
+
+/* The home screen's artwork, scaled down on short screens. */
+.hero { position: relative; width: 300px; height: 190px; }
+.hero-title { font-size: 58px; line-height: 60px; }
+@media (max-height: 700px) {
+  .hero { transform: scale(0.8); margin: -19px 0; }
+  .hero-title { font-size: 48px; line-height: 52px; }
+}
+@media (max-height: 600px) {
+  .hero { transform: scale(0.66); margin: -32px 0; }
+}
 .grow { flex: 1; min-height: 0; }
 .bottom-bar { padding: 8px var(--gutter) 16px; display: flex; flex-direction: column; gap: 10px; }
 .row { display: flex; align-items: center; }
