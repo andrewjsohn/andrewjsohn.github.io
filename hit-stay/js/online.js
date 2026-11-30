@@ -120,21 +120,32 @@ export class OnlineTable {
     }
   }
 
-  /** After a reload: reopen this phone's table (same code), if it was hosting one. */
+  /**
+   * After a reload: reopen this phone's table under the same code, if it was hosting one. The
+   * table shows straight away; re-registering the code can take up to a minute if the old
+   * registration hasn't expired yet.
+   */
   async resumeHosting() {
     if (this.state.role !== 'none') return false;
     let net;
     try { net = await this.load(); } catch { return false; }
     let session = null;
     try {
-      session = await net.HostSession.resume({ storage: this.storage, transport: net.createTransport() });
+      session = net.HostSession.load({ storage: this.storage, transport: net.createTransport() });
     } catch {
       session = null;
     }
-    if (!session) return false;
-    this.set({ role: 'host', opening: false, error: null, link: { state: 'open' } });
+    if (!session || this.state.role !== 'none') return false;
+    this.set({ role: 'host', opening: true, error: null, link: { state: 'opening' }, code: session.code ?? null });
     this.attachHost(session);
-    this.set({ code: session.code ?? null });
+    try {
+      await session.open();
+      if (this.host === session) this.set({ opening: false });
+    } catch (e) {
+      if (this.host !== session) return true;
+      this.teardown();
+      this.set({ role: 'none', opening: false, link: null, snapshot: null, error: readable(e, "Couldn't reopen your table. Check your internet connection and try again.") });
+    }
     return true;
   }
 

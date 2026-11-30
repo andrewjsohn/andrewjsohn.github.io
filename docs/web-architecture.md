@@ -20,7 +20,7 @@ There is no build step: the browser loads ES modules directly.
       app.js              entry point: mounts the UI
       ui/                 screens and components (Preact + htm, no build)
       net/                online play (host-authoritative, WebRTC data channels via PeerJS)
-      vendor/             preact, hooks, htm, peerjs, qrcode (vendored, MIT)
+      vendor/             preact, hooks, htm, peerjs, qrcode (vendored; licenses in vendor/LICENSES.md)
   android/hit-stay/       Android app (Gradle project)
   android/memory-poker/   Android app (Gradle project)
   tools/web-test/         Node and Playwright tests for the web app (not loaded by the site)

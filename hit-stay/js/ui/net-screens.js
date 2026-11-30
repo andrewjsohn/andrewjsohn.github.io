@@ -55,9 +55,11 @@ export function NetApp({ table, state, onExit, initialJoin, onConsumeJoin, backR
   }
 
   const reconnecting = (role === 'client' && link?.state === 'reconnecting') || (role === 'host' && link?.state === 'reconnecting');
+  const reopening = role === 'host' && opening && !!s;
   return html`
     ${body}
-    ${reconnecting && html`<div class="banner" role="status"><${PulseDot} color="#fff" />${role === 'host' ? 'Reconnecting to the network…' : 'Reconnecting to the table…'}</div>`}
+    ${(reconnecting || reopening) && html`<div class="banner" role="status"><${PulseDot} color="#fff" />
+      ${reopening ? 'Reopening your table…' : role === 'host' ? 'Reconnecting to the network…' : 'Reconnecting to the table…'}</div>`}
     ${confirmLeave && html`<${Dialog}
       title=${role === 'host' ? 'Close the table?' : 'Leave the table?'}
       body=${role !== 'host' ? 'You can rejoin from this phone with the same code while the game is on.' : stage === 'LOBBY' ? 'Everyone who joined is sent back.' : 'The game ends for everyone.'}
