@@ -69,6 +69,15 @@ function devPeerOptions() {
   }
 }
 
+/**
+ * Whether the online screen should say "Couldn't join" and show the join stage that failed: a
+ * join that ended without ever reaching the lobby. A player who was seated and later lost the
+ * table still has their last snapshot, and gets the plain "Connection lost" message instead.
+ */
+export function showsJoinFailure({ ended, snapshot, progress, link }) {
+  return !!(ended && !snapshot && progress && (link?.stage || progress.failed) && !progress.stages?.snapshot?.startsWith('ok'));
+}
+
 export class OnlineTable {
   constructor(storage = safeStorage(), { load = loadNet } = {}) {
     this.storage = storage;

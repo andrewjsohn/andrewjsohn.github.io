@@ -7,6 +7,7 @@ import assert from 'node:assert/strict';
 import * as E from '../../hit-stay/js/engine.js';
 import { HostSession } from '../../hit-stay/js/net/host.js';
 import { ClientSession } from '../../hit-stay/js/net/client.js';
+import { showsJoinFailure } from '../../hit-stay/js/online.js';
 import { MemoryNetwork } from '../../hit-stay/js/net/transport-memory.js';
 import { UNKNOWN_CARD } from '../../hit-stay/js/net/redaction.js';
 import { Action, ClientMsg, HOST_SEAT, MAX_CLIENT_MESSAGE, Stage, encode, peerIdFor } from '../../hit-stay/js/net/protocol.js';
@@ -813,18 +814,26 @@ test('waiting for a table does not use up the retries for what happens once it i
   assert.equal(noPathAttempts.size, WAIT_CLIENT.pathAttempts ?? 2);
 });
 
-test('a seated phone that loses the table for good keeps its last view and says the connection was lost', async (t) => {
+test('a seated phone that loses the table for good is told the connection was lost, not that joining failed', async (t) => {
   const net = new MemoryNetwork();
-  const host = new HostSession({ hostName: 'Host', transport: net.transport(), code: 'GQNEAA', timing: FAST_HOST });
-  await host.open();
-  const ana = new Phone(net, 'GQNEAA', 'Ana', { timing: WAIT_CLIENT });
+  const { host, code, transport } = await openHost(t, net, { seed: 42 });
+  const ana = new Phone(net, code, 'Ana', { timing: WAIT_CLIENT });
   cleanup(t, [ana]);
+  let progress = null;
+  ana.session.onProgress((p) => (progress = p));
   await until(() => ana.link.state === 'online', 'seated');
-  host.close();
+  const view = (snapshot) => ({ ended: ana.link.state === 'ended' || ana.link.state === 'refused', snapshot, progress, link: ana.link });
+  // The host's phone vanishes without a word (no "closed" message).
+  transport.destroy();
+  host.dispose();
   await until(() => ana.link.state === 'ended', 'gave up', 8000);
-  // The screen keeps the snapshot, so it shows "Connection lost" rather than a failed join.
+  assert.equal(ana.link.title, 'Connection lost');
+  // Its reconnect attempts failed at the lookup, yet the screen keeps the last view...
+  assert.equal(progress.stages.lookup, 'failed');
   assert.ok(ana.snap, 'the last snapshot is kept');
-  assert.notEqual(ana.link.title, "Couldn't join");
+  assert.equal(showsJoinFailure(view(ana.snap)), false);
+  // ...while the same ending without ever reaching the lobby is a failed join.
+  assert.equal(showsJoinFailure(view(null)), true);
 });
 
 test("an attempt the phone gave up on can't change the next attempt's progress", async (t) => {
