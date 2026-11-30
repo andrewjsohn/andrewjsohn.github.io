@@ -352,7 +352,7 @@ export class HostSession {
     if (s.state === 'open') this.#setStatus({ state: 'open' });
     else if (s.state === 'reconnecting') this.#setStatus({ state: 'reconnecting', message: s.message });
     else if (s.state === 'lost') {
-      // Phones already connected keep playing; register again so dropped ones can come back.
+      // Register the same code again so phones whose connections dropped with it can come back.
       this.#detachListener();
       this.#setStatus({ state: 'reconnecting', message: s.message });
       this.#listenAgain(true).catch(() => {});

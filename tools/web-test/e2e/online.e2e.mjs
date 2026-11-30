@@ -55,6 +55,7 @@ try {
   await tap(host.page, 'start_game');
 
   const phones = [host, ...guests];
+  globalThis.__phones = phones;
   const shotOnce = new Set();
   const maybeShot = async (p, name) => { const k = `${p.label}-${name}`; if (shotOnce.has(name)) return; shotOnce.add(name); await shot(p.page, `${String(shotOnce.size + 4).padStart(2, '0')}-${k}`); };
   let dropped = false;
@@ -107,6 +108,9 @@ try {
   if (!over || errors.length) process.exitCode = 1;
 } catch (e) {
   console.error('FAILED', e);
+  for (const p of globalThis.__phones ?? []) {
+    try { await p.page.screenshot({ path: `${out}/online-FAIL-${p.label}.png` }); } catch { /* page gone */ }
+  }
   console.log(JSON.stringify({ errors }, null, 2));
   process.exitCode = 1;
 } finally {

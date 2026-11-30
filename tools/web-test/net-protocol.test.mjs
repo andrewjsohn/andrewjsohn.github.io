@@ -51,8 +51,8 @@ test('peer ids and join links', () => {
   assert.equal(peerIdFor('K7QX2M'), 'hs1-K7QX2M');
   assert.throws(() => peerIdFor('k7qx2m'));
   assert.throws(() => peerIdFor('K7QX2'));
-  assert.equal(joinLink('K7QX2M', 'https://andrewjsohn.com/hit-stay/'), 'https://andrewjsohn.com/hit-stay/#join=K7QX2M');
-  assert.equal(joinLink('K7QX2M', 'https://andrewjsohn.com/hit-stay/#lobby'), 'https://andrewjsohn.com/hit-stay/#join=K7QX2M');
+  assert.equal(joinLink('K7QX2M', 'https://example.com/hit-stay/'), 'https://example.com/hit-stay/#join=K7QX2M');
+  assert.equal(joinLink('K7QX2M', 'https://example.com/hit-stay/#lobby'), 'https://example.com/hit-stay/#join=K7QX2M');
 });
 
 test('join input: bare codes and links', () => {
@@ -60,16 +60,16 @@ test('join input: bare codes and links', () => {
   assert.equal(parseJoinInput('  k7qx2m '), 'K7QX2M');
   assert.equal(parseJoinInput('k7q-x2m'), 'K7QX2M');
   assert.equal(parseJoinInput('K7Q X2M'), 'K7QX2M');
-  assert.equal(parseJoinInput('https://andrewjsohn.com/hit-stay/#join=K7QX2M'), 'K7QX2M');
-  assert.equal(parseJoinInput('andrewjsohn.com/hit-stay/#join=k7qx2m'), 'K7QX2M');
-  assert.equal(parseJoinInput('https://andrewjsohn.com/hit-stay/?join=K7QX2M&x=1'), 'K7QX2M');
-  assert.equal(parseJoinInput('Join my table: https://andrewjsohn.com/hit-stay/#join=K7QX2M'), 'K7QX2M');
+  assert.equal(parseJoinInput('https://example.com/hit-stay/#join=K7QX2M'), 'K7QX2M');
+  assert.equal(parseJoinInput('example.com/hit-stay/#join=k7qx2m'), 'K7QX2M');
+  assert.equal(parseJoinInput('https://example.com/hit-stay/?join=K7QX2M&x=1'), 'K7QX2M');
+  assert.equal(parseJoinInput('Join my table: https://example.com/hit-stay/#join=K7QX2M'), 'K7QX2M');
   assert.equal(parseJoinInput(''), null);
   assert.equal(parseJoinInput('K7QX2'), null);
   assert.equal(parseJoinInput('K7QX2MM'), null);
   assert.equal(parseJoinInput('K7QX0M'), null); // 0 is not in the alphabet
-  assert.equal(parseJoinInput('https://andrewjsohn.com/hit-stay/'), null);
-  assert.equal(parseJoinInput('https://andrewjsohn.com/hit-stay/#join=%E0%A4%A'), null);
+  assert.equal(parseJoinInput('https://example.com/hit-stay/'), null);
+  assert.equal(parseJoinInput('https://example.com/hit-stay/#join=%E0%A4%A'), null);
   assert.equal(parseJoinInput(null), null);
   assert.equal(parseJoinInput('x'.repeat(5000)), null);
 });
@@ -131,7 +131,8 @@ test('server messages round-trip and malformed ones are rejected', () => {
   assert.deepEqual(decodeServer('{"t":"closed","reason":"x","title":"Joined elsewhere"}'), { t: 'closed', reason: 'x', title: 'Joined elsewhere' });
   assert.deepEqual(decodeServer(encode(ServerMsg.pong())), { t: 'pong' });
   // Defaults the Android host always sends are filled in when missing.
-  const { game, chosen, seq, ...bare } = snap;
+  const bare = { ...snap };
+  for (const k of ['game', 'chosen', 'seq']) delete bare[k];
   assert.deepEqual(decodeServer({ t: 'snapshot', snapshot: bare }).snapshot, snap);
   const bad = [
     '{"t":"snapshot"}',

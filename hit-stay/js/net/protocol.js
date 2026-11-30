@@ -82,7 +82,7 @@ export function peerIdFor(code) {
   return PEER_ID_PREFIX + code;
 }
 
-/** A link that opens the app and joins the table, e.g. https://andrewjsohn.com/hit-stay/#join=K7QX2M. */
+/** A link that opens the app and joins the table: `${base}#join=K7QX2M` (any hash on `base` is replaced). */
 export function joinLink(code, base) {
   return `${String(base).split('#')[0]}#join=${code}`;
 }

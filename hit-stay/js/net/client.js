@@ -138,7 +138,11 @@ export class ClientSession {
       attempt++;
       if (!everConnected) {
         if (attempt >= t.firstAttempts) {
-          this.#stop({ state: 'ended', title: "Couldn't connect", reason: "Couldn't reach the table. Check the code, and that the host's screen is still open." });
+          const reason =
+            lastError?.code === ErrorCode.NOT_FOUND
+              ? `No table with the code ${this.#code} is open. Check the code, and that the host's screen is still open.`
+              : "Couldn't reach the table. Check the code and your internet connection, and that the host's screen is still open.";
+          this.#stop({ state: 'ended', title: "Couldn't connect", reason });
           break;
         }
       } else {

@@ -188,8 +188,7 @@ test('four players play two complete games', async (t) => {
   const matchesHost = recordViews(host);
   const offlineSeen = new Set();
   host.subscribe((s) => s.table.players.forEach((p) => p.connected || offlineSeen.add(p.id)));
-  const assertNoLeakHost = (s) => assertNoLeak(s);
-  host.subscribe(assertNoLeakHost);
+  host.subscribe(assertNoLeak);
   const phones = ['Ana', 'Bo', 'Cy'].map((name) => new Phone(net, host.code, name, { check: matchesHost }));
   cleanup(t, phones);
   await until(() => host.snapshot.table.players.length === 4 && phones.every((p) => p.snap != null), 'everyone joined');
@@ -262,6 +261,7 @@ test('four players play two complete games', async (t) => {
   }
   assert.ok(dropped);
   assert.ok(moves > 20);
+  t.diagnostic(`${moves} moves; snapshots checked per phone: ${phones.map((p) => p.received).join(', ')}`);
   // Every phone checked every snapshot it received.
   for (const p of phones) assert.ok(p.received > moves / 2, `${p.name} received ${p.received}`);
   await host.close();
@@ -678,7 +678,7 @@ test("a phone gives up on a table it can't reach, or loses for good", async (t) 
   cleanup(t, [nobody]);
   await until(() => nobody.link.state === 'ended', 'gave up');
   assert.equal(nobody.link.title, "Couldn't connect");
-  assert.match(nobody.link.reason, /code/);
+  assert.match(nobody.link.reason, /No table with the code ABCDEF is open\. Check the code/);
   assert.deepEqual(nobody.links.map((l) => l.state), ['connecting', 'ended']);
 
   const { host, code, transport } = await openHost(t, net, { seed: 15 });
