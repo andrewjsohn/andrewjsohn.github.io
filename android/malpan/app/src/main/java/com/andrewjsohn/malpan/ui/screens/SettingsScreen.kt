@@ -106,10 +106,13 @@ fun SettingsScreen(
 
             Section("글자판 · Letter keyboard") {
                 Choice(
-                    listOf("천지인 (12 keys)" to KeyboardKind.CHEONJIIN, "큰 글자 (all letters)" to KeyboardKind.BIG_JAMO),
+                    listOf(
+                        "천지인 (12 keys)" to KeyboardKind.CHEONJIIN, "큰 글자 (all letters)" to KeyboardKind.BIG_JAMO,
+                        "묶음 · groups (narrow down)" to KeyboardKind.GROUPS,
+                    ),
                     s.keyboard,
                 ) { v -> set { it.copy(keyboard = v) } }
-                Toggle("큰 글자판: 자음/모음 자동 전환 · Flip consonants/vowels automatically", s.autoFlip) { v -> set { it.copy(autoFlip = v) } }
+                Toggle("큰 글자·묶음: 자음/모음 자동 전환 · Flip consonants/vowels automatically", s.autoFlip) { v -> set { it.copy(autoFlip = v) } }
             }
 
             Section("짚어 주기 · Pointing for him (helper mode)") {
@@ -130,8 +133,25 @@ fun SettingsScreen(
                         enabled = s.beforeHelper != null || s.orientation != ScreenOrientation.PORTRAIT || s.keyPreview != KeyPreview.OFF || s.speakPointed,
                     ) { set { it.withoutHelperMode() } }
                 }
+                Label("글자 고르기 · How he picks letters")
+                Choice(
+                    listOf("큰 글자 · every letter" to KeyboardKind.BIG_JAMO, "묶음 · groups, narrowed down" to KeyboardKind.GROUPS),
+                    s.keyboard,
+                ) { v -> set { it.copy(keyboard = v) } }
+                if (s.keyboard == KeyboardKind.GROUPS) {
+                    Text(
+                        "Groups: the letters are split into a few big boxes. Point at each box in turn; when he squeezes " +
+                            "your hand, lift your finger. That box's letters spread out over the boxes, and so on until " +
+                            "one letter is left. 뒤로 goes back a step if a box was wrong; 전체 지우기 clears the whole " +
+                            "message (the message's undo brings it back).",
+                        color = p.textDim, fontSize = 15.sp,
+                    )
+                    Label("묶음 수 · Number of boxes")
+                    Choice(listOf("4칸 · 4" to 4, "6칸 · 6" to 6, "8칸 · 8" to 8), s.groupBoxes) { v -> set { it.copy(groupBoxes = v) } }
+                }
                 Text(
-                    "Try it: turns the screen sideways (the keys get most of the screen), uses the big-letter keyboard, " +
+                    "Try it: turns the screen sideways (the keys get most of the screen), uses the big-letter keyboard " +
+                        "(or the groups, if chosen above), " +
                         "shows the big copy above your finger, and chooses a key only when you lift (no hold time, no " +
                         "scanning). Back to normal puts all of those back as they were.",
                     color = p.textDim, fontSize = 14.sp,

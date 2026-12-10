@@ -33,6 +33,7 @@ import androidx.compose.ui.unit.sp
 import com.andrewjsohn.malpan.gaze.FaceStatus
 import com.andrewjsohn.malpan.gaze.LookController
 import com.andrewjsohn.malpan.gaze.LookItem
+import com.andrewjsohn.malpan.ui.components.BoardItems
 import com.andrewjsohn.malpan.ui.components.FitText
 import com.andrewjsohn.malpan.ui.theme.LocalPalette
 import kotlin.math.ceil
@@ -193,39 +194,8 @@ private fun LookBox(items: List<LookItem>, lit: Boolean, modifier: Modifier) {
             .padding(14.dp),
         contentAlignment = Alignment.Center,
     ) {
-        when (items.size) {
-            0 -> {}
-            1 -> {
-                val it = items[0]
-                Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                    FitText(it.label, TextStyle(color = colorOf(it), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center), 20f, 300f, Modifier.fillMaxWidth().weight(1f))
-                    if (it.sub.isNotEmpty()) FitText(it.sub, TextStyle(color = p.textDim, textAlign = TextAlign.Center), 12f, 34f, Modifier.fillMaxWidth().weight(0.25f))
-                }
-            }
-            else -> BoxWithConstraints(Modifier.fillMaxSize()) {
-                val n = items.size
-                val cols = ceil(sqrt(n * maxWidth.value / maxHeight.value.coerceAtLeast(1f))).roundToInt().coerceIn(1, n)
-                val rows = ceil(n / cols.toFloat()).roundToInt()
-                Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                    for (r in 0 until rows) {
-                        Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-                            for (col in 0 until cols) {
-                                val it = items.getOrNull(r * cols + col)
-                                Box(Modifier.weight(1f).fillMaxHeight(), contentAlignment = Alignment.Center) {
-                                    if (it != null) {
-                                        FitText(
-                                            it.label,
-                                            TextStyle(color = colorOf(it), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-                                            10f, 120f, Modifier.fillMaxWidth(),
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
+        val colors = items.associateWith { colorOf(it) }
+        BoardItems(items, { colors.getValue(it) }, p.textDim)
     }
 }
 

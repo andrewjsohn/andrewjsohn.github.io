@@ -90,7 +90,10 @@ object LookBoard {
  * Where he is on the look board: the groups on screen now, and the way back up. Changes are Compose state, so the
  * screen follows.
  */
-class LookNav(val boxes: Int) {
+class LookNav(boxes: Int) {
+    /** How many boxes the items are split into. */
+    var boxes by mutableStateOf(boxes)
+        private set
     var page by mutableStateOf(LookPage.CONSONANTS)
         private set
     private var root: List<LookItem> = emptyList()
@@ -124,4 +127,11 @@ class LookNav(val boxes: Int) {
     }
 
     fun top() { stack = listOf(root) }
+
+    /** Changes the number of boxes; goes back to the top, since every group changes. */
+    fun resize(n: Int) {
+        if (n == boxes) return
+        boxes = n
+        top()
+    }
 }

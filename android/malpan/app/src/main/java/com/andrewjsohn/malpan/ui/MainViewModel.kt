@@ -23,6 +23,9 @@ import com.andrewjsohn.malpan.speech.Speaker
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
 import com.andrewjsohn.malpan.gaze.GazeModel
+import com.andrewjsohn.malpan.gaze.LookItem
+import com.andrewjsohn.malpan.gaze.LookNav
+import com.andrewjsohn.malpan.gaze.LookPage
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -170,6 +173,12 @@ class MainViewModel(
      */
     val lookModels = HashMap<String, GazeModel>()
 
+    /**
+     * Where the group keyboard is: which page (consonants or vowels) and which group has been opened. Kept here so
+     * it survives switching screens and turning the phone.
+     */
+    val groupNav = LookNav(settings.groupBoxes).also { it.show(LookPage.CONSONANTS, emptyList()) }
+
     /** Hand-written English for the message, when it came from a phrase or the pain screen. */
     private var knownEnglish: Pair<String, String>? = null
     private var translateJob: Job? = null
@@ -286,6 +295,40 @@ class MainViewModel(
     fun chooseSuggestion(word: String) = change { it.replaceLastWord(word) }
 
     fun setJamoPage(p: JamoPage) { _jamoPage.value = p }
+
+    // ---------------------------------------------------------------- choosing by groups (group keyboard, look mode)
+
+    /**
+     * Does what a chosen board item says, then shows [nav]'s next page from the top: vowels after a consonant and
+     * consonants after a vowel (if flipping is on; always in look mode, where [alwaysFlip] is set).
+     */
+    fun chooseBoardItem(nav: LookNav, item: LookItem, alwaysFlip: Boolean = false) {
+        val page = nav.page
+        val flip = alwaysFlip || settings.autoFlip
+        val next = when (item.kind) {
+            LookItem.Kind.CONSONANT -> { typeJamo(item.value[0]); if (flip) LookPage.VOWELS else page }
+            LookItem.Kind.VOWEL -> { typeJamo(item.value[0]); if (flip) LookPage.CONSONANTS else page }
+            LookItem.Kind.WORD -> { chooseSuggestion(item.value); LookPage.CONSONANTS }
+            LookItem.Kind.SPACE -> { space(); LookPage.CONSONANTS }
+            LookItem.Kind.QUESTION -> { type("?"); LookPage.CONSONANTS }
+            LookItem.Kind.BACKSPACE -> { backspace(); page }
+            LookItem.Kind.FLIP -> if (page == LookPage.CONSONANTS) LookPage.VOWELS else LookPage.CONSONANTS
+            LookItem.Kind.SPEAK -> { speak(); page }
+        }
+        nav.show(next, _suggestions.value)
+    }
+
+    /** Group keyboard: opens group [z], or does what is in it when only one thing is left. */
+    fun openGroup(z: Int) { groupNav.open(z)?.let { chooseBoardItem(groupNav, it) } }
+
+    /** Group keyboard: one step back up, after opening the wrong group. */
+    fun groupBack() { groupNav.back() }
+
+    /** Group keyboard: clears the whole message (undo brings it back) and starts again from the consonants. */
+    fun groupClearAll() {
+        clear()
+        groupNav.show(LookPage.CONSONANTS, _suggestions.value)
+    }
     fun setCjNumbers(on: Boolean) { _cjNumbers.value = on }
 
     // ---------------------------------------------------------------- translation and speech
@@ -556,6 +599,7 @@ class MainViewModel(
         val before = settings
         updateData { it.copy(settings = f(it.settings)) }
         voice.setRate(settings.speechRate)
+        groupNav.resize(settings.groupBoxes)
         if (before.staffLanguage != settings.staffLanguage) {
             _listen.update { it.copy(language = settings.staffLanguage) }
             scheduleTranslation()

@@ -103,6 +103,8 @@ import com.andrewjsohn.malpan.ui.screens.DrawActions
 import com.andrewjsohn.malpan.ui.screens.DrawScreen
 import com.andrewjsohn.malpan.ui.screens.EditActions
 import com.andrewjsohn.malpan.ui.screens.EditScreen
+import com.andrewjsohn.malpan.ui.screens.GroupActions
+import com.andrewjsohn.malpan.ui.screens.GroupKeyboard
 import com.andrewjsohn.malpan.ui.screens.JamoKeyboard
 import com.andrewjsohn.malpan.ui.screens.KeyboardActions
 import com.andrewjsohn.malpan.ui.screens.ListenActions
@@ -331,7 +333,19 @@ private fun LettersTab(vm: MainViewModel, access: Access, wide: Boolean) {
             suggestion = vm::chooseSuggestion, page = vm::setJamoPage, cjNumbers = vm::setCjNumbers,
         )
     }
-    if (data.settings.keyboard == KeyboardKind.CHEONJIIN) {
+    if (data.settings.keyboard == KeyboardKind.GROUPS) {
+        val nav = vm.groupNav
+        val boxes = data.settings.groupBoxes
+        LaunchedEffect(boxes) { nav.resize(boxes) }
+        // Whenever the message changes (a choice, undo, a phrase…), the groups start again from the top, with the
+        // new suggested words.
+        LaunchedEffect(message.display, suggestions) { nav.show(nav.page, suggestions) }
+        val groupActions = remember(vm) { GroupActions(open = vm::openGroup, back = vm::groupBack, clearAll = vm::groupClearAll) }
+        GroupKeyboard(
+            nav.groups, nav.boxes, nav.page, nav.deep, canClear = message.display.isNotEmpty() || nav.deep,
+            access, groupActions, Modifier.fillMaxSize(), vm.signals, wide, message,
+        )
+    } else if (data.settings.keyboard == KeyboardKind.CHEONJIIN) {
         val numbers by vm.cjNumbers.collectAsState()
         CheonjiinKeyboard(suggestions, message.cycleOpen, numbers, access, actions, Modifier.fillMaxSize(), vm.signals, wide, message)
     } else {
@@ -560,19 +574,8 @@ private fun LookSession(vm: MainViewModel, rotation: Int) {
     LaunchedEffect(nav, suggestions) { if (!nav.deep) nav.show(nav.page, suggestions) }
     LaunchedEffect(source, controller) { source.readings.collect { controller.onReading(it) } }
 
-    fun choose(item: LookItem) {
-        val page = nav.page
-        when (item.kind) {
-            LookItem.Kind.CONSONANT -> { vm.typeJamo(item.value[0]); nav.show(LookPage.VOWELS, vm.suggestions.value) }
-            LookItem.Kind.VOWEL -> { vm.typeJamo(item.value[0]); nav.show(LookPage.CONSONANTS, vm.suggestions.value) }
-            LookItem.Kind.WORD -> { vm.chooseSuggestion(item.value); nav.show(LookPage.CONSONANTS, vm.suggestions.value) }
-            LookItem.Kind.SPACE -> { vm.space(); nav.show(LookPage.CONSONANTS, vm.suggestions.value) }
-            LookItem.Kind.QUESTION -> { vm.type("?"); nav.show(LookPage.CONSONANTS, vm.suggestions.value) }
-            LookItem.Kind.BACKSPACE -> { vm.backspace(); nav.show(page, vm.suggestions.value) }
-            LookItem.Kind.FLIP -> nav.show(if (page == LookPage.CONSONANTS) LookPage.VOWELS else LookPage.CONSONANTS, vm.suggestions.value)
-            LookItem.Kind.SPEAK -> { vm.speak(); nav.top() }
-        }
-    }
+    // Look mode always flips between consonants and vowels: every extra look is hard work.
+    fun choose(item: LookItem) = vm.chooseBoardItem(nav, item, alwaysFlip = true)
     fun open(z: Int) { nav.open(z)?.let(::choose) }
     fun confirm() {
         if (!permitted || error != null) return

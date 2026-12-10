@@ -5,7 +5,10 @@ import androidx.compose.ui.Modifier
 import com.andrewjsohn.malpan.hangul.Cheonjiin
 import com.andrewjsohn.malpan.hangul.Message
 import com.andrewjsohn.malpan.ui.JamoPage
+import com.andrewjsohn.malpan.gaze.LookItem
+import com.andrewjsohn.malpan.gaze.LookPage
 import com.andrewjsohn.malpan.ui.components.Access
+import com.andrewjsohn.malpan.ui.components.BoardItems
 import com.andrewjsohn.malpan.ui.components.Key
 import com.andrewjsohn.malpan.ui.components.KeyGrid
 import com.andrewjsohn.malpan.ui.components.KeyStyle
@@ -73,7 +76,7 @@ internal fun arrange(letters: List<List<Key>>, actions: List<Key>, wide: Boolean
     }
 }
 
-private fun Key.reweighted(w: Float) = Key(id, label, sub, w, style, color, enabled, maxSp, align, description, corner, preview, onSelect)
+private fun Key.reweighted(w: Float) = Key(id, label, sub, w, style, color, enabled, maxSp, align, description, corner, preview, content, onSelect)
 
 /**
  * The 천지인 keypad: three vowel strokes and seven consonant keys, twelve keys in all, so each is huge.
@@ -193,4 +196,81 @@ fun JamoKeyboard(
     rows += arrange(letters, actionRow, wide)
     val weights = rows.mapIndexed { i, _ -> if (i == 0 && suggestions.isNotEmpty()) 0.75f else 1f }
     KeyGrid(rows, access, modifier, rowWeights = weights, signals = signals)
+}
+
+/** What the group keyboard's keys do. */
+class GroupActions(
+    val open: (Int) -> Unit = {},
+    val back: () -> Unit = {},
+    val clearAll: () -> Unit = {},
+)
+
+/** Rows and columns for [n] group boxes: two rows sideways (room for the buttons on the right), two columns upright. */
+internal fun groupGrid(n: Int, wide: Boolean): Pair<Int, Int> =
+    if (wide) { val rows = if (n <= 3) 1 else 2; rows to (n + rows - 1) / rows } else { val cols = if (n <= 1) 1 else 2; (n + cols - 1) / cols to cols }
+
+/**
+ * Letters in groups, for a helper pointing for him: the letters (and suggested words, space, delete…) are split into
+ * a few big boxes. Choosing a box splits what is in it across the boxes again, until a single thing is chosen.
+ * "Back a step" undoes a wrong box; "Clear all" empties the message and starts again.
+ *
+ * Built on [KeyGrid], so pointing works exactly as on the other keyboards: slide, and lift to choose; the big preview
+ * and saying the pointed box work too, and so does scanning.
+ */
+@Composable
+fun GroupKeyboard(
+    groups: List<List<LookItem>>,
+    boxes: Int,
+    page: LookPage,
+    deep: Boolean,
+    canClear: Boolean,
+    access: Access,
+    actions: GroupActions,
+    modifier: Modifier = Modifier,
+    signals: Flow<Unit> = emptyFlow(),
+    wide: Boolean = false,
+    message: Message? = null,
+) {
+    fun box(i: Int): Key {
+        val items = groups.getOrNull(i).orEmpty()
+        if (items.isEmpty()) return Key("g$i:empty", "", enabled = false) {}
+        val one = items.singleOrNull()
+        val style = when (one?.kind) {
+            null -> if (page == LookPage.CONSONANTS) KeyStyle.CONSONANT else KeyStyle.VOWEL
+            LookItem.Kind.CONSONANT -> KeyStyle.CONSONANT
+            LookItem.Kind.VOWEL -> KeyStyle.VOWEL
+            LookItem.Kind.WORD -> KeyStyle.SELECTED
+            LookItem.Kind.SPEAK -> KeyStyle.SPEAK
+            LookItem.Kind.BACKSPACE -> KeyStyle.DANGER
+            else -> KeyStyle.ACTION
+        }
+        val letter = one?.takeIf { it.kind == LookItem.Kind.CONSONANT || it.kind == LookItem.Kind.VOWEL }
+        return Key(
+            // The id names what is inside, so a new set of groups counts as new keys (scanning starts over).
+            id = "g$i:" + items.joinToString(",") { it.id },
+            label = items.joinToString(" ") { it.label },
+            sub = one?.sub?.ifEmpty { null },
+            style = style,
+            description = (if (one == null) "묶음 ${i + 1}: " else "") + items.joinToString(" ") { if (it.sub.isEmpty()) it.label else "${it.label} ${it.sub}" },
+            preview = letter?.let { l -> previewOf(message) { it.typeJamo(l.value[0]) } },
+            content = { color -> BoardItems(items, { color }, color.copy(alpha = 0.8f)) },
+        ) { actions.open(i) }
+    }
+    // Sideways the buttons are narrow: "◀뒤로" stays on one line and "전체 지우기" breaks between its words.
+    val back = Key("groupBack", "◀뒤로", "한 단계 · back a step", style = KeyStyle.ACTION, enabled = deep, maxSp = 40, description = "한 단계 뒤로 · Back a step", onSelect = actions.back)
+    val clear = Key("groupClear", if (wide) "전체\n지우기" else "전체 지우기", "clear all", style = KeyStyle.DANGER, enabled = canClear, maxSp = 34, description = "전체 지우기 · Clear all", onSelect = actions.clearAll)
+    val (rows, cols) = groupGrid(boxes, wide)
+    val boxRows = List(rows) { r -> List(cols) { c -> r * cols + c }.filter { it < boxes }.map(::box) }
+    val all: List<List<Key>>
+    val weights: List<Float>
+    if (wide) {
+        // The two buttons stack in a narrower column on the right.
+        val side = listOf(back, clear).map { it.reweighted(0.75f) }
+        all = if (rows == 1) listOf(boxRows[0] + side) else boxRows.mapIndexed { r, row -> if (r < 2) row + side[r] else row }
+        weights = List(all.size) { 1f }
+    } else {
+        all = boxRows + listOf(listOf(back, clear))
+        weights = List(rows) { 1f } + 0.4f
+    }
+    KeyGrid(all, access, modifier, rowWeights = weights, signals = signals)
 }

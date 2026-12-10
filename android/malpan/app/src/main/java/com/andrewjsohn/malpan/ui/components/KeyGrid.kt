@@ -47,6 +47,7 @@ import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.disabled
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
@@ -93,6 +94,8 @@ class Key(
     val corner: String? = null,
     /** What the word will look like if this key is chosen (shown in the big preview), e.g. "물 자" for ㅏ. */
     val preview: String? = null,
+    /** Drawn in place of [label] and [sub] (which still name the key for the preview, speech and accessibility). */
+    val content: (@Composable (color: Color) -> Unit)? = null,
     val onSelect: () -> Unit,
 )
 
@@ -419,6 +422,7 @@ private fun KeyCell(key: Key, pressed: Boolean, lit: Boolean, dwell: Float, p: P
                 role = Role.Button
                 contentDescription = key.description ?: listOfNotNull(key.label, key.sub, key.corner).joinToString(" ")
                 onClick { if (key.enabled) key.onSelect(); true }
+                if (!key.enabled) disabled()
             }
             .padding(horizontal = 6.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
@@ -433,7 +437,9 @@ private fun KeyCell(key: Key, pressed: Boolean, lit: Boolean, dwell: Float, p: P
                 modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp, top = 2.dp),
             )
         }
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+        if (key.content != null) {
+            Box(Modifier.fillMaxSize()) { key.content.invoke(color) }
+        } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
             FitText(
                 key.label,
                 style = TextStyle(color = color, fontWeight = FontWeight.Bold, textAlign = key.align, lineHeight = 1.05.em, platformStyle = PlatformTextStyle(includeFontPadding = false)),

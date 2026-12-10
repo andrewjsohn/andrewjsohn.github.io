@@ -11,7 +11,16 @@ data class Category(val id: String, val ko: String, val en: String, val phrases:
 
 /** How the 글자 (letters) keyboard is laid out. */
 @Serializable
-enum class KeyboardKind { CHEONJIIN, BIG_JAMO }
+enum class KeyboardKind {
+    CHEONJIIN,
+    BIG_JAMO,
+
+    /**
+     * Letters in a few big groups: choosing a group splits it into smaller groups, until one letter is left. For a
+     * helper pointing at the boxes for him (he squeezes a hand at the right one), it needs only a few big boxes.
+     */
+    GROUPS,
+}
 
 /** When a key counts as chosen. */
 @Serializable
@@ -114,17 +123,19 @@ data class Settings(
     val lookButton: Boolean = false,
     /** In look mode, say the box he is looking at when it holds a single choice. */
     val lookSpeak: Boolean = false,
+    /** Group keyboard ([KeyboardKind.GROUPS]): how many big boxes the letters are split into. */
+    val groupBoxes: Int = 6,
 ) {
-    /** Helper mode, all at once: sideways, big letters, big preview, chosen on lift with no hold time, no scanning. */
+    /** Helper mode, all at once: sideways, big letters (or the groups, if chosen), big preview, chosen on lift with no hold time, no scanning. */
     fun withHelperMode(): Settings = copy(
         beforeHelper = beforeHelper ?: HelperBackup(keyboard, selectOn, holdMs, scan, orientation, keyPreview),
-        orientation = ScreenOrientation.LANDSCAPE, keyboard = KeyboardKind.BIG_JAMO,
+        orientation = ScreenOrientation.LANDSCAPE, keyboard = if (keyboard == KeyboardKind.GROUPS) keyboard else KeyboardKind.BIG_JAMO,
         keyPreview = if (keyPreview == KeyPreview.OFF) KeyPreview.NEAR_FINGER else keyPreview,
         selectOn = SelectOn.RELEASE, holdMs = 0, scan = ScanMode.OFF,
     )
 
     val helperModeOn: Boolean
-        get() = orientation == ScreenOrientation.LANDSCAPE && keyboard == KeyboardKind.BIG_JAMO && keyPreview != KeyPreview.OFF &&
+        get() = orientation == ScreenOrientation.LANDSCAPE && keyboard != KeyboardKind.CHEONJIIN && keyPreview != KeyPreview.OFF &&
             selectOn == SelectOn.RELEASE && holdMs == 0 && scan == ScanMode.OFF
 
     /** Undoes [withHelperMode] (everything it changed goes back), and turns off reading the pointed key. */
