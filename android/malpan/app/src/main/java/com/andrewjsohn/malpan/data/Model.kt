@@ -108,6 +108,12 @@ data class Settings(
     val speakPointed: Boolean = false,
     /** Set while helper mode is on through "Try it": what to go back to. */
     val beforeHelper: HelperBackup? = null,
+    /** Look mode (camera): how many big boxes the screen is split into. Fewer boxes are easier to tell apart. */
+    val lookBoxes: Int = 2,
+    /** Show a 눈 (eye) button with the tabs, to open look mode. */
+    val lookButton: Boolean = false,
+    /** In look mode, say the box he is looking at when it holds a single choice. */
+    val lookSpeak: Boolean = false,
 ) {
     /** Helper mode, all at once: sideways, big letters, big preview, chosen on lift with no hold time, no scanning. */
     fun withHelperMode(): Settings = copy(

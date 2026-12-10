@@ -56,6 +56,11 @@ android {
         }
     }
 
+    // The face model is read straight from the APK, so it must not be compressed.
+    androidResources {
+        noCompress += "task"
+    }
+
     packaging {
         resources.excludes += "/META-INF/{AL2.0,LGPL2.1}"
     }
@@ -86,6 +91,11 @@ dependencies {
     implementation(libs.mlkit.translate)
     implementation(libs.mlkit.digital.ink)
     implementation(libs.kotlinx.coroutines.play.services)
+    // Look mode: the front camera finds the eyes on the phone itself (MediaPipe face landmarks); nothing is sent anywhere.
+    implementation(libs.androidx.camera.core)
+    implementation(libs.androidx.camera.camera2)
+    implementation(libs.androidx.camera.lifecycle)
+    implementation(libs.mediapipe.tasks.vision)
     debugImplementation(libs.androidx.compose.ui.tooling)
     debugImplementation(libs.androidx.compose.ui.test.manifest)
 

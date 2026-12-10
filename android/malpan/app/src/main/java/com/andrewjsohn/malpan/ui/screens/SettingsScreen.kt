@@ -48,6 +48,7 @@ class SettingsActions(
     val download: () -> Unit = {},
     val openVoiceSettings: () -> Unit = {},
     val managePhrases: () -> Unit = {},
+    val startLook: () -> Unit = {},
     val clearHistory: () -> Unit = {},
     val close: () -> Unit = {},
 )
@@ -160,6 +161,27 @@ fun SettingsScreen(
                 if (s.scan != ScanMode.OFF) {
                     Text("Scanning is on, so pointing is off. Turn Scanning off below to point.", color = p.danger, fontSize = 15.sp)
                 }
+            }
+
+            Section("눈으로 고르기 · Look to choose (camera, test)") {
+                Text(
+                    "For when pointing is too hard: the front camera follows where he looks. The screen is split into a " +
+                        "few huge boxes and the one he looks at lights up. When he squeezes your hand, press ✓ (on " +
+                        "screen, a Bluetooth switch or camera-shutter remote, or volume up); that box opens, until one " +
+                        "letter is left. Volume down steps back. First, a short calibration: he looks at each box in " +
+                        "turn while you press ✓.",
+                    color = p.textDim, fontSize = 15.sp,
+                )
+                Label("칸 수 · Number of boxes (fewer = easier to tell apart, more = fewer steps)")
+                Choice(listOf("2칸 · 2 (easiest)" to 2, "3칸 · 3" to 3, "4칸 · 4" to 4, "6칸 · 6" to 6), s.lookBoxes) { v -> set { it.copy(lookBoxes = v) } }
+                Toggle("탭 옆에 '눈' 버튼 · Show the 눈 (look) button with the tabs", s.lookButton) { v -> set { it.copy(lookButton = v) } }
+                Toggle("보는 칸 읽어 주기 · Say the box he looks at (when it holds one choice)", s.lookSpeak) { v -> set { it.copy(lookSpeak = v) } }
+                BigButton("눈으로 고르기 시작 · Start look mode", p.speak, p.speakText, Modifier.fillMaxWidth().heightIn(min = 64.dp), onClick = actions.startLook)
+                Text(
+                    "Set the phone up sideways on a stand, about an arm's length away and straight in front of his eyes, " +
+                        "with his face lit and upright to the camera. Pictures stay on the phone and are never saved.",
+                    color = p.textDim, fontSize = 14.sp,
+                )
             }
 
             Section("누르기 · Touch (for weak fingers)") {

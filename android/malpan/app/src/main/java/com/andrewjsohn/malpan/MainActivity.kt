@@ -12,6 +12,9 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import com.andrewjsohn.malpan.data.ScanMode
 import com.andrewjsohn.malpan.data.ScreenOrientation
+import android.content.res.Configuration
+import androidx.compose.ui.platform.LocalConfiguration
+import com.andrewjsohn.malpan.ui.LookSignal
 import com.andrewjsohn.malpan.ui.MainViewModel
 import com.andrewjsohn.malpan.ui.MalpanApp
 import com.andrewjsohn.malpan.ui.Overlay
@@ -28,7 +31,17 @@ class MainActivity : ComponentActivity() {
         setContent {
             val data by vm.data.collectAsState()
             val orientation = data.settings.orientation
-            LaunchedEffect(orientation) { requestedOrientation = orientation.forActivity() }
+            val overlay by vm.overlay.collectAsState()
+            val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+            LaunchedEffect(orientation, overlay, landscape) {
+                requestedOrientation = when {
+                    overlay != Overlay.LOOK -> orientation.forActivity()
+                    // Look mode is sideways, and once sideways it stays that way round: the calibration belongs to
+                    // how the camera sees him.
+                    landscape -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
+                    else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+                }
+            }
             MalpanApp(vm)
         }
     }
@@ -47,6 +60,19 @@ class MainActivity : ComponentActivity() {
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val s = vm.settings
+        // Look mode: a switch, a Bluetooth camera-shutter remote (it sends volume up) or the volume buttons are the
+        // helper's ✓; volume down steps back.
+        if (vm.overlay.value == Overlay.LOOK) {
+            val signal = when (event.keyCode) {
+                in SWITCH_KEYS, KeyEvent.KEYCODE_VOLUME_UP, KeyEvent.KEYCODE_CAMERA -> LookSignal.CONFIRM
+                KeyEvent.KEYCODE_VOLUME_DOWN -> LookSignal.BACK
+                else -> null
+            }
+            if (signal != null) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) vm.lookSignal(signal)
+                return true
+            }
+        }
         // Only where something is listening for the signal, so volume and Enter keep working elsewhere.
         if (s.scan != ScanMode.OFF && vm.overlay.value == Overlay.NONE && vm.tab.value != Tab.DRAW) {
             val switchKey = s.switchKeys && event.keyCode in SWITCH_KEYS

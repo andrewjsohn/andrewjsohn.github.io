@@ -28,6 +28,7 @@ import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -45,6 +46,7 @@ import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.ime
 import androidx.compose.runtime.movableContentOf
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.LaunchedEffect
@@ -58,6 +60,14 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.andrewjsohn.malpan.data.KeyPreview
+import com.andrewjsohn.malpan.gaze.LocalGazeSource
+import com.andrewjsohn.malpan.gaze.LookController
+import com.andrewjsohn.malpan.gaze.LookItem
+import com.andrewjsohn.malpan.gaze.LookNav
+import com.andrewjsohn.malpan.gaze.LookPage
+import com.andrewjsohn.malpan.ui.screens.LookActions
+import com.andrewjsohn.malpan.ui.screens.LookCamera
+import com.andrewjsohn.malpan.ui.screens.LookScreen
 import com.andrewjsohn.malpan.ui.components.KeyPreviewLayer
 import com.andrewjsohn.malpan.ui.components.KeyPreviewState
 import com.andrewjsohn.malpan.ui.components.LocalKeyPreview
@@ -161,6 +171,7 @@ fun MalpanApp(vm: MainViewModel) {
                 Overlay.EDIT -> EditOverlay(vm)
                 Overlay.SHOW -> ShowOverlay(vm)
                 Overlay.SETTINGS -> SettingsOverlay(vm)
+                Overlay.LOOK -> LookOverlay(vm)
                 Overlay.PHRASES_MANAGER -> PhraseManager(
                     data.categories,
                     PhraseManagerActions(
@@ -213,6 +224,7 @@ private fun MainScreen(vm: MainViewModel) {
     if (s.speakPointed) PointedSpeech(previewState, vm::speakPointed)
     // The tab's content is moved, not rebuilt, when the phone turns: half-written handwriting, text typed on the
     // Listen screen and a running microphone all survive the switch between the two layouts.
+    val onLook: (() -> Unit)? = if (s.lookButton) ({ vm.open(Overlay.LOOK) }) else null
     val tabContent = remember(vm) {
         movableContentOf { t: Tab, a: Access, w: Boolean -> TabContent(vm, t, a, w) }
     }
@@ -227,7 +239,7 @@ private fun MainScreen(vm: MainViewModel) {
                 // The on-screen keyboard (typing on the Listen screen) only squeezes the tab's content, not the
                 // tabs and the message beside it.
                 Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))) {
-                    TabRail(tab, access, vm::setTab) { vm.open(Overlay.SETTINGS) }
+                    TabRail(tab, access, vm::setTab, onLook) { vm.open(Overlay.SETTINGS) }
                     Panel(Modifier.width(panelWidth), side = true)
                     Box(Modifier.weight(1f).fillMaxHeight().imePadding().padding(6.dp)) { tabContent(tab, access, true) }
                 }
@@ -235,7 +247,7 @@ private fun MainScreen(vm: MainViewModel) {
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                     Panel(Modifier, side = false)
                     Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) { tabContent(tab, access, false) }
-                    TabBar(tab, access, vm::setTab) { vm.open(Overlay.SETTINGS) }
+                    TabBar(tab, access, vm::setTab, onLook) { vm.open(Overlay.SETTINGS) }
                 }
             }
             KeyPreviewLayer(previewState, s.keyPreview, panelRect)
@@ -375,7 +387,7 @@ private fun ListenTab(vm: MainViewModel, access: Access, wide: Boolean) {
 }
 
 @Composable
-private fun TabBar(tab: Tab, access: Access, onTab: (Tab) -> Unit, onSettings: () -> Unit) {
+private fun TabBar(tab: Tab, access: Access, onTab: (Tab) -> Unit, onLook: (() -> Unit)?, onSettings: () -> Unit) {
     val p = LocalPalette.current
     Row(
         Modifier.fillMaxWidth().height(74.dp).background(p.panel).padding(horizontal = 6.dp, vertical = 6.dp),
@@ -386,13 +398,14 @@ private fun TabBar(tab: Tab, access: Access, onTab: (Tab) -> Unit, onSettings: (
         TabItem(Icons.Filled.Forum, "문장", tab == Tab.PHRASES, access, Modifier.weight(1f)) { onTab(Tab.PHRASES) }
         TabItem(Icons.Filled.LocalHospital, "통증", tab == Tab.PAIN, access, Modifier.weight(1f)) { onTab(Tab.PAIN) }
         TabItem(Icons.Filled.Hearing, "듣기", tab == Tab.LISTEN, access, Modifier.weight(1f)) { onTab(Tab.LISTEN) }
+        if (onLook != null) TabItem(Icons.Filled.Visibility, "눈", false, access, Modifier.weight(0.7f), onClick = onLook)
         TabItem(Icons.Filled.Settings, "설정", false, access, Modifier.weight(0.7f), onClick = onSettings)
     }
 }
 
 /** The tabs as a column down the left edge, for a sideways screen. */
 @Composable
-private fun TabRail(tab: Tab, access: Access, onTab: (Tab) -> Unit, onSettings: () -> Unit) {
+private fun TabRail(tab: Tab, access: Access, onTab: (Tab) -> Unit, onLook: (() -> Unit)?, onSettings: () -> Unit) {
     val p = LocalPalette.current
     Column(
         Modifier.fillMaxHeight().width(70.dp).background(p.panel).padding(horizontal = 4.dp, vertical = 5.dp),
@@ -403,6 +416,7 @@ private fun TabRail(tab: Tab, access: Access, onTab: (Tab) -> Unit, onSettings: 
         TabItem(Icons.Filled.Forum, "문장", tab == Tab.PHRASES, access, Modifier.weight(1f)) { onTab(Tab.PHRASES) }
         TabItem(Icons.Filled.LocalHospital, "통증", tab == Tab.PAIN, access, Modifier.weight(1f)) { onTab(Tab.PAIN) }
         TabItem(Icons.Filled.Hearing, "듣기", tab == Tab.LISTEN, access, Modifier.weight(1f)) { onTab(Tab.LISTEN) }
+        if (onLook != null) TabItem(Icons.Filled.Visibility, "눈", false, access, Modifier.weight(0.8f), onClick = onLook)
         TabItem(Icons.Filled.Settings, "설정", false, access, Modifier.weight(0.8f), onClick = onSettings)
     }
 }
@@ -483,7 +497,98 @@ private fun SettingsOverlay(vm: MainViewModel) {
                 }
             },
             managePhrases = { vm.open(Overlay.PHRASES_MANAGER) },
+            startLook = { vm.open(Overlay.LOOK) },
             clearHistory = vm::clearHistory,
+            close = vm::close,
+        ),
+    )
+}
+
+/**
+ * Look mode, wired up: the camera's readings go to the calibration and box-following logic, the helper's ✓ (on
+ * screen, a switch, or a volume key) opens the lit box, and what is chosen is typed into the message.
+ */
+@Composable
+private fun LookOverlay(vm: MainViewModel) {
+    val context = LocalContext.current
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val data by vm.data.collectAsState()
+    val s = data.settings
+    val message by vm.message.collectAsState()
+    val suggestions by vm.suggestions.collectAsState()
+    val makeSource = LocalGazeSource.current
+    val source = remember { makeSource(context) }
+    fun granted() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    var permitted by remember { mutableStateOf(!source.needsCameraPermission || granted()) }
+    var denied by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        permitted = ok
+        denied = !ok
+    }
+    DisposableEffect(source, permitted) {
+        if (permitted) source.start(owner)
+        onDispose { source.stop() }
+    }
+    val error by source.error.collectAsState()
+
+    val boxes = s.lookBoxes.takeIf { it in LookController.CHOICES } ?: 2
+    val rotation = LocalView.current.display?.rotation ?: 0
+    val key = "$boxes/$rotation"
+    val controller = remember(key) { LookController(boxes, vm.lookModels[key]) }
+    val model = controller.model
+    LaunchedEffect(key, model) { if (model != null) vm.lookModels[key] = model }
+    val nav = remember(boxes) { LookNav(boxes).also { it.show(LookPage.CONSONANTS, vm.suggestions.value) } }
+    // New suggested words show up once the board is back at the top.
+    LaunchedEffect(nav, suggestions) { if (!nav.deep) nav.show(nav.page, suggestions) }
+    LaunchedEffect(source, controller) { source.readings.collect { controller.onReading(it) } }
+
+    fun choose(item: LookItem) {
+        val page = nav.page
+        when (item.kind) {
+            LookItem.Kind.CONSONANT -> { vm.typeJamo(item.value[0]); nav.show(LookPage.VOWELS, vm.suggestions.value) }
+            LookItem.Kind.VOWEL -> { vm.typeJamo(item.value[0]); nav.show(LookPage.CONSONANTS, vm.suggestions.value) }
+            LookItem.Kind.WORD -> { vm.chooseSuggestion(item.value); nav.show(LookPage.CONSONANTS, vm.suggestions.value) }
+            LookItem.Kind.SPACE -> { vm.space(); nav.show(LookPage.CONSONANTS, vm.suggestions.value) }
+            LookItem.Kind.QUESTION -> { vm.type("?"); nav.show(LookPage.CONSONANTS, vm.suggestions.value) }
+            LookItem.Kind.BACKSPACE -> { vm.backspace(); nav.show(page, vm.suggestions.value) }
+            LookItem.Kind.FLIP -> nav.show(if (page == LookPage.CONSONANTS) LookPage.VOWELS else LookPage.CONSONANTS, vm.suggestions.value)
+            LookItem.Kind.SPEAK -> { vm.speak(); nav.top() }
+        }
+    }
+    fun open(z: Int) { nav.open(z)?.let(::choose) }
+    fun confirm() {
+        if (!permitted || error != null) return
+        controller.confirm()?.let(::open)
+    }
+    fun back() {
+        if (controller.phase == LookController.Phase.CALIBRATE) controller.redoStep() else nav.back()
+    }
+    // Always the latest handler (camera state changes), with one collector for the life of the screen.
+    val onSignal by rememberUpdatedState<(LookSignal) -> Unit>({ if (it == LookSignal.CONFIRM) confirm() else back() })
+    LaunchedEffect(Unit) { vm.lookSignals.collect { onSignal(it) } }
+    // Optionally say the box he is looking at, when it holds a single choice.
+    val lit = controller.looked?.let { nav.groups.getOrNull(it) }?.singleOrNull()
+    LaunchedEffect(lit?.id, lit?.label, s.lookSpeak) {
+        if (!s.lookSpeak || lit == null) return@LaunchedEffect
+        delay(250)
+        vm.speakPointed(if (lit.label.any { it in '가'..'힣' || it in 'ㄱ'..'ㅣ' } && lit.kind != LookItem.Kind.FLIP) lit.label else lit.sub)
+    }
+
+    LookScreen(
+        c = controller,
+        groups = nav.groups,
+        deep = nav.deep,
+        message = message.display,
+        camera = LookCamera(permitted, denied, error),
+        actions = LookActions(
+            confirm = ::confirm,
+            open = { if (controller.phase == LookController.Phase.READY) open(it) },
+            back = ::back,
+            undo = vm::undo,
+            recalibrate = controller::recalibrate,
+            start = controller::start,
+            setBoxes = { n -> vm.updateSettings { it.copy(lookBoxes = n) } },
+            askCamera = { ask.launch(Manifest.permission.CAMERA) },
             close = vm::close,
         ),
     )

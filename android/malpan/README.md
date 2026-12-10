@@ -49,6 +49,27 @@ Turning the phone keeps what was typed, a half-drawn letter, and a running micro
 Letters keep their size when the app is left and opened again: key labels are sized once for each key's size and
 font, instead of being re-measured every time the app comes back.
 
+## Look to choose (camera test, Settings → 눈으로 고르기)
+
+For when pointing is too hard. The front camera follows where he looks, and the screen is split into a few **huge
+boxes** (2 by default: left and right). The box he looks at lights up with a thick yellow frame. When he squeezes
+your hand, press **✓**, and that box opens into smaller groups, until one letter is left and is typed. After a
+consonant the board turns to vowels, and back again, just like the big keyboard. Suggested words, space, delete, ?,
+and speak are on the board too.
+
+- **Confirm without touching the phone:** a Bluetooth switch, or a cheap Bluetooth camera-shutter remote (it sends
+  volume up), or the phone's volume buttons: up = ✓, down = back. Tapping a box also opens it.
+- **Calibration first (about a minute):** each box turns yellow in turn. Have him look at it and press ✓; about a
+  second of his gaze is recorded. It goes round twice, then shows how well his looks can be told apart. Above 90 %
+  is good. If it is low, use fewer boxes, light his face, or move the phone straight in front of his eyes.
+- **Boxes:** 2 is the most reliable but takes the most steps (about 5 per letter). 3, 4 or 6 boxes need fewer steps
+  (about 4, 3 and 3) but need steadier gaze. Common letters (ㅇ, ㄱ, ㅏ…) take fewer steps than rare ones.
+- **Set-up:** the phone sideways on a stand about an arm's length away, straight in front of his face, with his
+  face upright to the camera and lit from the front. If he or the phone moves, the Recalibrate button turns yellow.
+- The calibration is kept until the app is closed. Look mode stays the same way round while it is open.
+- Everything runs on the phone (MediaPipe face landmarks, Apache 2.0). Camera pictures are never saved or sent.
+  This is a test: phone-camera gaze is much rougher than a dedicated eye tracker.
+
 ## Made for weak fingers (Settings → 누르기 / 스캔)
 
 - **The whole keyboard is the target.** There are no dead gaps: a touch between keys goes to the nearest one.

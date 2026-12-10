@@ -7,6 +7,10 @@
     <!-- Listen screen: staff speak and the patient reads it in Korean. Asked for only when the microphone is tapped. -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
 
+    <!-- Look mode only: the front camera finds where his eyes point, on the phone. Asked for when look mode opens. -->
+    <uses-permission android:name="android.permission.CAMERA" />
+    <uses-feature android:name="android.hardware.camera.front" android:required="false" />
+
     <queries>
         <intent>
             <action android:name="android.speech.RecognitionService" />

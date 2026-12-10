@@ -22,6 +22,7 @@ import com.andrewjsohn.malpan.hangul.Message
 import com.andrewjsohn.malpan.speech.Speaker
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.delay
+import com.andrewjsohn.malpan.gaze.GazeModel
 import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.SharedFlow
@@ -32,7 +33,10 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 enum class Tab { LETTERS, DRAW, PHRASES, PAIN, LISTEN }
-enum class Overlay { NONE, EDIT, SHOW, SETTINGS, PHRASES_MANAGER }
+enum class Overlay { NONE, EDIT, SHOW, SETTINGS, PHRASES_MANAGER, LOOK }
+
+/** The helper's buttons in look mode: ✓ (a switch, volume up, or the on-screen button) and back (volume down). */
+enum class LookSignal { CONFIRM, BACK }
 
 /** Pages of the big-letter keyboard. */
 enum class JamoPage { CONSONANTS, DOUBLES, VOWELS, MORE_VOWELS, NUMBERS }
@@ -156,6 +160,15 @@ class MainViewModel(
     /** A press of a Bluetooth/USB switch (or volume key), for scanning. */
     private val _signals = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
     val signals: SharedFlow<Unit> = _signals
+
+    private val _lookSignals = MutableSharedFlow<LookSignal>(extraBufferCapacity = 4)
+    val lookSignals: SharedFlow<LookSignal> = _lookSignals
+
+    /**
+     * Look-mode calibrations made since the app started, by number of boxes and screen rotation. Kept only in memory:
+     * from one day to the next he lies differently, so it is done again.
+     */
+    val lookModels = HashMap<String, GazeModel>()
 
     /** Hand-written English for the message, when it came from a phrase or the pain screen. */
     private var knownEnglish: Pair<String, String>? = null
@@ -536,6 +549,8 @@ class MainViewModel(
     fun close() { _overlay.value = Overlay.NONE }
 
     fun signal() { _signals.tryEmit(Unit) }
+
+    fun lookSignal(s: LookSignal) { _lookSignals.tryEmit(s) }
 
     fun updateSettings(f: (Settings) -> Settings) {
         val before = settings
