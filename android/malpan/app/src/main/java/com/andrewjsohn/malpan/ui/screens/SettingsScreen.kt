@@ -1,0 +1,271 @@
+package com.andrewjsohn.malpan.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.safeDrawingPadding
+import androidx.compose.foundation.lazy.LazyColumn
+import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.material3.Switch
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.andrewjsohn.malpan.data.KeyboardKind
+import com.andrewjsohn.malpan.data.ScanMode
+import com.andrewjsohn.malpan.data.SelectOn
+import com.andrewjsohn.malpan.data.Settings
+import com.andrewjsohn.malpan.ui.PacksUi
+import com.andrewjsohn.malpan.ui.theme.LocalPalette
+
+class SettingsActions(
+    val update: ((Settings) -> Settings) -> Unit = {},
+    val download: () -> Unit = {},
+    val openVoiceSettings: () -> Unit = {},
+    val managePhrases: () -> Unit = {},
+    val clearHistory: () -> Unit = {},
+    val close: () -> Unit = {},
+)
+
+/** Settings, for the family or carer. Every choice is a row of big buttons. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+fun SettingsScreen(
+    s: Settings,
+    packs: PacksUi,
+    koreanVoice: Boolean,
+    staffVoice: Boolean,
+    languages: List<Pair<String, String>>,
+    actions: SettingsActions,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalPalette.current
+    val set = actions.update
+    var pickLanguage by remember { mutableStateOf(false) }
+    val staffName = languages.firstOrNull { it.first == s.staffLanguage }?.second ?: s.staffLanguage
+
+    Column(modifier.fillMaxSize().background(p.bg).safeDrawingPadding()) {
+        Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
+            Text("설정 · Settings", color = p.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
+            BigButton("닫기 · Close", p.selected, p.selectedText, Modifier.heightIn(min = 56.dp), onClick = actions.close)
+        }
+        Column(
+            Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 24.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp),
+        ) {
+            Section("언어팩 · Language packs") {
+                Status("번역 (한국어 ↔ $staffName) · Translation", packs.translation)
+                Status("손글씨 (한국어) · Handwriting", packs.handwriting)
+                Status("한국어 목소리 · Korean voice", koreanVoice)
+                Status("$staffName voice", staffVoice)
+                Text(
+                    "All translation and handwriting run on this phone. Packs download once (about 30 MB + 20 MB), then work offline.",
+                    color = p.textDim, fontSize = 15.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BigButton(
+                        if (packs.downloading) "받는 중… · Downloading" else "언어팩 받기 · Download",
+                        p.speak, p.speakText, Modifier.weight(1f).heightIn(min = 60.dp), enabled = !packs.downloading,
+                        onClick = actions.download,
+                    )
+                    BigButton("목소리 설정 · Voices", p.action, p.actionText, Modifier.weight(1f).heightIn(min = 60.dp), onClick = actions.openVoiceSettings)
+                }
+                if (packs.failed) Text("받지 못했어요. 인터넷 연결을 확인하세요 · Download failed, check the connection.", color = p.danger, fontSize = 16.sp)
+            }
+
+            Section("직원 언어 · Staff language") {
+                BigButton("$staffName  (바꾸기 · change)", p.key, p.keyText, Modifier.fillMaxWidth().heightIn(min = 60.dp)) { pickLanguage = true }
+            }
+
+            Section("글자판 · Letter keyboard") {
+                Choice(
+                    listOf("천지인 (12 keys)" to KeyboardKind.CHEONJIIN, "큰 글자 (all letters)" to KeyboardKind.BIG_JAMO),
+                    s.keyboard,
+                ) { v -> set { it.copy(keyboard = v) } }
+                Toggle("큰 글자판: 자음/모음 자동 전환 · Flip consonants/vowels automatically", s.autoFlip) { v -> set { it.copy(autoFlip = v) } }
+            }
+
+            Section("누르기 · Touch (for weak fingers)") {
+                Label("언제 고를까요? · Choose a key when the finger…")
+                Choice(listOf("뗄 때 · lifts (slide to fix)" to SelectOn.RELEASE, "닿을 때 · touches" to SelectOn.PRESS), s.selectOn) { v ->
+                    set { it.copy(selectOn = v) }
+                }
+                Label("누르고 있어야 하는 시간 · Hold time before a key counts")
+                Choice(listOf("없음 off" to 0, "0.3초" to 300, "0.6초" to 600, "1초" to 1000, "1.5초" to 1500), s.holdMs) { v -> set { it.copy(holdMs = v) } }
+                Label("떨림 방지: 다시 누름 무시 · Ignore repeat touches for")
+                Choice(listOf("없음" to 0, "0.2초" to 200, "0.35초" to 350, "0.6초" to 600, "1초" to 1000), s.repeatGuardMs) { v ->
+                    set { it.copy(repeatGuardMs = v) }
+                }
+                Toggle("진동 · Vibrate on each key", s.haptics) { v -> set { it.copy(haptics = v) } }
+            }
+
+            Section("스캔 · Scanning (one-signal access)") {
+                Text(
+                    "Keys light up in turn; touch anywhere (or press a switch) to pick. Step mode: swipe to move, tap to pick.",
+                    color = p.textDim, fontSize = 15.sp,
+                )
+                Choice(listOf("끔 off" to ScanMode.OFF, "자동 auto" to ScanMode.AUTO, "한 칸씩 step" to ScanMode.STEP), s.scan) { v ->
+                    set { it.copy(scan = v) }
+                }
+                Label("속도 · Speed")
+                Choice(listOf("0.8초" to 800, "1.2초" to 1200, "1.5초" to 1500, "2초" to 2000, "3초" to 3000), s.scanMs) { v -> set { it.copy(scanMs = v) } }
+                Toggle("스위치·키보드 (Space/Enter) · Bluetooth switch", s.switchKeys) { v -> set { it.copy(switchKeys = v) } }
+                Toggle("볼륨 버튼 · Volume buttons", s.volumeKeys) { v -> set { it.copy(volumeKeys = v) } }
+            }
+
+            Section("화면 · Display") {
+                Label("글 크기 · Message text size")
+                Choice(listOf("작게" to 0.85f, "보통" to 1f, "크게" to 1.2f, "아주 크게" to 1.45f), s.messageScale) { v -> set { it.copy(messageScale = v) } }
+                Toggle("어두운 화면 · Dark screen", s.dark) { v -> set { it.copy(dark = v) } }
+                Toggle("화면 켜 두기 · Keep screen on", s.keepScreenOn) { v -> set { it.copy(keepScreenOn = v) } }
+            }
+
+            Section("소리 · Sound") {
+                Toggle("문장을 누르면 바로 말하기 · Speak a phrase as soon as it's tapped", s.phraseSpeaksNow) { v ->
+                    set { it.copy(phraseSpeaksNow = v) }
+                }
+                Toggle("누른 글자 읽어 주기 · Read each letter aloud in Korean", s.speakKeys) { v -> set { it.copy(speakKeys = v) } }
+                Label("말 속도 · Speech speed")
+                Choice(listOf("느리게" to 0.7f, "조금 느리게" to 0.9f, "보통" to 1.0f, "빠르게" to 1.2f), s.speechRate) { v -> set { it.copy(speechRate = v) } }
+            }
+
+            Section("손글씨 · Handwriting") {
+                Label("손을 떼고 기다리는 시간 · Wait after writing before reading")
+                Choice(listOf("0.6초" to 600, "0.9초" to 900, "1.3초" to 1300, "2초" to 2000), s.inkPauseMs) { v -> set { it.copy(inkPauseMs = v) } }
+            }
+
+            Section("문장 · Phrases") {
+                BigButton("문장 관리 (추가·순서·삭제) · Edit phrases", p.key, p.keyText, Modifier.fillMaxWidth().heightIn(min = 60.dp), onClick = actions.managePhrases)
+                BigButton("최근 기록 지우기 · Clear recent", p.action, p.actionText, Modifier.fillMaxWidth().heightIn(min = 56.dp), onClick = actions.clearHistory)
+            }
+
+            Section("도움말 · Tips") {
+                Text(
+                    """
+                    • Hold the phone close to his hand, or prop it on the bed table. Bigger keys: use 천지인 (12 keys).
+                    • If tapping lands on the wrong key, keep "lifts" on: he can slide to the right key before lifting.
+                    • If his finger shakes or taps twice, raise "Ignore repeat touches" or add a hold time.
+                    • If pointing is too hard, turn on Scanning: any touch anywhere picks the lit key. A Bluetooth
+                      button switch can be paired as a keyboard and used instead.
+                    • Ask the speech-language pathologist about Switch Access or eye-gaze if touch stops working.
+                    • To stop the app being closed by accident: Android Settings → Security → App pinning.
+                    • This app does not replace a medical interpreter for consent, diagnosis or other important talks.
+                    """.trimIndent(),
+                    color = p.text, fontSize = 16.sp, lineHeight = 23.sp,
+                )
+            }
+        }
+    }
+
+    if (pickLanguage) {
+        AlertDialog(
+            onDismissRequest = { pickLanguage = false },
+            confirmButton = { TextButton(onClick = { pickLanguage = false }) { Text("Cancel") } },
+            title = { Text("Staff language") },
+            text = {
+                LazyColumn(Modifier.heightIn(max = 420.dp)) {
+                    items(languages) { (code, name) ->
+                        Text(
+                            name,
+                            fontSize = 20.sp,
+                            fontWeight = if (code == s.staffLanguage) FontWeight.Bold else FontWeight.Normal,
+                            modifier = Modifier.fillMaxWidth().clickable {
+                                set { it.copy(staffLanguage = code) }
+                                pickLanguage = false
+                            }.padding(vertical = 10.dp),
+                        )
+                    }
+                }
+            },
+        )
+    }
+}
+
+@Composable
+private fun Section(title: String, content: @Composable () -> Unit) {
+    val p = LocalPalette.current
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(16.dp))
+            .background(p.panel)
+            .padding(14.dp),
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+    ) {
+        Text(title, color = p.text, fontSize = 21.sp, fontWeight = FontWeight.Bold)
+        content()
+    }
+}
+
+@Composable
+private fun Label(text: String) = Text(text, color = LocalPalette.current.textDim, fontSize = 16.sp)
+
+@Composable
+private fun Status(label: String, ok: Boolean?) {
+    val p = LocalPalette.current
+    Row(verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            when (ok) { true -> "✓"; false -> "✗"; null -> "…" },
+            color = when (ok) { true -> p.speak; false -> p.danger; null -> p.textDim },
+            fontSize = 22.sp, fontWeight = FontWeight.Bold, modifier = Modifier.padding(end = 10.dp),
+        )
+        Text(label, color = p.text, fontSize = 17.sp)
+    }
+}
+
+@Composable
+private fun Toggle(label: String, value: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier.fillMaxWidth().clickable { onChange(!value) }.heightIn(min = 56.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, color = LocalPalette.current.text, fontSize = 17.sp, modifier = Modifier.weight(1f).padding(end = 8.dp))
+        Switch(checked = value, onCheckedChange = onChange)
+    }
+}
+
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun <T> Choice(options: List<Pair<String, T>>, value: T, onChoose: (T) -> Unit) {
+    val p = LocalPalette.current
+    FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+        options.forEach { (label, v) ->
+            val on = v == value
+            Box(
+                Modifier
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(if (on) p.selected else p.key)
+                    .border(2.dp, if (on) p.selected else p.border.copy(alpha = 0.5f), RoundedCornerShape(12.dp))
+                    .clickable { onChoose(v) }
+                    .heightIn(min = 52.dp)
+                    .padding(horizontal = 14.dp, vertical = 10.dp),
+                contentAlignment = Alignment.Center,
+            ) {
+                Text(label, color = if (on) p.selectedText else p.keyText, fontSize = 17.sp, fontWeight = FontWeight.SemiBold)
+            }
+        }
+    }
+}

@@ -1,0 +1,46 @@
+package com.andrewjsohn.malpan
+
+import android.os.Bundle
+import android.view.KeyEvent
+import androidx.activity.ComponentActivity
+import androidx.activity.compose.setContent
+import androidx.activity.enableEdgeToEdge
+import androidx.activity.viewModels
+import com.andrewjsohn.malpan.data.ScanMode
+import com.andrewjsohn.malpan.ui.MainViewModel
+import com.andrewjsohn.malpan.ui.MalpanApp
+import com.andrewjsohn.malpan.ui.Overlay
+
+class MainActivity : ComponentActivity() {
+    private val vm: MainViewModel by viewModels()
+
+    override fun onCreate(savedInstanceState: Bundle?) {
+        super.onCreate(savedInstanceState)
+        enableEdgeToEdge()
+        setContent { MalpanApp(vm) }
+    }
+
+    /**
+     * While scanning, a Bluetooth/USB switch (which pairs as a keyboard and sends Space or Enter) or, if turned on,
+     * a volume button is the "pick" signal.
+     */
+    override fun dispatchKeyEvent(event: KeyEvent): Boolean {
+        val s = vm.settings
+        if (s.scan != ScanMode.OFF && vm.overlay.value == Overlay.NONE) {
+            val switchKey = s.switchKeys && event.keyCode in SWITCH_KEYS
+            val volumeKey = s.volumeKeys && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
+            if (switchKey || volumeKey) {
+                if (event.action == KeyEvent.ACTION_DOWN && event.repeatCount == 0) vm.signal()
+                return true
+            }
+        }
+        return super.dispatchKeyEvent(event)
+    }
+
+    private companion object {
+        val SWITCH_KEYS = setOf(
+            KeyEvent.KEYCODE_SPACE, KeyEvent.KEYCODE_ENTER, KeyEvent.KEYCODE_NUMPAD_ENTER, KeyEvent.KEYCODE_DPAD_CENTER,
+            KeyEvent.KEYCODE_BUTTON_A, KeyEvent.KEYCODE_BUTTON_1, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE, KeyEvent.KEYCODE_HEADSETHOOK,
+        )
+    }
+}

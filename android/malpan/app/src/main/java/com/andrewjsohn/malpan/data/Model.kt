@@ -1,0 +1,78 @@
+package com.andrewjsohn.malpan.data
+
+import kotlinx.serialization.Serializable
+
+/** A ready-made sentence: what the patient sees in Korean, and what staff hear in English. */
+@Serializable
+data class Phrase(val ko: String, val en: String = "")
+
+@Serializable
+data class Category(val id: String, val ko: String, val en: String, val phrases: List<Phrase>)
+
+/** How the 글자 (letters) keyboard is laid out. */
+@Serializable
+enum class KeyboardKind { CHEONJIIN, BIG_JAMO }
+
+/** When a key counts as chosen. */
+@Serializable
+enum class SelectOn {
+    /** As soon as the finger touches it. */
+    PRESS,
+
+    /** When the finger lifts, so a finger that lands on the wrong key can slide to the right one first. */
+    RELEASE,
+}
+
+/** Single-signal access for when pointing at a key is too hard. */
+@Serializable
+enum class ScanMode {
+    OFF,
+
+    /** Rows light up in turn; any touch (or switch press) picks the lit row, then the lit key. */
+    AUTO,
+
+    /** Nothing moves by itself: a swipe in any direction moves the light, a tap picks. */
+    STEP,
+}
+
+@Serializable
+data class Settings(
+    val keyboard: KeyboardKind = KeyboardKind.CHEONJIIN,
+    val selectOn: SelectOn = SelectOn.RELEASE,
+    /** How long a finger must rest on a key before it counts (0 = no wait). */
+    val holdMs: Int = 0,
+    /** Touches this soon after a key was chosen are ignored, so a shaky finger doesn't type twice. */
+    val repeatGuardMs: Int = 350,
+    val scan: ScanMode = ScanMode.OFF,
+    val scanMs: Int = 1500,
+    /** A Bluetooth or USB switch (or keyboard) sending Space/Enter acts as the scanning signal. */
+    val switchKeys: Boolean = true,
+    /** Volume buttons also act as the scanning signal. */
+    val volumeKeys: Boolean = false,
+    /** In the big-letter keyboard, flip between consonants and vowels automatically. */
+    val autoFlip: Boolean = true,
+    val messageScale: Float = 1f,
+    val keyScale: Float = 1f,
+    val speakKeys: Boolean = false,
+    val haptics: Boolean = true,
+    /** A tapped ready-made phrase is spoken to staff right away. */
+    val phraseSpeaksNow: Boolean = true,
+    /** Language staff speak (an ML Kit / BCP-47 code). */
+    val staffLanguage: String = "en",
+    val speechRate: Float = 0.9f,
+    val dark: Boolean = false,
+    val keepScreenOn: Boolean = true,
+    /** How long the finger must be off the drawing pad before handwriting is read. */
+    val inkPauseMs: Int = 900,
+)
+
+@Serializable
+data class AppData(
+    val settings: Settings = Settings(),
+    val categories: List<Category> = DefaultPhrases.categories,
+    /** Messages that were spoken, newest first. */
+    val history: List<Phrase> = emptyList(),
+    /** How often each word was used, to rank suggestions. */
+    val wordCounts: Map<String, Int> = emptyMap(),
+    val phrasesVersion: Int = DefaultPhrases.VERSION,
+)

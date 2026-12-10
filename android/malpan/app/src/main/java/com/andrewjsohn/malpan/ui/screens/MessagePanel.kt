@@ -1,0 +1,206 @@
+package com.andrewjsohn.malpan.ui.screens
+
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.Undo
+import androidx.compose.material.icons.automirrored.filled.VolumeUp
+import androidx.compose.material.icons.filled.DeleteSweep
+import androidx.compose.material.icons.filled.Edit
+import androidx.compose.material.icons.filled.Fullscreen
+import androidx.compose.material.icons.filled.StarBorder
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.role
+import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.SpanStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.buildAnnotatedString
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextDecoration
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.text.withStyle
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import com.andrewjsohn.malpan.hangul.Message
+import com.andrewjsohn.malpan.ui.TranslationUi
+import com.andrewjsohn.malpan.ui.theme.LocalPalette
+
+/** What the panel can do; kept separate from the view model so screenshot tests can draw it. */
+class PanelActions(
+    val undo: () -> Unit = {},
+    val edit: () -> Unit = {},
+    val clear: () -> Unit = {},
+    val save: () -> Unit = {},
+    val show: () -> Unit = {},
+    val speak: () -> Unit = {},
+    val openSettings: () -> Unit = {},
+)
+
+/**
+ * The message, always on screen: the Korean being written (the syllable still being composed is underlined in blue),
+ * the English staff will hear under it, and buttons to undo, edit, clear, save, show full screen and speak.
+ * Tapping the message opens the editor.
+ */
+@Composable
+fun MessagePanel(
+    message: Message,
+    translation: TranslationUi,
+    canUndo: Boolean,
+    scale: Float,
+    staffLanguageName: String,
+    actions: PanelActions,
+    modifier: Modifier = Modifier,
+) {
+    val p = LocalPalette.current
+    Column(
+        modifier
+            .fillMaxWidth()
+            .background(p.panel, RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp))
+            .padding(horizontal = 12.dp)
+            .padding(top = 6.dp, bottom = 8.dp),
+    ) {
+        // Korean message
+        val scroll = rememberScrollState()
+        LaunchedEffect(message.display) { scroll.scrollTo(scroll.maxValue) }
+        Box(
+            Modifier
+                .fillMaxWidth()
+                .heightIn(min = (86 * scale).dp, max = (150 * scale).dp)
+                .clip(RoundedCornerShape(14.dp))
+                .clickable(onClickLabel = "고치기 · Edit") { actions.edit() }
+                .testTag("message")
+                .verticalScroll(scroll)
+                .padding(vertical = 4.dp),
+        ) {
+            if (message.isEmpty) {
+                Text(
+                    "여기에 글이 나와요",
+                    color = p.textDim,
+                    fontSize = (34 * scale).sp,
+                    fontWeight = FontWeight.Medium,
+                )
+            } else {
+                val shown = buildAnnotatedString {
+                    append(message.text)
+                    withStyle(SpanStyle(color = p.composing, textDecoration = TextDecoration.Underline)) {
+                        append(message.composing)
+                    }
+                    if (message.cycleOpen) withStyle(SpanStyle(color = p.composing)) { append("▏") }
+                }
+                BasicText(
+                    shown,
+                    style = TextStyle(color = p.text, fontWeight = FontWeight.Bold, lineHeight = (48 * scale).sp),
+                    autoSize = TextAutoSize.StepBased(minFontSize = (26 * scale).sp, maxFontSize = (46 * scale).sp, stepSize = 2.sp),
+                    modifier = Modifier.fillMaxWidth().testTag("message-text"),
+                )
+            }
+        }
+
+        // What staff will hear
+        Row(
+            Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Text(
+                staffLanguageName,
+                color = p.panel,
+                fontSize = 13.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.background(p.textDim, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
+            )
+            Spacer(Modifier.width(8.dp))
+            val (text, dim) = when (translation.state) {
+                TranslationUi.State.EMPTY -> "Message for staff appears here" to true
+                TranslationUi.State.WORKING -> (translation.text.ifEmpty { "…" }) to true
+                TranslationUi.State.DONE -> translation.text to false
+                TranslationUi.State.PARTIAL -> translation.text + " …" to false
+                TranslationUi.State.NEEDS_PACK -> "번역 언어팩이 필요해요 (설정) · Translation pack needed" to true
+            }
+            Text(
+                text,
+                color = if (dim) p.textDim else p.text,
+                fontSize = (22 * scale).sp,
+                lineHeight = (26 * scale).sp,
+                fontWeight = if (dim) FontWeight.Normal else FontWeight.SemiBold,
+                maxLines = 3,
+                overflow = TextOverflow.Ellipsis,
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("translation")
+                    .then(if (translation.state == TranslationUi.State.NEEDS_PACK) Modifier.clickable { actions.openSettings() } else Modifier),
+            )
+        }
+
+        Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            PanelButton(Icons.AutoMirrored.Filled.Undo, "되돌리기", Modifier.weight(1f), enabled = canUndo, onClick = actions.undo)
+            PanelButton(Icons.Filled.Edit, "고치기", Modifier.weight(1f), onClick = actions.edit)
+            PanelButton(Icons.Filled.DeleteSweep, "새로", Modifier.weight(1f), enabled = !message.isEmpty, onClick = actions.clear)
+            PanelButton(Icons.Filled.StarBorder, "저장", Modifier.weight(1f), enabled = !message.isEmpty, onClick = actions.save)
+            PanelButton(Icons.Filled.Fullscreen, "보여주기", Modifier.weight(1f), enabled = !message.isEmpty, onClick = actions.show)
+            PanelButton(
+                Icons.AutoMirrored.Filled.VolumeUp, "말하기", Modifier.weight(1.7f),
+                enabled = !message.isEmpty, bg = p.speak, fg = p.speakText, onClick = actions.speak,
+            )
+        }
+    }
+}
+
+@Composable
+fun PanelButton(
+    icon: ImageVector,
+    label: String,
+    modifier: Modifier = Modifier,
+    enabled: Boolean = true,
+    bg: Color? = null,
+    fg: Color? = null,
+    onClick: () -> Unit,
+) {
+    val p = LocalPalette.current
+    val back = bg ?: p.action
+    val front = fg ?: p.actionText
+    Column(
+        modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (enabled) back else back.copy(alpha = 0.35f))
+            .border(1.dp, p.border.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
+            .clickable(enabled = enabled, onClick = onClick)
+            .semantics { role = Role.Button; contentDescription = label }
+            .testTag("panel:$label"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        val c = if (enabled) front else front.copy(alpha = 0.45f)
+        Icon(icon, null, tint = c, modifier = Modifier.size(28.dp))
+        Text(label, color = c, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+    }
+}

@@ -1,0 +1,506 @@
+package com.andrewjsohn.malpan.ui
+
+import android.app.Application
+import androidx.lifecycle.AndroidViewModel
+import androidx.lifecycle.viewModelScope
+import com.andrewjsohn.malpan.data.AppData
+import com.andrewjsohn.malpan.data.Category
+import com.andrewjsohn.malpan.data.DefaultPhrases
+import com.andrewjsohn.malpan.data.HandwritingReader
+import com.andrewjsohn.malpan.data.MachineTranslator
+import com.andrewjsohn.malpan.data.MessageTranslator
+import com.andrewjsohn.malpan.data.MlKitHandwriting
+import com.andrewjsohn.malpan.data.MlKitTranslator
+import com.andrewjsohn.malpan.data.Pain
+import com.andrewjsohn.malpan.data.Phrase
+import com.andrewjsohn.malpan.data.Predictor
+import com.andrewjsohn.malpan.data.Settings
+import com.andrewjsohn.malpan.data.Store
+import com.andrewjsohn.malpan.data.Stroke
+import com.andrewjsohn.malpan.hangul.Cheonjiin
+import com.andrewjsohn.malpan.hangul.Message
+import com.andrewjsohn.malpan.speech.Speaker
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.flow.MutableSharedFlow
+import kotlinx.coroutines.flow.MutableStateFlow
+import kotlinx.coroutines.flow.SharedFlow
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
+import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.launch
+import java.util.Locale
+
+enum class Tab { LETTERS, DRAW, PHRASES, PAIN, LISTEN }
+enum class Overlay { NONE, EDIT, SHOW, SETTINGS, PHRASES_MANAGER }
+
+/** Pages of the big-letter keyboard. */
+enum class JamoPage { CONSONANTS, DOUBLES, VOWELS, MORE_VOWELS, NUMBERS }
+
+/** What staff will read and hear for the current message. */
+data class TranslationUi(val text: String = "", val state: State = State.EMPTY) {
+    enum class State { EMPTY, WORKING, DONE, PARTIAL, NEEDS_PACK }
+}
+
+data class PainUi(val step: Int = 0, val part: Pain.Part? = null, val level: Int? = null, val kind: Pain.Kind? = null)
+
+data class InkUi(val candidates: List<String> = emptyList(), val reading: Boolean = false)
+
+data class ListenUi(
+    val listening: Boolean = false,
+    val heard: String = "",
+    val korean: String = "",
+    val error: String = "",
+    /** Language being listened to: staff language, or "ko" for family speaking Korean. */
+    val language: String = "en",
+)
+
+/** Language packs on the phone, for Settings and the first-run banner. */
+data class PacksUi(
+    val translation: Boolean? = null,
+    val handwriting: Boolean? = null,
+    val downloading: Boolean = false,
+    val failed: Boolean = false,
+)
+
+/** Something the UI must do: speak, buzz. Speech goes through [Voice] so tests can listen in. */
+interface Voice {
+    fun speak(text: String, locale: Locale)
+    fun stop()
+    fun setRate(rate: Float)
+    fun hasVoice(locale: Locale): Boolean
+}
+
+class SpeakerVoice(private val speaker: Speaker) : Voice {
+    override fun speak(text: String, locale: Locale) = speaker.speak(text, locale)
+    override fun stop() = speaker.stop()
+    override fun setRate(rate: Float) = speaker.setRate(rate)
+    override fun hasVoice(locale: Locale) = speaker.hasVoice(locale)
+}
+
+class MainViewModel(
+    app: Application,
+    private val store: Store,
+    private val voice: Voice,
+    machine: MachineTranslator,
+    private val handwriting: HandwritingReader,
+) : AndroidViewModel(app) {
+
+    /** Production wiring; tests use the main constructor with fakes. */
+    constructor(app: Application) : this(app, Store(app), SpeakerVoice(Speaker(app)), MlKitTranslator(), MlKitHandwriting())
+
+    private val machineTranslator = machine
+    private val translator = MessageTranslator(machine)
+    private val predictor = Predictor()
+
+    private val _data = MutableStateFlow(store.loadBlocking().let(::migrate))
+    val data: StateFlow<AppData> = _data.asStateFlow()
+    val settings: Settings get() = _data.value.settings
+
+    private val _message = MutableStateFlow(Message())
+    val message: StateFlow<Message> = _message.asStateFlow()
+    private val undoStack = ArrayDeque<Message>()
+    private val redoStack = ArrayDeque<Message>()
+    private val _canUndo = MutableStateFlow(false)
+    val canUndo: StateFlow<Boolean> = _canUndo.asStateFlow()
+    private val _canRedo = MutableStateFlow(false)
+    val canRedo: StateFlow<Boolean> = _canRedo.asStateFlow()
+
+    private val _translation = MutableStateFlow(TranslationUi())
+    val translation: StateFlow<TranslationUi> = _translation.asStateFlow()
+
+    private val _suggestions = MutableStateFlow<List<String>>(emptyList())
+    val suggestions: StateFlow<List<String>> = _suggestions.asStateFlow()
+
+    private val _tab = MutableStateFlow(Tab.LETTERS)
+    val tab: StateFlow<Tab> = _tab.asStateFlow()
+    private val _overlay = MutableStateFlow(Overlay.NONE)
+    val overlay: StateFlow<Overlay> = _overlay.asStateFlow()
+
+    private val _jamoPage = MutableStateFlow(JamoPage.CONSONANTS)
+    val jamoPage: StateFlow<JamoPage> = _jamoPage.asStateFlow()
+    private val _cjNumbers = MutableStateFlow(false)
+    val cjNumbers: StateFlow<Boolean> = _cjNumbers.asStateFlow()
+
+    /** Phrase board: null shows the topic list. */
+    private val _category = MutableStateFlow<String?>(null)
+    val category: StateFlow<String?> = _category.asStateFlow()
+    private val _phrasePage = MutableStateFlow(0)
+    val phrasePage: StateFlow<Int> = _phrasePage.asStateFlow()
+
+    private val _pain = MutableStateFlow(PainUi())
+    val pain: StateFlow<PainUi> = _pain.asStateFlow()
+
+    private val _ink = MutableStateFlow(InkUi())
+    val ink: StateFlow<InkUi> = _ink.asStateFlow()
+
+    private val _listen = MutableStateFlow(ListenUi(language = settings.staffLanguage))
+    val listen: StateFlow<ListenUi> = _listen.asStateFlow()
+
+    private val _packs = MutableStateFlow(PacksUi())
+    val packs: StateFlow<PacksUi> = _packs.asStateFlow()
+
+    /** A press of a Bluetooth/USB switch (or volume key), for scanning. */
+    private val _signals = MutableSharedFlow<Unit>(extraBufferCapacity = 4)
+    val signals: SharedFlow<Unit> = _signals
+
+    /** Hand-written English for the message, when it came from a phrase or the pain screen. */
+    private var knownEnglish: Pair<String, String>? = null
+    private var translateJob: Job? = null
+    private var saveJob: Job? = null
+    private var lastKey: String? = null
+
+    init {
+        voice.setRate(settings.speechRate)
+        refreshPhraseIndex()
+        viewModelScope.launch { refreshPacks(); downloadPacks(wifiOnly = true, quiet = true) }
+    }
+
+    // ---------------------------------------------------------------- message editing
+
+    private fun change(key: String? = null, f: (Message) -> Message) {
+        val before = _message.value
+        val after = f(before)
+        lastKey = key
+        if (after == before) return
+        undoStack.addLast(before)
+        if (undoStack.size > 300) undoStack.removeFirst()
+        redoStack.clear()
+        setMessage(after)
+    }
+
+    private fun setMessage(m: Message) {
+        _message.value = m
+        _canUndo.value = undoStack.isNotEmpty()
+        _canRedo.value = redoStack.isNotEmpty()
+        _suggestions.value = predictor.suggest(m.lastWord)
+        scheduleTranslation()
+    }
+
+    fun typeJamo(c: Char) {
+        change { it.typeJamo(c) }
+        if (settings.autoFlip) {
+            val page = _jamoPage.value
+            _jamoPage.value = when {
+                page == JamoPage.CONSONANTS || page == JamoPage.DOUBLES -> if (c in 'ㄱ'..'ㅎ') JamoPage.VOWELS else page
+                page == JamoPage.VOWELS || page == JamoPage.MORE_VOWELS -> if (c in 'ㅏ'..'ㅣ') JamoPage.CONSONANTS else page
+                else -> page
+            }
+        }
+        speakKey(c.toString())
+    }
+
+    fun cjStroke(s: Char) { change { Cheonjiin.stroke(it, s) }; speakKey(null) }
+
+    fun cjConsonant(key: Int) { change("cj$key") { Cheonjiin.consonant(it, key) }; speakKey(null) }
+
+    /** 천지인 space key: ends a consonant cycle first, then types a space. */
+    fun cjSpace() {
+        if (_message.value.cycleOpen) change { Cheonjiin.next(it) } else space()
+    }
+
+    fun space() = change { m -> if (m.display.isEmpty() || m.display.endsWith(" ")) m.commit() else m.insert(" ") }
+
+    /** The . ? ! , key: pressing it again changes the mark just typed. */
+    fun punctuation() {
+        val marks = ".?!,"
+        val m = _message.value
+        if (lastKey == "punct" && m.tokens.isEmpty() && m.text.isNotEmpty() && m.text.last() in marks) {
+            val next = marks[(marks.indexOf(m.text.last()) + 1) % marks.length]
+            change("punct") { Message(it.text.dropLast(1) + next) }
+        } else {
+            change("punct") { it.insert(".") }
+        }
+    }
+
+    fun type(s: String) = change { it.insert(s) }
+
+    fun backspace() = change { it.backspace() }
+    fun deleteWord() = change { it.deleteWord() }
+    fun clear() = change { Message() }
+
+    fun undo() {
+        val prev = undoStack.removeLastOrNull() ?: return
+        redoStack.addLast(_message.value)
+        lastKey = null
+        setMessage(prev)
+    }
+
+    fun redo() {
+        val next = redoStack.removeLastOrNull() ?: return
+        undoStack.addLast(_message.value)
+        lastKey = null
+        setMessage(next)
+    }
+
+    /** From the edit screen, where a helper can change anything with the phone's own keyboard. */
+    fun setText(s: String) = change { Message(s) }
+
+    fun chooseSuggestion(word: String) = change { it.replaceLastWord(word) }
+
+    fun setJamoPage(p: JamoPage) { _jamoPage.value = p }
+    fun setCjNumbers(on: Boolean) { _cjNumbers.value = on }
+
+    // ---------------------------------------------------------------- translation and speech
+
+    private fun scheduleTranslation() {
+        translateJob?.cancel()
+        val ko = _message.value.display.trim()
+        val to = settings.staffLanguage
+        if (ko.isEmpty()) { _translation.value = TranslationUi(); return }
+        val known = knownEnglish?.takeIf { it.first == ko && to == "en" }?.second
+            ?: if (to == "en") translator.curatedEnglish(ko) else null
+        if (known != null) { _translation.value = TranslationUi(known, TranslationUi.State.DONE); return }
+        _translation.update { it.copy(state = TranslationUi.State.WORKING) }
+        translateJob = viewModelScope.launch {
+            delay(450) // wait for a pause in typing
+            val r = translator.translate(ko, to)
+            _translation.value = when {
+                r.complete -> TranslationUi(r.text, TranslationUi.State.DONE)
+                r.text.isNotEmpty() -> TranslationUi(r.text, TranslationUi.State.PARTIAL)
+                else -> TranslationUi("", TranslationUi.State.NEEDS_PACK)
+            }
+        }
+    }
+
+    private val staffLocale: Locale get() = Locale.forLanguageTag(settings.staffLanguage)
+
+    /** Speaks the message to staff in their language, and remembers it. */
+    fun speak() {
+        val m = _message.value
+        val ko = m.display.trim()
+        if (ko.isEmpty()) return
+        commitTyping()
+        viewModelScope.launch {
+            var t = _translation.value
+            if (t.state == TranslationUi.State.WORKING) {
+                translateJob?.join()
+                t = _translation.value
+            }
+            if (t.text.isNotBlank()) voice.speak(t.text, staffLocale) else voice.speak(ko, Locale.KOREAN)
+            remember(Phrase(ko, t.text))
+        }
+    }
+
+    fun speakKorean() {
+        val ko = _message.value.display.trim()
+        if (ko.isNotEmpty()) voice.speak(ko, Locale.KOREAN)
+    }
+
+    fun speakText(text: String, locale: Locale) = voice.speak(text, locale)
+
+    private fun commitTyping() {
+        val m = _message.value
+        if (m.tokens.isNotEmpty() || m.cycleOpen) _message.value = m.commit()
+    }
+
+    private fun speakKey(s: String?) {
+        if (!settings.speakKeys) return
+        val shown = s ?: _message.value.composing.takeLast(1)
+        if (shown.isNotBlank()) voice.speak(shown, Locale.KOREAN)
+    }
+
+    private fun remember(p: Phrase) {
+        updateData { d ->
+            val counts = d.wordCounts.toMutableMap()
+            p.ko.split(Regex("\\s+")).map { w -> w.filter { it.isLetterOrDigit() } }.filter { it.length >= 1 }
+                .forEach { counts[it] = (counts[it] ?: 0) + 1 }
+            d.copy(history = (listOf(p) + d.history.filter { it.ko != p.ko }).take(60), wordCounts = counts)
+        }
+    }
+
+    // ---------------------------------------------------------------- phrases
+
+    fun openCategory(id: String?) { _category.value = id; _phrasePage.value = 0 }
+    fun setPhrasePage(p: Int) { _phrasePage.value = p.coerceAtLeast(0) }
+
+    /** History shown as a topic of its own. */
+    fun recentCategory(d: AppData = _data.value) = Category(RECENT, "최근", "Recent", d.history)
+
+    fun phrasesOf(id: String?): List<Phrase> = when (id) {
+        null -> emptyList()
+        RECENT -> _data.value.history
+        else -> _data.value.categories.firstOrNull { it.id == id }?.phrases.orEmpty()
+    }
+
+    /** A ready-made phrase was tapped: it becomes the message and (by default) is spoken right away. */
+    fun choosePhrase(p: Phrase) {
+        knownEnglish = p.ko.trim() to p.en
+        change { Message(p.ko) }
+        if (settings.phraseSpeaksNow) speak()
+    }
+
+    /** Saves the message into 내 문장 (my phrases). */
+    fun saveMessage() {
+        val ko = _message.value.display.trim()
+        if (ko.isEmpty()) return
+        val en = _translation.value.takeIf { it.state == TranslationUi.State.DONE && settings.staffLanguage == "en" }?.text.orEmpty()
+        updateCategories { cats ->
+            cats.map { c ->
+                if (c.id == DefaultPhrases.SAVED && c.phrases.none { it.ko == ko }) c.copy(phrases = c.phrases + Phrase(ko, en)) else c
+            }
+        }
+    }
+
+    fun addPhrase(categoryId: String, p: Phrase) = updateCategories { cats ->
+        cats.map { if (it.id == categoryId) it.copy(phrases = it.phrases + p) else it }
+    }
+
+    fun editPhrase(categoryId: String, index: Int, p: Phrase) = updateCategories { cats ->
+        cats.map { c ->
+            if (c.id == categoryId && index in c.phrases.indices) c.copy(phrases = c.phrases.toMutableList().also { it[index] = p }) else c
+        }
+    }
+
+    fun deletePhrase(categoryId: String, index: Int) = updateCategories { cats ->
+        cats.map { c ->
+            if (c.id == categoryId && index in c.phrases.indices) c.copy(phrases = c.phrases.toMutableList().also { it.removeAt(index) }) else c
+        }
+    }
+
+    fun movePhrase(categoryId: String, index: Int, by: Int) = updateCategories { cats ->
+        cats.map { c ->
+            val to = index + by
+            if (c.id == categoryId && index in c.phrases.indices && to in c.phrases.indices) {
+                c.copy(phrases = c.phrases.toMutableList().also { val p = it.removeAt(index); it.add(to, p) })
+            } else c
+        }
+    }
+
+    fun clearHistory() = updateData { it.copy(history = emptyList()) }
+
+    fun resetPhrases() = updateCategories { cats ->
+        val saved = cats.firstOrNull { it.id == DefaultPhrases.SAVED }
+        DefaultPhrases.categories.map { if (it.id == DefaultPhrases.SAVED && saved != null) saved else it }
+    }
+
+    /** Machine-translates Korean for the phrase editor; null without the language pack. */
+    suspend fun suggestEnglish(ko: String): String? =
+        translator.translate(ko, "en").takeIf { it.complete && it.text.isNotBlank() }?.text
+
+    private fun updateCategories(f: (List<Category>) -> List<Category>) {
+        updateData { it.copy(categories = f(it.categories)) }
+        refreshPhraseIndex()
+    }
+
+    private fun refreshPhraseIndex() {
+        val all = _data.value.categories.flatMap { it.phrases } + _data.value.history
+        translator.setPhrases(all)
+        predictor.update(all.map { it.ko }, _data.value.wordCounts)
+    }
+
+    // ---------------------------------------------------------------- pain
+
+    fun painStep(step: Int) = _pain.update { it.copy(step = step.coerceIn(0, 2)) }
+
+    fun painPart(p: Pain.Part) { _pain.update { it.copy(part = if (it.part == p) null else p, step = 1) }; painMessage() }
+    fun painLevel(l: Int) { _pain.update { it.copy(level = if (it.level == l) null else l, step = 2) }; painMessage() }
+    fun painKind(k: Pain.Kind) { _pain.update { it.copy(kind = if (it.kind == k) null else k) }; painMessage() }
+    fun painReset() { _pain.value = PainUi(); painMessage() }
+
+    private fun painMessage() {
+        val p = _pain.value
+        val report = Pain.report(p.part, p.level, p.kind)
+        knownEnglish = report.ko to report.en
+        change { Message(report.ko) }
+    }
+
+    // ---------------------------------------------------------------- handwriting
+
+    fun readInk(strokes: List<Stroke>, width: Float, height: Float) {
+        if (strokes.isEmpty()) { _ink.value = InkUi(); return }
+        _ink.update { it.copy(reading = true) }
+        viewModelScope.launch {
+            val c = handwriting.read(strokes, width, height, _message.value.display)
+            _ink.value = InkUi(c.take(4), reading = false)
+        }
+    }
+
+    fun chooseInk(text: String) { change { it.insert(text) }; _ink.value = InkUi() }
+    fun clearInk() { _ink.value = InkUi() }
+
+    // ---------------------------------------------------------------- listening to staff
+
+    fun setListenLanguage(lang: String) = _listen.update { it.copy(language = lang, heard = "", korean = "", error = "") }
+    fun listening(on: Boolean) = _listen.update { it.copy(listening = on, error = if (on) "" else it.error) }
+    fun listenError(msg: String) = _listen.update { it.copy(error = msg, listening = false) }
+
+    /** Staff speech (or typing) to show the patient in Korean. */
+    fun heard(text: String, final: Boolean) {
+        val lang = _listen.value.language
+        _listen.update { it.copy(heard = text, error = "") }
+        if (!final) return
+        if (lang == "ko") { _listen.update { it.copy(korean = text) }; return }
+        viewModelScope.launch {
+            val ko = machineTranslator.translate(text, lang, "ko")
+            _listen.update { it.copy(korean = ko ?: "(번역 언어팩이 필요해요 · Language pack needed)") }
+            if (ko != null && settings.speakKeys) voice.speak(ko, Locale.KOREAN)
+        }
+    }
+
+    /** A staff phrase with hand-written Korean: shown big and read out in Korean. */
+    fun showStaffPhrase(p: Phrase) {
+        _listen.update { it.copy(heard = p.en, korean = p.ko, error = "") }
+        voice.speak(p.ko, Locale.KOREAN)
+    }
+
+    // ---------------------------------------------------------------- navigation, settings, packs
+
+    fun setTab(t: Tab) { _tab.value = t; lastKey = null }
+    fun open(o: Overlay) { commitTyping(); _overlay.value = o }
+    fun close() { _overlay.value = Overlay.NONE }
+
+    fun signal() { _signals.tryEmit(Unit) }
+
+    fun updateSettings(f: (Settings) -> Settings) {
+        val before = settings
+        updateData { it.copy(settings = f(it.settings)) }
+        voice.setRate(settings.speechRate)
+        if (before.staffLanguage != settings.staffLanguage) {
+            _listen.update { it.copy(language = settings.staffLanguage) }
+            scheduleTranslation()
+            viewModelScope.launch { refreshPacks() }
+        }
+    }
+
+    fun hasVoice(locale: Locale) = voice.hasVoice(locale)
+    val staffVoiceLocale: Locale get() = staffLocale
+
+    suspend fun refreshPacks() {
+        val t = machineTranslator.isDownloaded("ko") && machineTranslator.isDownloaded(settings.staffLanguage)
+        val h = handwriting.isDownloaded()
+        _packs.update { it.copy(translation = t, handwriting = h) }
+    }
+
+    fun downloadPacksNow() { viewModelScope.launch { downloadPacks(wifiOnly = false, quiet = false) } }
+
+    private suspend fun downloadPacks(wifiOnly: Boolean, quiet: Boolean) {
+        if (_packs.value.downloading) return
+        _packs.update { it.copy(downloading = !quiet, failed = false) }
+        val t = machineTranslator.download("ko", wifiOnly) && machineTranslator.download(settings.staffLanguage, wifiOnly)
+        val h = handwriting.download(wifiOnly)
+        _packs.update { PacksUi(translation = t, handwriting = h, downloading = false, failed = !quiet && !(t && h)) }
+        if (t) scheduleTranslation()
+    }
+
+    private fun updateData(f: (AppData) -> AppData) {
+        _data.update(f)
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch {
+            delay(300)
+            store.save(_data.value)
+        }
+    }
+
+    private fun migrate(d: AppData): AppData {
+        // Make sure the 내 문장 topic exists even in data saved by an older version.
+        if (d.categories.none { it.id == DefaultPhrases.SAVED }) {
+            return d.copy(categories = d.categories + DefaultPhrases.categories.last())
+        }
+        return d
+    }
+
+    companion object {
+        const val RECENT = "recent"
+    }
+}

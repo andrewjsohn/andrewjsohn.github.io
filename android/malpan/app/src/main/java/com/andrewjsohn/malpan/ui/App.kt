@@ -1,0 +1,340 @@
+package com.andrewjsohn.malpan.ui
+
+import android.Manifest
+import android.content.Intent
+import android.content.pm.PackageManager
+import androidx.activity.compose.BackHandler
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
+import androidx.compose.foundation.background
+import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material.icons.filled.Forum
+import androidx.compose.material.icons.filled.Hearing
+import androidx.compose.material.icons.filled.Keyboard
+import androidx.compose.material.icons.filled.LocalHospital
+import androidx.compose.material.icons.filled.Settings
+import androidx.compose.material3.Icon
+import androidx.compose.material3.Text
+import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.collectAsState
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.vector.ImageVector
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalView
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.core.content.ContextCompat
+import com.andrewjsohn.malpan.data.DefaultPhrases
+import com.andrewjsohn.malpan.data.KeyboardKind
+import com.andrewjsohn.malpan.data.MlKitTranslator
+import com.andrewjsohn.malpan.speech.Listener
+import com.andrewjsohn.malpan.ui.components.Access
+import com.andrewjsohn.malpan.ui.screens.CheonjiinKeyboard
+import com.andrewjsohn.malpan.ui.screens.DrawActions
+import com.andrewjsohn.malpan.ui.screens.DrawScreen
+import com.andrewjsohn.malpan.ui.screens.EditActions
+import com.andrewjsohn.malpan.ui.screens.EditScreen
+import com.andrewjsohn.malpan.ui.screens.JamoKeyboard
+import com.andrewjsohn.malpan.ui.screens.KeyboardActions
+import com.andrewjsohn.malpan.ui.screens.ListenActions
+import com.andrewjsohn.malpan.ui.screens.ListenScreen
+import com.andrewjsohn.malpan.ui.screens.MessagePanel
+import com.andrewjsohn.malpan.ui.screens.PainActions
+import com.andrewjsohn.malpan.ui.screens.PainBoard
+import com.andrewjsohn.malpan.ui.screens.PanelActions
+import com.andrewjsohn.malpan.ui.screens.PhraseActions
+import com.andrewjsohn.malpan.ui.screens.PhraseBoard
+import com.andrewjsohn.malpan.ui.screens.PhraseManager
+import com.andrewjsohn.malpan.ui.screens.PhraseManagerActions
+import com.andrewjsohn.malpan.ui.screens.SettingsActions
+import com.andrewjsohn.malpan.ui.screens.SettingsScreen
+import com.andrewjsohn.malpan.ui.screens.ShowActions
+import com.andrewjsohn.malpan.ui.screens.ShowScreen
+import com.andrewjsohn.malpan.ui.theme.LocalPalette
+import com.andrewjsohn.malpan.ui.theme.MalpanTheme
+import java.util.Locale
+
+fun languageName(code: String): String =
+    Locale.forLanguageTag(code).getDisplayLanguage(Locale.ENGLISH).ifBlank { code }
+
+@Composable
+fun MalpanApp(vm: MainViewModel) {
+    val data by vm.data.collectAsState()
+    val s = data.settings
+    MalpanTheme(dark = s.dark) {
+        val view = LocalView.current
+        DisposableEffect(s.keepScreenOn) {
+            view.keepScreenOn = s.keepScreenOn
+            onDispose { view.keepScreenOn = false }
+        }
+        val overlay by vm.overlay.collectAsState()
+        val tab by vm.tab.collectAsState()
+        BackHandler {
+            // The back gesture never closes the app by accident: it only steps back inside it.
+            if (overlay != Overlay.NONE) vm.close() else if (tab != Tab.LETTERS) vm.setTab(Tab.LETTERS)
+        }
+        Box(Modifier.fillMaxSize().background(LocalPalette.current.bg)) {
+            MainScreen(vm)
+            when (overlay) {
+                Overlay.NONE -> {}
+                Overlay.EDIT -> EditOverlay(vm)
+                Overlay.SHOW -> ShowOverlay(vm)
+                Overlay.SETTINGS -> SettingsOverlay(vm)
+                Overlay.PHRASES_MANAGER -> PhraseManager(
+                    data.categories,
+                    PhraseManagerActions(
+                        add = vm::addPhrase, edit = vm::editPhrase, delete = vm::deletePhrase, move = vm::movePhrase,
+                        reset = vm::resetPhrases, suggestEnglish = vm::suggestEnglish, close = { vm.open(Overlay.SETTINGS) },
+                    ),
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun MainScreen(vm: MainViewModel) {
+    val p = LocalPalette.current
+    val data by vm.data.collectAsState()
+    val s = data.settings
+    val message by vm.message.collectAsState()
+    val translation by vm.translation.collectAsState()
+    val canUndo by vm.canUndo.collectAsState()
+    val tab by vm.tab.collectAsState()
+    val access = Access.of(s)
+
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+        MessagePanel(
+            message = message,
+            translation = translation,
+            canUndo = canUndo,
+            scale = s.messageScale,
+            staffLanguageName = s.staffLanguage.uppercase(),
+            actions = PanelActions(
+                undo = vm::undo, edit = { vm.open(Overlay.EDIT) }, clear = vm::clear, save = vm::saveMessage,
+                show = { vm.open(Overlay.SHOW) }, speak = vm::speak, openSettings = { vm.open(Overlay.SETTINGS) },
+            ),
+        )
+        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
+            when (tab) {
+                Tab.LETTERS -> LettersTab(vm, access)
+                Tab.DRAW -> {
+                    val ink by vm.ink.collectAsState()
+                    val packs by vm.packs.collectAsState()
+                    DrawScreen(
+                        ink = ink, packReady = packs.handwriting, pauseMs = s.inkPauseMs, access = access.copy(scan = com.andrewjsohn.malpan.data.ScanMode.OFF),
+                        actions = DrawActions(
+                            read = vm::readInk, choose = vm::chooseInk, clearCandidates = vm::clearInk, backspace = vm::backspace,
+                            space = vm::space, speak = vm::speak, download = vm::downloadPacksNow,
+                        ),
+                        modifier = Modifier.fillMaxSize(),
+                    )
+                }
+                Tab.PHRASES -> {
+                    val cat by vm.category.collectAsState()
+                    val page by vm.phrasePage.collectAsState()
+                    PhraseBoard(
+                        categories = data.categories, recent = vm.recentCategory(data), open = cat, phrases = vm.phrasesOf(cat).let {
+                            if (cat == MainViewModel.RECENT) data.history else it
+                        },
+                        page = page, access = access,
+                        actions = PhraseActions(open = vm::openCategory, page = vm::setPhrasePage, choose = vm::choosePhrase),
+                        modifier = Modifier.fillMaxSize(), signals = vm.signals,
+                    )
+                }
+                Tab.PAIN -> {
+                    val pain by vm.pain.collectAsState()
+                    PainBoard(
+                        pain, access,
+                        PainActions(part = vm::painPart, level = vm::painLevel, kind = vm::painKind, step = vm::painStep, reset = vm::painReset, speak = vm::speak),
+                        Modifier.fillMaxSize(), signals = vm.signals,
+                    )
+                }
+                Tab.LISTEN -> ListenTab(vm)
+            }
+        }
+        TabBar(tab, vm::setTab) { vm.open(Overlay.SETTINGS) }
+    }
+}
+
+@Composable
+private fun LettersTab(vm: MainViewModel, access: Access) {
+    val data by vm.data.collectAsState()
+    val message by vm.message.collectAsState()
+    val suggestions by vm.suggestions.collectAsState()
+    val actions = remember(vm) {
+        KeyboardActions(
+            jamo = vm::typeJamo, stroke = vm::cjStroke, consonantKey = vm::cjConsonant, cjSpace = vm::cjSpace, space = vm::space,
+            punctuation = vm::punctuation, type = vm::type, backspace = vm::backspace, speak = vm::speak,
+            suggestion = vm::chooseSuggestion, page = vm::setJamoPage, cjNumbers = vm::setCjNumbers,
+        )
+    }
+    if (data.settings.keyboard == KeyboardKind.CHEONJIIN) {
+        val numbers by vm.cjNumbers.collectAsState()
+        CheonjiinKeyboard(suggestions, message.cycleOpen, numbers, access, actions, Modifier.fillMaxSize(), vm.signals)
+    } else {
+        val page by vm.jamoPage.collectAsState()
+        JamoKeyboard(page, suggestions, access, actions, Modifier.fillMaxSize(), vm.signals)
+    }
+}
+
+@Composable
+private fun ListenTab(vm: MainViewModel) {
+    val context = LocalContext.current
+    val state by vm.listen.collectAsState()
+    val data by vm.data.collectAsState()
+    val listener = remember { Listener(context) }
+    DisposableEffect(Unit) { onDispose { listener.stop() } }
+    val callback = remember(vm) {
+        object : Listener.Callback {
+            override fun onPartial(text: String) = vm.heard(text, final = false)
+            override fun onFinal(text: String) = vm.heard(text, final = true)
+            override fun onError(message: String) = vm.listenError(message)
+            override fun onListening(listening: Boolean) = vm.listening(listening)
+        }
+    }
+    val start = { listener.start(Locale.forLanguageTag(vm.listen.value.language).toLanguageTag(), callback) }
+    val permission = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        if (ok) start() else vm.listenError("마이크 권한이 필요해요 · Microphone permission needed")
+    }
+    val staff = data.settings.staffLanguage
+    ListenScreen(
+        state = state,
+        staffLanguage = staff,
+        staffLanguageName = languageName(staff),
+        staffPhrases = DefaultPhrases.staffQuestions,
+        actions = ListenActions(
+            toggleMic = {
+                when {
+                    state.listening -> { listener.stop(); vm.listening(false) }
+                    !listener.available -> vm.listenError("이 휴대폰에서는 음성 인식을 쓸 수 없어요 · Speech recognition unavailable")
+                    ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED -> start()
+                    else -> permission.launch(Manifest.permission.RECORD_AUDIO)
+                }
+            },
+            language = vm::setListenLanguage,
+            typed = { vm.heard(it, final = true) },
+            staffPhrase = vm::showStaffPhrase,
+            speakKorean = { vm.speakText(it, Locale.KOREAN) },
+        ),
+        modifier = Modifier.fillMaxSize(),
+    )
+}
+
+@Composable
+private fun TabBar(tab: Tab, onTab: (Tab) -> Unit, onSettings: () -> Unit) {
+    val p = LocalPalette.current
+    Row(
+        Modifier.fillMaxWidth().height(74.dp).background(p.panel).padding(horizontal = 6.dp, vertical = 6.dp),
+        horizontalArrangement = Arrangement.spacedBy(6.dp),
+    ) {
+        TabItem(Icons.Filled.Keyboard, "글자", tab == Tab.LETTERS, Modifier.weight(1f)) { onTab(Tab.LETTERS) }
+        TabItem(Icons.Filled.Draw, "쓰기", tab == Tab.DRAW, Modifier.weight(1f)) { onTab(Tab.DRAW) }
+        TabItem(Icons.Filled.Forum, "문장", tab == Tab.PHRASES, Modifier.weight(1f)) { onTab(Tab.PHRASES) }
+        TabItem(Icons.Filled.LocalHospital, "통증", tab == Tab.PAIN, Modifier.weight(1f)) { onTab(Tab.PAIN) }
+        TabItem(Icons.Filled.Hearing, "듣기", tab == Tab.LISTEN, Modifier.weight(1f)) { onTab(Tab.LISTEN) }
+        TabItem(Icons.Filled.Settings, "설정", false, Modifier.weight(0.7f), onClick = onSettings)
+    }
+}
+
+@Composable
+private fun TabItem(icon: ImageVector, label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+    val p = LocalPalette.current
+    Column(
+        modifier
+            .fillMaxHeight()
+            .clip(RoundedCornerShape(14.dp))
+            .background(if (on) p.selected else p.panel)
+            .clickable(onClick = onClick)
+            .testTag("tab:$label"),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        val c = if (on) p.selectedText else p.text
+        Icon(icon, null, tint = c, modifier = Modifier.size(28.dp))
+        Text(label, color = c, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+    }
+}
+
+@Composable
+private fun EditOverlay(vm: MainViewModel) {
+    val message by vm.message.collectAsState()
+    val translation by vm.translation.collectAsState()
+    val canUndo by vm.canUndo.collectAsState()
+    val canRedo by vm.canRedo.collectAsState()
+    EditScreen(
+        text = message.display,
+        translation = translation,
+        canUndo = canUndo,
+        canRedo = canRedo,
+        actions = EditActions(setText = vm::setText, undo = vm::undo, redo = vm::redo, done = vm::close, speak = vm::speak),
+    )
+}
+
+@Composable
+private fun ShowOverlay(vm: MainViewModel) {
+    val message by vm.message.collectAsState()
+    val translation by vm.translation.collectAsState()
+    val data by vm.data.collectAsState()
+    ShowScreen(
+        korean = message.display,
+        english = translation.text,
+        staffLanguageName = languageName(data.settings.staffLanguage),
+        actions = ShowActions(
+            speakStaff = vm::speak,
+            speakKorean = vm::speakKorean,
+            close = vm::close,
+        ),
+    )
+}
+
+@Composable
+private fun SettingsOverlay(vm: MainViewModel) {
+    val context = LocalContext.current
+    val data by vm.data.collectAsState()
+    val packs by vm.packs.collectAsState()
+    val languages = remember { runCatching { MlKitTranslator.languages() }.getOrDefault(listOf("en" to "English")) }
+    androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshPacks() }
+    SettingsScreen(
+        s = data.settings,
+        packs = packs,
+        koreanVoice = vm.hasVoice(Locale.KOREAN),
+        staffVoice = vm.hasVoice(vm.staffVoiceLocale),
+        languages = languages,
+        actions = SettingsActions(
+            update = vm::updateSettings,
+            download = vm::downloadPacksNow,
+            openVoiceSettings = {
+                val tts = Intent("com.android.settings.TTS_SETTINGS").addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                runCatching { context.startActivity(tts) }.onFailure {
+                    runCatching { context.startActivity(Intent(android.provider.Settings.ACTION_SETTINGS).addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)) }
+                }
+            },
+            managePhrases = { vm.open(Overlay.PHRASES_MANAGER) },
+            clearHistory = vm::clearHistory,
+            close = vm::close,
+        ),
+    )
+}
