@@ -216,6 +216,9 @@ class MainViewModel(
         _canUndo.value = undoStack.isNotEmpty()
         _canRedo.value = redoStack.isNotEmpty()
         _suggestions.value = predictor.suggest(m.lastWord)
+        // The group keyboard starts again from the top with the new words; only its own last pick can be taken back.
+        groupNav.show(groupNav.page, _suggestions.value)
+        if (m !== groupPick?.after) groupPick = null
         scheduleTranslation()
     }
 
@@ -318,15 +321,41 @@ class MainViewModel(
         nav.show(next, _suggestions.value)
     }
 
-    /** Group keyboard: opens group [z], or does what is in it when only one thing is left. */
-    fun openGroup(z: Int) { groupNav.open(z)?.let { chooseBoardItem(groupNav, it) } }
+    /** The group keyboard's last pick: where the board was just before it, and the message it made. */
+    private class GroupPick(val before: LookNav.Snapshot, val typed: Boolean, val after: Message)
+    private var groupPick: GroupPick? = null
+        set(v) { field = v; _canTakeBackPick.value = v != null }
+    private val _canTakeBackPick = MutableStateFlow(false)
 
-    /** Group keyboard: one step back up, after opening the wrong group. */
-    fun groupBack() { groupNav.back() }
+    /** True when "back a step" can take back the last pick (the message is still what that pick made). */
+    val canTakeBackPick: StateFlow<Boolean> = _canTakeBackPick.asStateFlow()
+
+    /** Group keyboard: opens group [z], or does what is in it when only one thing is left. */
+    fun openGroup(z: Int) {
+        val before = groupNav.snapshot()
+        val item = groupNav.open(z) ?: return
+        val message = _message.value
+        chooseBoardItem(groupNav, item)
+        // Speaking changes nothing to take back; anything else (even just turning the page) can be taken back.
+        if (item.kind != LookItem.Kind.SPEAK) groupPick = GroupPick(before, _message.value !== message, _message.value)
+    }
+
+    /**
+     * Group keyboard: one step back. Inside a group, back up one level; right after a pick, take the pick back (undo
+     * what it typed) and show the boxes as they were just before it, so the right one can be chosen.
+     */
+    fun groupBack() {
+        if (groupNav.back()) return
+        val pick = groupPick ?: return
+        groupPick = null
+        if (pick.typed && _message.value === pick.after) undo()
+        groupNav.restore(pick.before)
+    }
 
     /** Group keyboard: clears the whole message (undo brings it back) and starts again from the consonants. */
     fun groupClearAll() {
         clear()
+        groupPick = null
         groupNav.show(LookPage.CONSONANTS, _suggestions.value)
     }
     fun setCjNumbers(on: Boolean) { _cjNumbers.value = on }

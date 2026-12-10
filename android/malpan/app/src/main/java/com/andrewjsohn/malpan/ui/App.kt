@@ -337,12 +337,11 @@ private fun LettersTab(vm: MainViewModel, access: Access, wide: Boolean) {
         val nav = vm.groupNav
         val boxes = data.settings.groupBoxes
         LaunchedEffect(boxes) { nav.resize(boxes) }
-        // Whenever the message changes (a choice, undo, a phrase…), the groups start again from the top, with the
-        // new suggested words.
-        LaunchedEffect(message.display, suggestions) { nav.show(nav.page, suggestions) }
+        // (Whenever the message changes, the view model starts the groups again from the top, with the new words.)
+        val canTakeBack by vm.canTakeBackPick.collectAsState()
         val groupActions = remember(vm) { GroupActions(open = vm::openGroup, back = vm::groupBack, clearAll = vm::groupClearAll) }
         GroupKeyboard(
-            nav.groups, nav.boxes, nav.page, nav.deep, canClear = message.display.isNotEmpty() || nav.deep,
+            nav.groups, nav.boxes, nav.page, canBack = nav.deep || canTakeBack, canClear = message.display.isNotEmpty() || nav.deep,
             access, groupActions, Modifier.fillMaxSize(), vm.signals, wide, message,
         )
     } else if (data.settings.keyboard == KeyboardKind.CHEONJIIN) {

@@ -5,6 +5,7 @@ import androidx.compose.ui.Modifier
 import com.andrewjsohn.malpan.hangul.Cheonjiin
 import com.andrewjsohn.malpan.hangul.Message
 import com.andrewjsohn.malpan.ui.JamoPage
+import com.andrewjsohn.malpan.data.ScanMode
 import com.andrewjsohn.malpan.gaze.LookItem
 import com.andrewjsohn.malpan.gaze.LookPage
 import com.andrewjsohn.malpan.ui.components.Access
@@ -222,7 +223,8 @@ fun GroupKeyboard(
     groups: List<List<LookItem>>,
     boxes: Int,
     page: LookPage,
-    deep: Boolean,
+    /** Back a step: inside a group, or right after a pick (which it takes back). */
+    canBack: Boolean,
     canClear: Boolean,
     access: Access,
     actions: GroupActions,
@@ -248,7 +250,9 @@ fun GroupKeyboard(
         return Key(
             // The id names what is inside, so a new set of groups counts as new keys (scanning starts over).
             id = "g$i:" + items.joinToString(",") { it.id },
-            label = items.joinToString(" ") { it.label },
+            // What the preview shows and "say the pointed key" reads: the page switch is named (모음/자음), not
+            // shown as a letter, since choosing it types nothing.
+            label = items.joinToString(" ") { if (it.kind == LookItem.Kind.FLIP) it.sub else it.label },
             sub = one?.sub?.ifEmpty { null },
             style = style,
             description = (if (one == null) "묶음 ${i + 1}: " else "") + items.joinToString(" ") { if (it.sub.isEmpty()) it.label else "${it.label} ${it.sub}" },
@@ -257,7 +261,10 @@ fun GroupKeyboard(
         ) { actions.open(i) }
     }
     // Sideways the buttons are narrow: "◀뒤로" stays on one line and "전체 지우기" breaks between its words.
-    val back = Key("groupBack", "◀뒤로", "한 단계 · back a step", style = KeyStyle.ACTION, enabled = deep, maxSp = 40, description = "한 단계 뒤로 · Back a step", onSelect = actions.back)
+    val back = Key("groupBack", "◀뒤로", "한 단계 · back a step", style = KeyStyle.ACTION,
+        // While scanning it always counts as a key, so the row with "clear all" never holds one key alone (a row
+        // with one key is chosen by a single press).
+        enabled = canBack || access.scan != ScanMode.OFF, maxSp = 40, description = "한 단계 뒤로 · Back a step", onSelect = actions.back)
     val clear = Key("groupClear", if (wide) "전체\n지우기" else "전체 지우기", "clear all", style = KeyStyle.DANGER, enabled = canClear, maxSp = 34, description = "전체 지우기 · Clear all", onSelect = actions.clearAll)
     val (rows, cols) = groupGrid(boxes, wide)
     val boxRows = List(rows) { r -> List(cols) { c -> r * cols + c }.filter { it < boxes }.map(::box) }

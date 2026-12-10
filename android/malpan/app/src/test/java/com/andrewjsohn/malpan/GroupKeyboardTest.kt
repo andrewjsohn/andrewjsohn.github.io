@@ -121,6 +121,45 @@ class GroupKeyboardTest {
         assertEquals("", vm.message.value.display)
     }
 
+    @Test fun backAStepTakesBackAWrongLastPick() {
+        "ㅁㅜㄹ".forEach(vm::typeJamo)
+        start()
+        // Down to the last level, where each box holds one letter.
+        while (vm.groupNav.groups.any { it.size > 1 } || !vm.groupNav.deep) {
+            choose(boxTag(vm.groupNav.groups.indexOfFirst { g -> g.any { it.id == "jㅅ" } }))
+        }
+        val boxesThen = vm.groupNav.groups.map { g -> g.map { it.id } }
+        val wrong = vm.groupNav.groups.indexOfFirst { g -> g.single().id != "jㅅ" }
+        choose(boxTag(wrong))
+        assertTrue(vm.message.value.display != "물")
+        // The wrong letter is taken back, and the same boxes come back so the right one can be chosen.
+        rule.onNodeWithTag("key:groupBack").assertIsEnabled()
+        choose("key:groupBack")
+        assertEquals("물", vm.message.value.display)
+        assertEquals(boxesThen, vm.groupNav.groups.map { g -> g.map { it.id } })
+        pick("jㅅ")
+        assertEquals("뭀", vm.message.value.display)
+        // A right pick can be taken back too; then back keeps going up through the groups, typing nothing more.
+        choose("key:groupBack")
+        assertEquals("물", vm.message.value.display)
+        assertEquals(boxesThen, vm.groupNav.groups.map { g -> g.map { it.id } })
+        while (vm.groupNav.deep) choose("key:groupBack")
+        assertEquals("물", vm.message.value.display)
+        rule.onNodeWithTag("key:groupBack").assertIsNotEnabled()
+    }
+
+    @Test fun anOpenedGroupSurvivesSwitchingScreens() {
+        start()
+        choose(boxTag(1))
+        val opened = vm.groupNav.groups.map { g -> g.map { it.id } }
+        vm.setTab(com.andrewjsohn.malpan.ui.Tab.PHRASES)
+        rule.mainClock.advanceTimeBy(300)
+        vm.setTab(com.andrewjsohn.malpan.ui.Tab.LETTERS)
+        rule.mainClock.advanceTimeBy(300)
+        assertTrue(vm.groupNav.deep)
+        assertEquals(opened, vm.groupNav.groups.map { g -> g.map { it.id } })
+    }
+
     @Test fun clearAllEmptiesTheMessageAndStartsOver() {
         "ㅁㅜㄹ".forEach(vm::typeJamo)
         start()

@@ -128,6 +128,17 @@ class LookNav(boxes: Int) {
 
     fun top() { stack = listOf(root) }
 
+    /** Everything about where the board is, to come back to it later with [restore]. */
+    class Snapshot internal constructor(internal val page: LookPage, internal val root: List<LookItem>, internal val stack: List<List<LookItem>>)
+
+    fun snapshot() = Snapshot(page, root, stack)
+
+    fun restore(s: Snapshot) {
+        page = s.page
+        root = s.root
+        stack = s.stack
+    }
+
     /** Changes the number of boxes; goes back to the top, since every group changes. */
     fun resize(n: Int) {
         if (n == boxes) return
