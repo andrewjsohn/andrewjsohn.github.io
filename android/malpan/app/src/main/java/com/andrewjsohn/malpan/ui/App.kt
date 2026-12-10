@@ -45,6 +45,7 @@ import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.exclude
 import androidx.compose.foundation.layout.ime
+import androidx.compose.runtime.key
 import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.width
@@ -510,6 +511,23 @@ private fun SettingsOverlay(vm: MainViewModel) {
  */
 @Composable
 private fun LookOverlay(vm: MainViewModel) {
+    val config = LocalConfiguration.current
+    val view = LocalView.current
+    if (config.orientation != Configuration.ORIENTATION_LANDSCAPE) {
+        // Look mode first turns the screen sideways (MainActivity); the camera and calibration start once it has,
+        // so both are set up for the way round the phone will stay.
+        Box(Modifier.fillMaxSize().background(LocalPalette.current.bg), contentAlignment = Alignment.Center) {
+            Text("화면을 옆으로 돌리는 중… · Turning the screen sideways…", color = LocalPalette.current.text, fontSize = 22.sp)
+        }
+        return
+    }
+    // Read on each configuration change (the screen is locked while look mode is open, so this is final).
+    val rotation = remember(config) { view.display?.rotation ?: 0 }
+    key(rotation) { LookSession(vm, rotation) }
+}
+
+@Composable
+private fun LookSession(vm: MainViewModel, rotation: Int) {
     val context = LocalContext.current
     val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
     val data by vm.data.collectAsState()
@@ -526,17 +544,17 @@ private fun LookOverlay(vm: MainViewModel) {
         denied = !ok
     }
     DisposableEffect(source, permitted) {
-        if (permitted) source.start(owner)
+        if (permitted) source.start(owner, rotation)
         onDispose { source.stop() }
     }
     val error by source.error.collectAsState()
 
     val boxes = s.lookBoxes.takeIf { it in LookController.CHOICES } ?: 2
-    val rotation = LocalView.current.display?.rotation ?: 0
     val key = "$boxes/$rotation"
     val controller = remember(key) { LookController(boxes, vm.lookModels[key]) }
     val model = controller.model
-    LaunchedEffect(key, model) { if (model != null) vm.lookModels[key] = model }
+    // Kept for next time; dropped when the helper starts calibrating again (closing halfway doesn't bring it back).
+    LaunchedEffect(key, model) { if (model != null) vm.lookModels[key] = model else vm.lookModels.remove(key) }
     val nav = remember(boxes) { LookNav(boxes).also { it.show(LookPage.CONSONANTS, vm.suggestions.value) } }
     // New suggested words show up once the board is back at the top.
     LaunchedEffect(nav, suggestions) { if (!nav.deep) nav.show(nav.page, suggestions) }
@@ -566,6 +584,9 @@ private fun LookOverlay(vm: MainViewModel) {
     // Always the latest handler (camera state changes), with one collector for the life of the screen.
     val onSignal by rememberUpdatedState<(LookSignal) -> Unit>({ if (it == LookSignal.CONFIRM) confirm() else back() })
     LaunchedEffect(Unit) { vm.lookSignals.collect { onSignal(it) } }
+    // The back gesture steps back inside look mode first, like volume down; only at the top does it close.
+    val canStepBack = nav.deep || (controller.phase == LookController.Phase.CALIBRATE && (controller.recording || controller.step > 0))
+    BackHandler(enabled = canStepBack) { back() }
     // Optionally say the box he is looking at, when it holds a single choice.
     val lit = controller.looked?.let { nav.groups.getOrNull(it) }?.singleOrNull()
     LaunchedEffect(lit?.id, lit?.label, s.lookSpeak) {

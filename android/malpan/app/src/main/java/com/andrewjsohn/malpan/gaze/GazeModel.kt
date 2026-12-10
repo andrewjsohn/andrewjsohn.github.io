@@ -19,7 +19,8 @@ class GazeModel private constructor(
         var sum = 0f
         for (j in f.indices) {
             val d = f[j] - c[j]
-            sum += d * d / variance[j]
+            // Capped, so one number far off (a twitch, a lid) can't outweigh all the others.
+            sum += minOf(d * d / variance[j], CAP)
         }
         sum / f.size
     }
@@ -35,8 +36,15 @@ class GazeModel private constructor(
     companion object {
         /** Share of a number's overall spread mixed into its steadiness, so no single number gets all the say. */
         private const val SHRINK = 0.2f
-        /** Beyond this (about 4 "wobbles" on average) a frame matches no box. */
-        const val FAR = 16f
+        /** Beyond this (about 3.5 "wobbles" on average) a frame matches no box. */
+        const val FAR = 12f
+        /** Most any one number can add (6 "wobbles"). */
+        const val CAP = 36f
+        /**
+         * Smallest wobble each number is given: eye and head ratios move by a few hundredths between frames, look
+         * scores (0–1) by a few. Without it, a number that barely moved during calibration would decide everything.
+         */
+        private fun floor(j: Int): Float = if (j < 8) 0.02f * 0.02f else 0.04f * 0.04f
         const val MIN_SAMPLES = 5
 
         /** [samples] holds, for each box, the gaze numbers recorded while he looked at it. Null if too few. */
@@ -60,7 +68,7 @@ class GazeModel private constructor(
                 }
                 val w = (within / (n - k).coerceAtLeast(1)).toFloat()
                 val t = (total / (n - 1).coerceAtLeast(1)).toFloat()
-                (1 - SHRINK) * w + SHRINK * t + 1e-6f
+                maxOf((1 - SHRINK) * w + SHRINK * t, floor(j))
             }
             return GazeModel(k, centers, variance)
         }
@@ -102,7 +110,7 @@ class GazeSmoother(private val alpha: Float = 0.35f, private val holdMs: Long = 
     fun update(r: GazeReading, model: GazeModel): Int? {
         val f = r.features
         if (f == null) {
-            if (lastSeen != Long.MIN_VALUE && r.timeMs - lastSeen > lostMs) { current = null; pending = false; avg = null }
+            if (lastSeen != Long.MIN_VALUE && r.timeMs - lastSeen > lostMs) { current = null; pending = false; avg = null; farSince = null }
             return current
         }
         lastSeen = r.timeMs
@@ -116,9 +124,9 @@ class GazeSmoother(private val alpha: Float = 0.35f, private val holdMs: Long = 
         }
         when {
             z == current -> pending = false
-            current == null -> { current = z; pending = false }
             !pending || z != candidate -> { pending = true; candidate = z; candidateSince = r.timeMs }
-            r.timeMs - candidateSince >= holdMs -> { current = z; pending = false }
+            // From nothing lit, a box lights a little sooner than it takes to move from one box to another.
+            r.timeMs - candidateSince >= (if (current == null) holdMs / 2 else holdMs) -> { current = z; pending = false }
         }
         return current
     }

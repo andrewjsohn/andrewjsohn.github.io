@@ -37,7 +37,8 @@ interface GazeSource {
     /** True if the camera permission must be granted before [start]. */
     val needsCameraPermission: Boolean
 
-    fun start(owner: LifecycleOwner)
+    /** [rotation] is the screen's rotation (Surface.ROTATION_*), so pictures are turned upright for face finding. */
+    fun start(owner: LifecycleOwner, rotation: Int)
     fun stop()
 }
 
@@ -63,10 +64,11 @@ class CameraGaze(context: Context) : GazeSource {
     // Only touched on the analysis thread.
     private var landmarker: FaceLandmarker? = null
     private var lastStamp = 0L
+    private var failures = 0
 
     @Volatile private var running = false
 
-    override fun start(owner: LifecycleOwner) {
+    override fun start(owner: LifecycleOwner, rotation: Int) {
         if (running) return
         running = true
         _error.value = null
@@ -104,6 +106,8 @@ class CameraGaze(context: Context) : GazeSource {
                     )
                     .setBackpressureStrategy(ImageAnalysis.STRATEGY_KEEP_ONLY_LATEST)
                     .setOutputImageFormat(ImageAnalysis.OUTPUT_IMAGE_FORMAT_RGBA_8888)
+                    // Otherwise CameraX uses the rotation from when it was first set up, which may still be upright.
+                    .setTargetRotation(rotation)
                     .build()
                 a.setAnalyzer(exec, ::analyze)
                 analysis?.let { p.unbind(it) }
@@ -130,12 +134,13 @@ class CameraGaze(context: Context) : GazeSource {
                     ImageProcessingOptions.builder().setRotationDegrees(rotation).build(),
                     now,
                 )
-                // Points come back for the upright picture: width and height swap when it was turned a quarter.
-                val turned = rotation == 90 || rotation == 270
-                val aspect = if (turned) img.height.toFloat() / img.width else img.width.toFloat() / img.height
+                // Points come back in the picture as given (not turned), so its own width/height make them square.
+                val aspect = bitmap.width.toFloat() / bitmap.height
+                failures = 0
                 _readings.tryEmit(read(result, aspect, now))
             } catch (t: Throwable) {
-                _error.value = "얼굴 인식 오류 · Face tracking error (${t.javaClass.simpleName}: ${t.message})"
+                // One bad frame is skipped; only a run of them is shown to the helper.
+                if (++failures >= 30) _error.value = "얼굴 인식 오류 · Face tracking error (${t.javaClass.simpleName}: ${t.message})"
             }
         }
     }

@@ -128,6 +128,8 @@ class GazeTest {
         val m = GazeModel.train(c.map { cluster(it, 0.2f, 20, rnd) })!!
         assertEquals(1, m.classify(c[1]))
         assertNull(m.classify(FloatArray(GazeFeatures.SIZE) { 50f }))
+        // One number far off (a twitch) doesn't reject every box.
+        assertEquals(1, m.classify(c[1].copyOf().also { it[3] += 50f }))
         assertNull(GazeModel.train(listOf(cluster(c[0], 0.2f, 20, rnd), cluster(c[1], 0.2f, 2, rnd))))
     }
 
@@ -138,6 +140,9 @@ class GazeTest {
         val s = GazeSmoother(alpha = 1f, holdMs = 300, lostMs = 700)
         var t = 0L
         fun at(z: Int) = s.update(GazeReading(c[z], FaceStatus.OK, t.also { t += 50 }), m)
+        // From nothing lit, a box lights after half the hold (150 ms), not on a single frame.
+        assertNull(at(0))
+        repeat(2) { at(0) }
         assertEquals(0, at(0))
         repeat(4) { assertEquals(0, at(1)) } // 150 ms on box 1: a glance
         assertEquals(0, at(0))

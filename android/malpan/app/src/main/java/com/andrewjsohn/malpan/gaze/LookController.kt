@@ -77,7 +77,8 @@ class LookController(val boxes: Int, model: GazeModel? = null) {
             Phase.READY -> {
                 val m = model ?: return
                 looked = smoother.update(r, m)
-                drifted = smoother.farSince?.let { r.timeMs - it > DRIFT_MS } ?: false
+                // Only judged while his eyes are seen: a lost face is shown separately.
+                if (r.features != null) drifted = smoother.farSince?.let { r.timeMs - it > DRIFT_MS } ?: false
             }
             Phase.RESULT -> {}
         }

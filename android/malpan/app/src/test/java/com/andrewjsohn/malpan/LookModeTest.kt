@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithText
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performClick
 import androidx.compose.ui.test.performSemanticsAction
@@ -51,7 +52,7 @@ class FakeGaze : GazeSource {
     var stopped = 0
     private var t = 0L
 
-    override fun start(owner: LifecycleOwner) { started++ }
+    override fun start(owner: LifecycleOwner, rotation: Int) { started++ }
     override fun stop() { stopped++ }
 
     /** Gaze numbers for looking at box [z] (null: face not seen), for [frames] frames 50 ms apart. */
@@ -148,6 +149,14 @@ class LookModeTest {
         gaze.look(2, 12); idle()
         rule.onNodeWithTag("look-box:2").assertIsDisplayed()
         shot("46-look-three-boxes")
+    }
+
+    /** Opened while upright: nothing starts until the screen has turned sideways (the camera is set up for that). */
+    @Config(qualifiers = "w411dp-h891dp-port-xxxhdpi")
+    @Test fun waitsForTheScreenToTurn() {
+        open(2)
+        rule.onNodeWithText("화면을 옆으로 돌리는 중… · Turning the screen sideways…").assertIsDisplayed()
+        assertEquals(0, gaze.started)
     }
 
     @Test fun sixBoxesAndNoFace() {
