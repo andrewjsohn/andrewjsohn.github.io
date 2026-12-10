@@ -102,7 +102,8 @@ fun DrawScreen(
         val top = if (candidates.isEmpty()) {
             listOf(
                 Key(
-                    "hint", if (ink.reading) "읽는 중…" else "아래에 손가락으로 쓰세요", "Write below with a finger",
+                    "hint", if (ink.reading) "읽는 중…" else if (wide) "왼쪽에 손가락으로 쓰세요" else "아래에 손가락으로 쓰세요",
+                    if (wide) "Write on the left with a finger" else "Write below with a finger",
                     enabled = false, maxSp = 30,
                 ) {},
             )

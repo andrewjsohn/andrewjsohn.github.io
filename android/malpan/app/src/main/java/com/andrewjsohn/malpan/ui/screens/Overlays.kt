@@ -1,5 +1,6 @@
 package com.andrewjsohn.malpan.ui.screens
 
+import com.andrewjsohn.malpan.ui.components.FitText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -21,7 +22,6 @@ import androidx.compose.foundation.layout.safeDrawingPadding
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Redo
@@ -236,20 +236,24 @@ fun ShowScreen(korean: String, english: String, staffLanguageName: String, actio
             .padding(16.dp),
     ) {
         Column(Modifier.weight(1f).fillMaxWidth().rotate(if (flipped) 180f else 0f)) {
-            BasicText(
+            FitText(
                 english.ifBlank { "(no translation yet)" },
                 style = TextStyle(color = Color.Black, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-                autoSize = TextAutoSize.StepBased(minFontSize = 24.sp, maxFontSize = 80.sp, stepSize = 2.sp),
+                minSp = 24f,
+                maxSp = 80f,
                 modifier = Modifier.weight(1.3f).fillMaxWidth().testTag("show-english"),
+                stepSp = 2f,
             )
             Spacer(Modifier.height(12.dp))
             Box(Modifier.fillMaxWidth().height(2.dp).background(Color(0xFFBBBBBB)))
             Spacer(Modifier.height(12.dp))
-            BasicText(
+            FitText(
                 korean,
                 style = TextStyle(color = Color(0xFF333333), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-                autoSize = TextAutoSize.StepBased(minFontSize = 22.sp, maxFontSize = 64.sp, stepSize = 2.sp),
+                minSp = 22f,
+                maxSp = 64f,
                 modifier = Modifier.weight(1f).fillMaxWidth(),
+                stepSp = 2f,
             )
         }
         Row(Modifier.fillMaxWidth().height(76.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -278,10 +282,12 @@ fun BigButton(
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        BasicText(
+        FitText(
             label,
             style = TextStyle(color = if (enabled) fg else fg.copy(alpha = 0.5f), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-            autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 19.sp, stepSize = 1.sp),
+            minSp = 11f,
+            maxSp = 19f,
+            modifier = Modifier,
             maxLines = 1,
         )
     }

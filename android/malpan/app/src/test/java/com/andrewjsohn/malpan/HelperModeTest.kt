@@ -1,7 +1,17 @@
 package com.andrewjsohn.malpan
 
 import android.app.Application
+import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.requiredSize
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.test.assert
 import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.hasText
+import androidx.compose.ui.test.performTextInput
+import androidx.compose.ui.unit.dp
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
@@ -25,6 +35,7 @@ import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Before
 import org.junit.Rule
+import androidx.compose.ui.semantics.SemanticsProperties
 import org.junit.Test
 import org.junit.runner.RunWith
 import org.robolectric.annotation.Config
@@ -124,6 +135,42 @@ class HelperModeTest {
         rule.onNodeWithTag("key:jㄷ").performTouchInput { up() }
         rule.mainClock.advanceTimeBy(400)
         assertEquals("ㄷ", vm.message.value.display)
+    }
+
+    @Test fun aChosenKeyIsNotReadOverWhatItStarted() {
+        // "Touches" mode with reading the pointed key on: pressing 말하기 speaks the message, and the label
+        // "말하기" must not then be read over it while the finger stays down.
+        vm.updateSettings { it.copy(speakPointed = true, selectOn = com.andrewjsohn.malpan.data.SelectOn.PRESS) }
+        start()
+        rule.onNodeWithTag("key:speak").performTouchInput { down(center) }
+        rule.mainClock.advanceTimeBy(600)
+        assertTrue(voice.spoken.toString(), voice.spoken.none { it.first == "말하기" })
+        rule.onNodeWithTag("key-preview").assertDoesNotExist()
+        rule.onNodeWithTag("key:speak").performTouchInput { up() }
+    }
+
+    @Test fun turningThePhoneKeepsWhatWasTypedAndGivesBiggerKeys() {
+        var upright by mutableStateOf(true)
+        vm.setTab(Tab.LISTEN)
+        rule.setContent {
+            Box(Modifier.requiredSize(if (upright) 411.dp else 891.dp, if (upright) 891.dp else 411.dp)) { MalpanApp(vm) }
+        }
+        rule.onNodeWithTag("listen-type").performTextInput("Where")
+        rule.waitForIdle()
+        upright = false
+        rule.waitForIdle()
+        assertEquals("Where", rule.onNodeWithTag("listen-type").fetchSemanticsNode().config[SemanticsProperties.EditableText].text)
+
+        // The letters: each key is bigger sideways than upright.
+        fun keyArea(): Float = rule.onNodeWithTag("key:jㄱ").fetchSemanticsNode().size.let { it.width.toFloat() * it.height }
+        vm.setTab(Tab.LETTERS)
+        vm.setJamoPage(JamoPage.CONSONANTS)
+        rule.waitForIdle()
+        val sideways = keyArea()
+        upright = true
+        rule.waitForIdle()
+        val uprightArea = keyArea()
+        assertTrue("sideways $sideways vs upright $uprightArea", sideways > uprightArea)
     }
 
     @Test fun cheonjiinSideways() {

@@ -32,7 +32,9 @@ Korean" and reads the rest in Korean.
 
 For when he can only squeeze a hand or nod. A helper slides a finger slowly across the letters; when he signals at
 the right one, the helper lifts the finger and that key is chosen. **한 번에 켜기 (Try it)** turns on all of this at
-once, and **원래대로 (Back to normal)** turns it off.
+once; it also sets the keyboard to big letters, chooses a key on lift with no hold time, and turns scanning off,
+since those get in the way of pointing. **원래대로 (Back to normal)** puts every one of those settings back the way it was.
+Turning the phone keeps what was typed, a half-drawn letter, and a running microphone.
 
 - **Sideways screen.** The tabs become a narrow strip on the left and the message a column beside them. The keys get
   the rest, which is most of the screen, and the status bar is hidden (swipe from an edge to see it). Delete, space,
@@ -42,7 +44,10 @@ once, and **원래대로 (Back to normal)** turns it off.
   will become if it is chosen (ㄹ after 물 주 → "줄"). It appears just above the finger, or beside it near the top
   of the screen. It can also always sit in the same place, over the message.
 - **Say the key under your finger** (optional). The key is read in Korean once the finger rests on it briefly, so he
-  can hear it as well as see it.
+  can hear it as well as see it. A key that was just chosen is not read out.
+
+Letters keep their size when the app is left and opened again: key labels are sized once for each key's size and
+font, instead of being re-measured every time the app comes back.
 
 ## Made for weak fingers (Settings → 누르기 / 스캔)
 

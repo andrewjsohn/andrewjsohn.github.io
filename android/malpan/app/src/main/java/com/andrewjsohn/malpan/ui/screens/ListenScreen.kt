@@ -1,5 +1,6 @@
 package com.andrewjsohn.malpan.ui.screens
 
+import com.andrewjsohn.malpan.ui.components.FitText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -19,7 +20,6 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.KeyboardActions as TextKeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Send
@@ -104,11 +104,13 @@ fun ListenScreen(
                         color = p.textDim, fontSize = 22.sp, lineHeight = 30.sp,
                     )
                 } else {
-                    BasicText(
+                    FitText(
                         state.korean.ifBlank { "…" },
                         style = TextStyle(color = p.text, fontWeight = FontWeight.Bold, lineHeight = 52.sp),
-                        autoSize = TextAutoSize.StepBased(minFontSize = 28.sp, maxFontSize = 48.sp, stepSize = 2.sp),
+                        minSp = 28f,
+                        maxSp = 48f,
                         modifier = Modifier.fillMaxWidth().testTag("listen-korean"),
+                        stepSp = 2f,
                     )
                     if (state.heard.isNotBlank() && state.heard != state.korean) {
                         Text(state.heard, color = p.textDim, fontSize = 20.sp, modifier = Modifier.padding(top = 8.dp))

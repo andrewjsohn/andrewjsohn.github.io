@@ -62,6 +62,17 @@ enum class KeyPreview {
     MESSAGE_AREA,
 }
 
+/** The settings "Try it" (helper mode) changes, as they were before, so "Back to normal" can put them back. */
+@Serializable
+data class HelperBackup(
+    val keyboard: KeyboardKind,
+    val selectOn: SelectOn,
+    val holdMs: Int,
+    val scan: ScanMode,
+    val orientation: ScreenOrientation,
+    val keyPreview: KeyPreview,
+)
+
 @Serializable
 data class Settings(
     val keyboard: KeyboardKind = KeyboardKind.CHEONJIIN,
@@ -95,7 +106,29 @@ data class Settings(
     val keyPreview: KeyPreview = KeyPreview.OFF,
     /** Say the key under the finger (in Korean) as the finger moves onto it, before anything is chosen. */
     val speakPointed: Boolean = false,
-)
+    /** Set while helper mode is on through "Try it": what to go back to. */
+    val beforeHelper: HelperBackup? = null,
+) {
+    /** Helper mode, all at once: sideways, big letters, big preview, chosen on lift with no hold time, no scanning. */
+    fun withHelperMode(): Settings = copy(
+        beforeHelper = beforeHelper ?: HelperBackup(keyboard, selectOn, holdMs, scan, orientation, keyPreview),
+        orientation = ScreenOrientation.LANDSCAPE, keyboard = KeyboardKind.BIG_JAMO,
+        keyPreview = if (keyPreview == KeyPreview.OFF) KeyPreview.NEAR_FINGER else keyPreview,
+        selectOn = SelectOn.RELEASE, holdMs = 0, scan = ScanMode.OFF,
+    )
+
+    val helperModeOn: Boolean
+        get() = orientation == ScreenOrientation.LANDSCAPE && keyboard == KeyboardKind.BIG_JAMO && keyPreview != KeyPreview.OFF &&
+            selectOn == SelectOn.RELEASE && holdMs == 0 && scan == ScanMode.OFF
+
+    /** Undoes [withHelperMode] (everything it changed goes back), and turns off reading the pointed key. */
+    fun withoutHelperMode(): Settings {
+        val b = beforeHelper
+        val base = copy(beforeHelper = null, speakPointed = false)
+        return if (b == null) base.copy(orientation = ScreenOrientation.PORTRAIT, keyPreview = KeyPreview.OFF)
+        else base.copy(keyboard = b.keyboard, selectOn = b.selectOn, holdMs = b.holdMs, scan = b.scan, orientation = b.orientation, keyPreview = b.keyPreview)
+    }
+}
 
 @Serializable
 data class AppData(

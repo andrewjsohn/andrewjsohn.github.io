@@ -13,7 +13,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Stable
 import androidx.compose.runtime.getValue
@@ -81,15 +80,26 @@ class KeyPreviewState {
 val LocalKeyPreview = staticCompositionLocalOf<KeyPreviewState?> { null }
 
 /**
- * Where to put a [bubble]-sized preview for a key at [key], inside an [area] of the given size (all px):
- * above the key if it fits, otherwise beside it on the side with more room, otherwise at the top. It never covers
- * the key itself when there is any other place, and always stays inside the area.
+ * Where to put a [bubble]-sized preview for a key at [key], inside an [area] of the given size (all px).
+ * Above the key if it fits. Otherwise over [aside] (the message panel) when it is beside or above the keys, level
+ * with the key, so the bubble always appears on the same side and never covers the keys the finger is sliding
+ * towards. Otherwise beside the key, on the side with more room, otherwise at the top. It stays inside the area.
  */
-internal fun placeBubble(key: Rect, bubble: Size, area: Size, gap: Float): Offset {
+internal fun placeBubble(key: Rect, bubble: Size, area: Size, gap: Float, aside: Rect? = null): Offset {
     fun clampX(x: Float) = x.coerceIn(0f, (area.width - bubble.width).coerceAtLeast(0f))
     fun clampY(y: Float) = y.coerceIn(0f, (area.height - bubble.height).coerceAtLeast(0f))
     val above = key.top - gap - bubble.height
     if (above >= 0f) return Offset(clampX(key.center.x - bubble.width / 2), above)
+    if (aside != null) {
+        val spot = when {
+            // Panel on the left (sideways screen): level with the key, as far right as it can be without covering keys.
+            aside.right <= key.left -> Offset(clampX(minOf(aside.center.x - bubble.width / 2, key.left - gap - bubble.width)), clampY(key.center.y - bubble.height / 2))
+            // Panel above the keys (upright screen): above the key column, inside the panel.
+            aside.bottom <= key.top -> Offset(clampX(key.center.x - bubble.width / 2), clampY(minOf(aside.center.y - bubble.height / 2, key.top - gap - bubble.height)))
+            else -> null
+        }
+        if (spot != null && !Rect(spot, bubble).overlaps(key)) return spot
+    }
     val roomLeft = key.left - gap
     val roomRight = area.width - key.right - gap
     val y = clampY(key.center.y - bubble.height / 2)
@@ -142,7 +152,7 @@ fun KeyPreviewLayer(state: KeyPreviewState, mode: KeyPreview, messageArea: Rect?
             else -> {
                 val short = minOf(areaSize.width, areaSize.height)
                 val side = (short * 0.58f).coerceIn(with(density) { 160.dp.toPx() }, with(density) { 300.dp.toPx() })
-                placeBubble(keyRect, Size(side, side), areaSize, gap) to side
+                placeBubble(keyRect, Size(side, side), areaSize, gap, messageArea?.translate(-origin)) to side
             }
         }
         val key = pointed.key
@@ -165,32 +175,38 @@ fun KeyPreviewLayer(state: KeyPreviewState, mode: KeyPreview, messageArea: Rect?
             contentAlignment = Alignment.Center,
         ) {
             Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
-                BasicText(
+                FitText(
                     key.label,
-                    modifier = Modifier.weight(1f).fillMaxWidth().wrapContentHeight(Alignment.CenterVertically),
                     style = TextStyle(
                         color = p.text, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, lineHeight = 0.95.em,
                         platformStyle = PlatformTextStyle(includeFontPadding = false),
                     ),
-                    autoSize = TextAutoSize.StepBased(minFontSize = 14.sp, maxFontSize = 400.sp, stepSize = 4.sp),
+                    minSp = 14f,
+                    maxSp = 400f,
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
                     maxLines = if (' ' in key.label || '\n' in key.label) 3 else 1,
+                    stepSp = 4f,
                 )
                 val result = key.preview
                 if (result != null && result != key.label) {
-                    BasicText(
+                    FitText(
                         "→ $result",
-                        modifier = Modifier.fillMaxWidth().height(sideDp * 0.2f),
                         style = TextStyle(color = p.composing, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-                        autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = 54.sp, stepSize = 2.sp),
+                        minSp = 12f,
+                        maxSp = 54f,
+                        modifier = Modifier.fillMaxWidth().height(sideDp * 0.2f),
                         maxLines = 1,
+                        stepSp = 2f,
                     )
                 } else if (key.sub != null) {
-                    BasicText(
+                    FitText(
                         key.sub,
-                        modifier = Modifier.fillMaxWidth().height(sideDp * 0.16f),
                         style = TextStyle(color = p.textDim, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
-                        autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 34.sp, stepSize = 2.sp),
+                        minSp = 10f,
+                        maxSp = 34f,
+                        modifier = Modifier.fillMaxWidth().height(sideDp * 0.16f),
                         maxLines = 1,
+                        stepSp = 2f,
                     )
                 }
             }

@@ -1,5 +1,6 @@
 package com.andrewjsohn.malpan.ui.screens
 
+import com.andrewjsohn.malpan.ui.components.FitText
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -18,7 +19,6 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.Undo
@@ -126,11 +126,13 @@ fun MessagePanel(
                     if (message.cycleOpen || message.tail.isNotEmpty()) withStyle(SpanStyle(color = p.composing)) { append("▏") }
                     append(message.tail)
                 }
-                BasicText(
+                FitText(
                     shown,
                     style = TextStyle(color = p.text, fontWeight = FontWeight.Bold, lineHeight = (48 * scale).sp),
-                    autoSize = TextAutoSize.StepBased(minFontSize = (26 * scale).sp, maxFontSize = (46 * scale).sp, stepSize = 2.sp),
+                    minSp = 26 * scale,
+                    maxSp = 46 * scale,
                     modifier = Modifier.fillMaxWidth().testTag("message-text"),
+                    stepSp = 2f,
                 )
             }
         }
@@ -241,12 +243,14 @@ fun PanelButton(
         val c = if (enabled) front else front.copy(alpha = 0.45f)
         Icon(icon, null, tint = c, modifier = Modifier.size(28.dp))
         // Shrinks rather than cutting the word off (large system font sizes made "되돌리기" read "되돌…").
-        BasicText(
+        FitText(
             label,
             style = TextStyle(color = c, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
-            autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 13.sp, stepSize = 0.5.sp),
-            maxLines = 1,
+            minSp = 8f,
+            maxSp = 13f,
             modifier = Modifier.padding(horizontal = 2.dp),
+            maxLines = 1,
+            stepSp = 0.5f,
         )
     }
 }

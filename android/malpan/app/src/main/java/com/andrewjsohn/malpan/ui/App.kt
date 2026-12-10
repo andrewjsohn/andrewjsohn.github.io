@@ -42,6 +42,9 @@ import android.content.res.Configuration
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.exclude
+import androidx.compose.foundation.layout.ime
+import androidx.compose.runtime.movableContentOf
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
 import androidx.compose.runtime.LaunchedEffect
@@ -208,22 +211,30 @@ private fun MainScreen(vm: MainViewModel) {
         side = side,
     )
     if (s.speakPointed) PointedSpeech(previewState, vm::speakPointed)
+    // The tab's content is moved, not rebuilt, when the phone turns: half-written handwriting, text typed on the
+    // Listen screen and a running microphone all survive the switch between the two layouts.
+    val tabContent = remember(vm) {
+        movableContentOf { t: Tab, a: Access, w: Boolean -> TabContent(vm, t, a, w) }
+    }
 
     CompositionLocalProvider(LocalScanNav provides nav, LocalKeyPreview provides (if (previewOn) previewState else null)) {
         BoxWithConstraints(Modifier.fillMaxSize()) {
             // Sideways: tabs down the left edge, then the message, and the keys get the rest (most) of the screen.
             val wide = maxWidth > maxHeight
             if (wide) {
-                val panelWidth = (maxWidth * 0.3f).coerceIn(220.dp, 330.dp)
-                Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                // Narrow enough that the keys come out bigger than when upright.
+                val panelWidth = (maxWidth * 0.24f).coerceIn(190.dp, 300.dp)
+                // The on-screen keyboard (typing on the Listen screen) only squeezes the tab's content, not the
+                // tabs and the message beside it.
+                Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))) {
                     TabRail(tab, access, vm::setTab) { vm.open(Overlay.SETTINGS) }
                     Panel(Modifier.width(panelWidth), side = true)
-                    Box(Modifier.weight(1f).fillMaxHeight().padding(6.dp)) { TabContent(vm, tab, access, wide = true) }
+                    Box(Modifier.weight(1f).fillMaxHeight().imePadding().padding(6.dp)) { tabContent(tab, access, true) }
                 }
             } else {
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                     Panel(Modifier, side = false)
-                    Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) { TabContent(vm, tab, access, wide = false) }
+                    Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) { tabContent(tab, access, false) }
                     TabBar(tab, access, vm::setTab) { vm.open(Overlay.SETTINGS) }
                 }
             }
@@ -239,7 +250,8 @@ private fun PointedSpeech(state: KeyPreviewState, speak: (String) -> Unit) {
     LaunchedEffect(key?.id, key?.label) {
         if (key == null) return@LaunchedEffect
         delay(180)
-        spokenLabel(key)?.let(speak)
+        // Still resting on it (not lifted or chosen meanwhile)?
+        if (state.pointed?.key?.let { it.id == key.id && it.label == key.label } == true) spokenLabel(key)?.let(speak)
     }
 }
 
@@ -383,7 +395,7 @@ private fun TabBar(tab: Tab, access: Access, onTab: (Tab) -> Unit, onSettings: (
 private fun TabRail(tab: Tab, access: Access, onTab: (Tab) -> Unit, onSettings: () -> Unit) {
     val p = LocalPalette.current
     Column(
-        Modifier.fillMaxHeight().width(78.dp).background(p.panel).padding(horizontal = 5.dp, vertical = 5.dp),
+        Modifier.fillMaxHeight().width(70.dp).background(p.panel).padding(horizontal = 4.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         TabItem(Icons.Filled.Keyboard, "글자", tab == Tab.LETTERS, access, Modifier.weight(1f)) { onTab(Tab.LETTERS) }

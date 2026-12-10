@@ -117,36 +117,26 @@ fun SettingsScreen(
                         "your finger shows what you are pointing at, since your finger hides the key.",
                     color = p.textDim, fontSize = 15.sp,
                 )
-                val tryOn = s.orientation == ScreenOrientation.LANDSCAPE && s.keyboard == KeyboardKind.BIG_JAMO &&
-                    s.keyPreview != KeyPreview.OFF && s.selectOn == SelectOn.RELEASE && s.scan == ScanMode.OFF
+                val tryOn = s.helperModeOn
                 Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     BigButton(
                         if (tryOn) "켜져 있어요 ✓ · On" else "한 번에 켜기 · Try it",
                         p.speak, p.speakText, Modifier.weight(1f).heightIn(min = 64.dp), enabled = !tryOn,
-                    ) {
-                        set {
-                            it.copy(
-                                orientation = ScreenOrientation.LANDSCAPE, keyboard = KeyboardKind.BIG_JAMO,
-                                keyPreview = if (it.keyPreview == KeyPreview.OFF) KeyPreview.NEAR_FINGER else it.keyPreview,
-                                selectOn = SelectOn.RELEASE, scan = ScanMode.OFF,
-                            )
-                        }
-                    }
+                    ) { set { it.withHelperMode() } }
                     BigButton(
                         "원래대로 · Back to normal", p.action, p.actionText, Modifier.weight(1f).heightIn(min = 64.dp),
-                        enabled = s.orientation != ScreenOrientation.PORTRAIT || s.keyPreview != KeyPreview.OFF,
-                    ) {
-                        set { it.copy(orientation = ScreenOrientation.PORTRAIT, keyPreview = KeyPreview.OFF) }
-                    }
+                        enabled = s.beforeHelper != null || s.orientation != ScreenOrientation.PORTRAIT || s.keyPreview != KeyPreview.OFF || s.speakPointed,
+                    ) { set { it.withoutHelperMode() } }
                 }
                 Text(
-                    "Try it: turns the screen sideways (the keys get most of the screen), uses the big-letter keyboard " +
-                        "and shows the big copy above your finger.",
+                    "Try it: turns the screen sideways (the keys get most of the screen), uses the big-letter keyboard, " +
+                        "shows the big copy above your finger, and chooses a key only when you lift (no hold time, no " +
+                        "scanning). Back to normal puts all of those back as they were.",
                     color = p.textDim, fontSize = 14.sp,
                 )
                 Label("화면 방향 · Screen")
                 Choice(
-                    listOf("세로 · upright" to ScreenOrientation.PORTRAIT, "가로 · sideways" to ScreenOrientation.LANDSCAPE, "자동 · turn with phone" to ScreenOrientation.AUTO),
+                    listOf("세로 · upright" to ScreenOrientation.PORTRAIT, "가로 · sideways" to ScreenOrientation.LANDSCAPE, "자동 · turn with phone (if auto-rotate is on)" to ScreenOrientation.AUTO),
                     s.orientation,
                 ) { v -> set { it.copy(orientation = v) } }
                 Label("짚은 글자 크게 보기 · Big copy of the key under your finger")
@@ -158,6 +148,12 @@ fun SettingsScreen(
                 if (s.selectOn == SelectOn.PRESS) {
                     Text(
                         "Works best with \"lifts\" in Touch below: with \"touches\", a key is chosen the moment you point at it.",
+                        color = p.danger, fontSize = 15.sp,
+                    )
+                }
+                if (s.holdMs > 0) {
+                    Text(
+                        "Hold time is on (Touch below): a key is chosen when your finger rests on it, not when you lift.",
                         color = p.danger, fontSize = 15.sp,
                     )
                 }

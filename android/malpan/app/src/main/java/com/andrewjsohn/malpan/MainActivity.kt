@@ -37,7 +37,8 @@ class MainActivity : ComponentActivity() {
         ScreenOrientation.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
         // Either way round, so the phone can be turned to face him whichever side of the bed it is on.
         ScreenOrientation.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
-        ScreenOrientation.AUTO -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
+        // Follows the phone, but not while Android's own auto-rotate is off (a propped-up phone that gets nudged).
+        ScreenOrientation.AUTO -> ActivityInfo.SCREEN_ORIENTATION_FULL_USER
     }
 
     /**

@@ -101,6 +101,39 @@ class LayoutTest {
         }
     }
 
+    @Test fun sidewaysBubbleGoesOverTheMessagePanel() {
+        // Panel on the left (x 70–280), keys to the right; a key in the top row has no room above it.
+        val panel = Rect(70f, 0f, 280f, 400f)
+        val bubble = Size(230f, 230f)
+        for (left in listOf(300f, 500f, 750f)) {
+            val key = Rect(left, 10f, left + 110f, 110f)
+            val at = placeBubble(key, bubble, Size(900f, 400f), 10f, panel)
+            assertEquals("always the same spot, whichever key", Offset(60f, 0f), at)
+            assertFalse(Rect(at, bubble).overlaps(key))
+        }
+        // Lower rows: level with the key.
+        val low = Rect(300f, 150f, 410f, 250f)
+        assertEquals(Offset(60f, 85f), placeBubble(low, bubble, Size(900f, 400f), 10f, panel))
+    }
+
+    @Test fun helperModeAndBackToNormal() {
+        val mine = com.andrewjsohn.malpan.data.Settings(
+            keyboard = com.andrewjsohn.malpan.data.KeyboardKind.CHEONJIIN, selectOn = com.andrewjsohn.malpan.data.SelectOn.PRESS,
+            holdMs = 600, scan = com.andrewjsohn.malpan.data.ScanMode.AUTO,
+        )
+        val on = mine.withHelperMode()
+        assertTrue(on.helperModeOn)
+        assertEquals(0, on.holdMs)
+        assertEquals(ScreenOrientation.LANDSCAPE, on.orientation)
+        // Pressing Try it again keeps the first backup.
+        assertEquals(on, on.withHelperMode())
+        val back = on.copy(speakPointed = true).withoutHelperMode()
+        assertEquals(mine, back)
+        // Without a backup, Back to normal just turns the helper settings off.
+        val manual = com.andrewjsohn.malpan.data.Settings(orientation = ScreenOrientation.LANDSCAPE, keyPreview = KeyPreview.MESSAGE_AREA, speakPointed = true)
+        assertEquals(com.andrewjsohn.malpan.data.Settings(), manual.withoutHelperMode())
+    }
+
     @Test fun spokenLabels() {
         assertEquals("ㄱ", spokenLabel(Key("j", "ㄱ") {}))
         assertEquals("지우기", spokenLabel(Key("back", "⌫", "지우기") {}))

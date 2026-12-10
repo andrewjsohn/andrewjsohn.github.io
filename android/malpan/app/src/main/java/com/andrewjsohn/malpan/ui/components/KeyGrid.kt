@@ -20,7 +20,6 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
-import androidx.compose.foundation.text.TextAutoSize
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
@@ -163,12 +162,22 @@ fun KeyGrid(
     val singleRow = rows.count { r -> r.any { it.enabled } } == 1
     val currentSingleRow by rememberUpdatedState(singleRow)
 
+    // The big preview (if on): shared by every grid; this grid's own token, so it only ever hides its own key.
+    val preview = LocalKeyPreview.current
+    val previewOwner = remember { Any() }
+    // The key under the finger that has just been chosen: the preview stops showing it (and it isn't read out)
+    // until the finger moves to another key, since what it would make has now been made.
+    var chosen by remember { mutableStateOf<Pair<Int, Int>?>(null) }
+
     fun fire(r: Int, k: Int, guard: Boolean = true) {
         val key = currentRows.getOrNull(r)?.getOrNull(k) ?: return
         if (!key.enabled) return
         val now = SystemClock.uptimeMillis()
         if (guard && now - lastFire < access.repeatGuardMs) return
         lastFire = now
+        chosen = r to k
+        // At once, not a frame later: reading the key aloud must not cut off speech the key itself starts.
+        preview?.hide(previewOwner)
         if (access.haptics) view.performHapticFeedback(HapticFeedbackConstants.VIRTUAL_KEY)
         key.onSelect()
     }
@@ -243,10 +252,9 @@ fun KeyGrid(
     }
 
     // Tell the big preview (if one is on) which key the finger is resting on, and where that key is.
-    val preview = LocalKeyPreview.current
     if (preview != null) {
-        val owner = remember { Any() }
-        val at = pressed
+        val owner = previewOwner
+        val at = pressed?.takeIf { it != chosen }
         val pointedKey = at?.let { (r, k) -> rows.getOrNull(r)?.getOrNull(k) }
         val gapPx = with(LocalDensity.current) { gap.toPx() }
         LaunchedEffect(preview, pointedKey, at, gridOrigin, gridSize) {
@@ -303,6 +311,7 @@ fun KeyGrid(
                     }
 
                     var cur = hit(down.position)
+                    chosen = null
                     pressed = cur
                     try {
                     var enteredAt = SystemClock.uptimeMillis()
@@ -332,6 +341,7 @@ fun KeyGrid(
                         val h = hit(ch.position)
                         if (h != cur) {
                             cur = h
+                            chosen = null
                             enteredAt = SystemClock.uptimeMillis()
                             pressed = h
                             dwellToken++
@@ -341,6 +351,7 @@ fun KeyGrid(
                     }
                     } finally {
                         pressed = null
+                        preview?.hide(previewOwner)
                     }
                 }
             },
@@ -423,19 +434,22 @@ private fun KeyCell(key: Key, pressed: Boolean, lit: Boolean, dwell: Float, p: P
             )
         }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-            BasicText(
+            FitText(
                 key.label,
-                modifier = Modifier.weight(1f).fillMaxWidth().wrapContentHeight(Alignment.CenterVertically),
                 style = TextStyle(color = color, fontWeight = FontWeight.Bold, textAlign = key.align, lineHeight = 1.05.em, platformStyle = PlatformTextStyle(includeFontPadding = false)),
-                autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = key.maxSp.sp, stepSize = 2.sp),
+                minSp = 12f,
+                maxSp = key.maxSp.toFloat(),
+                modifier = Modifier.weight(1f).fillMaxWidth(),
                 maxLines = if (' ' in key.label || '\n' in key.label) 3 else 1,
+                stepSp = 2f,
             )
             if (key.sub != null) {
-                BasicText(
+                FitText(
                     key.sub,
-                    modifier = Modifier.fillMaxWidth(),
                     style = TextStyle(color = color.copy(alpha = 0.85f), fontWeight = FontWeight.Medium, textAlign = key.align),
-                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 18.sp, stepSize = 1.sp),
+                    minSp = 10f,
+                    maxSp = 18f,
+                    modifier = Modifier.fillMaxWidth(),
                     maxLines = 2,
                 )
             }
