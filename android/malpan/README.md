@@ -46,6 +46,14 @@ Turning the phone keeps what was typed, a half-drawn letter, and a running micro
 - **Say the key under your finger** (optional). The key is read in Korean once the finger rests on it briefly, so he
   can hear it as well as see it. A key that was just chosen is not read out.
 
+- **Groups (묶음), narrowed down** (optional: 글자 고르기 → 묶음). Instead of every letter at once, the letters are
+  split into a few big boxes (4, 6 or 8; 6 by default). Point at each box in turn; when he squeezes, lift. That box's
+  letters spread over the boxes, and so on until one is left and typed. Common letters (ㅇ, ㄱ, ㅏ…) sit in smaller
+  boxes, so they take fewer steps: with 6 boxes most letters take 2. After a consonant come the vowels, and back.
+  Suggested words, space, delete, ? and speak are in the boxes too. **◀뒤로 (back a step)** undoes a wrong box;
+  **전체 지우기 (clear all)** empties the message and starts again from the consonants (되돌리기, undo, brings the
+  message back). The big copy, saying the pointed box, and scanning all work on the boxes as well.
+
 Letters keep their size when the app is left and opened again: key labels are sized once for each key's size and
 font, instead of being re-measured every time the app comes back.
 
