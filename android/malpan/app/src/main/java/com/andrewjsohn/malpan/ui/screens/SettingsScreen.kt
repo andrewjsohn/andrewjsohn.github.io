@@ -11,6 +11,7 @@ import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -73,7 +74,7 @@ fun SettingsScreen(
     Column(modifier.fillMaxSize().background(p.bg).safeDrawingPadding()) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("설정 · Settings", color = p.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            BigButton("닫기 · Close", p.selected, p.selectedText, Modifier.heightIn(min = 56.dp), onClick = actions.close)
+            BigButton("닫기 · Close", p.selected, p.selectedText, Modifier.width(HEADER_BUTTON_WIDTH).heightIn(min = 56.dp), onClick = actions.close)
         }
         Column(
             Modifier.fillMaxSize().verticalScroll(rememberScrollState()).padding(horizontal = 12.dp).padding(bottom = 24.dp),

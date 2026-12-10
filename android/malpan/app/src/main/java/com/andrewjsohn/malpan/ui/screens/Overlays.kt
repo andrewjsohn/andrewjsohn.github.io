@@ -15,6 +15,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
@@ -97,7 +98,7 @@ fun EditScreen(
     fun Header() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("고치기 · Edit", color = p.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
-            BigButton("완료 · Done", p.selected, p.selectedText, Modifier.height(60.dp), onClick = actions.done)
+            BigButton("완료 · Done", p.selected, p.selectedText, Modifier.width(HEADER_BUTTON_WIDTH).height(60.dp), onClick = actions.done)
         }
     }
 
@@ -264,6 +265,12 @@ fun ShowScreen(korean: String, english: String, staffLanguageName: String, actio
         }
     }
 }
+
+/**
+ * Width of a button beside a screen's title. A [BigButton] sizes its label to the space it is given, so without a
+ * width it would take the whole row and squeeze the title into a sliver.
+ */
+val HEADER_BUTTON_WIDTH = 190.dp
 
 @Composable
 fun BigButton(
