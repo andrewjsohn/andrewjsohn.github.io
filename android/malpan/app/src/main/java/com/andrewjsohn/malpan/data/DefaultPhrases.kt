@@ -6,7 +6,7 @@ package com.andrewjsohn.malpan.data
  * Everything here can be edited, reordered or added to in Settings → 문장 관리.
  */
 object DefaultPhrases {
-    const val VERSION = 1
+    const val VERSION = 2
 
     const val ANSWERS = "answers"
     const val SAVED = "saved"
@@ -66,6 +66,7 @@ object DefaultPhrases {
                 Phrase("진통제 주세요", "Please give me pain medicine."),
                 Phrase("숨이 차요", "I'm short of breath."),
                 Phrase("가슴이 답답해요", "My chest feels tight."),
+                Phrase("답답해요", "I feel stifled: my chest may feel tight or I may be short of breath."),
                 Phrase("어지러워요", "I feel dizzy."),
                 Phrase("속이 메스꺼워요", "I feel nauseous."),
                 Phrase("토할 것 같아요", "I think I'm going to vomit."),
@@ -73,7 +74,7 @@ object DefaultPhrases {
                 Phrase("저려요", "It feels numb and tingly."),
                 Phrase("열이 나요", "I feel feverish."),
                 Phrase("기침이 나요", "I keep coughing."),
-                Phrase("목이 아파요", "My throat hurts."),
+                Phrase("목이 따가워요", "My throat is sore."),
                 Phrase("튜브가 불편해요", "The tube is uncomfortable."),
                 Phrase("주사 맞은 곳이 아파요", "The IV site hurts."),
                 Phrase("잠이 안 와요", "I can't sleep."),
@@ -86,7 +87,7 @@ object DefaultPhrases {
             listOf(
                 Phrase("무서워요", "I'm scared."),
                 Phrase("불안해요", "I'm anxious."),
-                Phrase("답답해요", "I feel frustrated."),
+                Phrase("마음이 답답해요", "I feel frustrated."),
                 Phrase("외로워요", "I feel lonely."),
                 Phrase("슬퍼요", "I'm sad."),
                 Phrase("피곤해요", "I'm tired."),
@@ -148,8 +149,8 @@ object DefaultPhrases {
         Phrase("몸을 돌려 드릴게요", "I'm going to turn you."),
         Phrase("가래를 뽑을게요", "I'm going to suction you."),
         Phrase("검사하러 갈 거예요", "We are going for a test."),
-        Phrase("손을 꽉 쥐어 보세요", "Squeeze my hand."),
-        Phrase("발을 움직여 보세요", "Wiggle your toes."),
+        Phrase("제 손을 꽉 잡아 보세요", "Squeeze my hand."),
+        Phrase("발가락을 움직여 보세요", "Wiggle your toes."),
         Phrase("곧 돌아올게요", "I'll be right back."),
         Phrase("가족에게 연락할게요", "I will contact your family."),
         Phrase("통역사를 부를게요", "I will call an interpreter."),

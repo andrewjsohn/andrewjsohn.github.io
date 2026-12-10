@@ -7,32 +7,49 @@ package com.andrewjsohn.malpan.hangul
 data class Token(val char: Char, val key: Int = -1, val strokes: String? = null)
 
 /**
- * The message being written: committed [text] plus the [tokens] still being composed after it.
- * Immutable, so every state can sit on the undo stack.
+ * The message being written: committed [text] plus the [tokens] still being composed after it, then [tail] — the
+ * part after the cursor, when the patient chose to write in the middle of the message. Everything typed goes in
+ * before [tail]. Immutable, so every state can sit on the undo stack.
  */
 data class Message(
     val text: String = "",
     val tokens: List<Token> = emptyList(),
     /** True while another press of the same 천지인 consonant key would change the last letter instead of adding one. */
     val cycleOpen: Boolean = false,
+    val tail: String = "",
 ) {
     val composing: String get() = Jamo.compose(tokens.map { it.char })
-    val display: String get() = text + composing
-    val isEmpty: Boolean get() = text.isEmpty() && tokens.isEmpty()
+    /** Everything before the cursor. */
+    val head: String get() = text + composing
+    val display: String get() = head + tail
+    val isEmpty: Boolean get() = text.isEmpty() && tokens.isEmpty() && tail.isEmpty()
 
-    /** The word at the end (what word suggestions complete), or "" right after a space. */
-    val lastWord: String get() = display.takeLastWhile { !it.isWhitespace() }
+    /** The word just before the cursor (what word suggestions complete), or "" right after a space. */
+    val lastWord: String get() = head.takeLastWhile { !it.isWhitespace() }
+
+    private fun before(s: String) = Message(s, tail = tail)
 
     /** Folds the composing tokens into [text]. */
-    fun commit(): Message = if (tokens.isEmpty() && !cycleOpen) this else Message(display)
+    fun commit(): Message = if (tokens.isEmpty() && !cycleOpen) this else before(head)
+
+    /** Moves the cursor to the end of the message. */
+    fun cursorToEnd(): Message = if (tail.isEmpty()) commit() else Message(display)
 
     /** Types one jamo (a consonant or a vowel) the two-set way. */
     fun typeJamo(c: Char): Message = copy(tokens = tokens + Token(c), cycleOpen = false)
 
     /** Types text that is not composed (a space, punctuation, a digit, a recognized word). */
-    fun insert(s: String): Message = Message(display + s)
+    fun insert(s: String): Message = before(head + s)
 
-    fun setText(s: String): Message = Message(s)
+    /**
+     * Types text whose last letter may still combine with what comes next (a handwritten ㄱ followed by a typed ㅏ
+     * makes 가): everything but the last character is committed and the last is reopened as jamo.
+     */
+    fun insertOpen(s: String): Message {
+        val last = s.lastOrNull() ?: return this
+        if (!Jamo.isHangul(last)) return insert(s)
+        return Message(head + s.dropLast(1), Jamo.typedJamo(last).map { Token(it) }, tail = tail)
+    }
 
     /**
      * Deletes one step: the last stroke or jamo while composing, so 각 → 가 → ㄱ. When nothing is composing it
@@ -52,25 +69,34 @@ data class Message(
         val lastChar = text.last()
         if (Jamo.isSyllable(lastChar) || Jamo.isJamo(lastChar)) {
             val reopened = Jamo.typedJamo(lastChar).dropLast(1).map { Token(it) }
-            return Message(text.dropLast(1), reopened)
+            return Message(text.dropLast(1), reopened, tail = tail)
         }
         // Keep surrogate pairs (emoji) whole.
         val cut = if (text.length >= 2 && Character.isSurrogatePair(text[text.length - 2], lastChar)) 2 else 1
-        return Message(text.dropLast(cut))
+        return before(text.dropLast(cut))
     }
 
-    /** Removes the last word (and the spaces after it). */
+    /** Removes the word before the cursor (and the spaces after it). */
     fun deleteWord(): Message {
-        val s = display.trimEnd()
+        val s = head.trimEnd()
         val start = s.indexOfLast { it.isWhitespace() } + 1
-        return Message(s.substring(0, start))
+        return before(s.substring(0, start))
     }
 
     /** Replaces the word being typed with [word] and a space (choosing a suggestion). */
     fun replaceLastWord(word: String): Message {
-        val s = display
+        val s = head
         val start = s.indexOfLast { it.isWhitespace() } + 1
-        return Message(s.substring(0, start) + word + " ")
+        val space = if (tail.startsWith(" ")) "" else " "
+        return before(s.substring(0, start) + word + space)
+    }
+
+    companion object {
+        /** The message with the cursor at [at] (0..text.length) — for writing in the middle. */
+        fun withCursor(text: String, at: Int): Message {
+            val i = at.coerceIn(0, text.length)
+            return Message(text.substring(0, i), tail = text.substring(i))
+        }
     }
 }
 

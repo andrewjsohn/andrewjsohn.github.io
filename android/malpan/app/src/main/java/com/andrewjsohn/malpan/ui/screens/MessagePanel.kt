@@ -31,6 +31,10 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.snapshotFlow
+import androidx.compose.material.icons.automirrored.filled.LastPage
+import com.andrewjsohn.malpan.ui.components.Access
+import com.andrewjsohn.malpan.ui.components.accessibleClick
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -63,6 +67,7 @@ class PanelActions(
     val show: () -> Unit = {},
     val speak: () -> Unit = {},
     val openSettings: () -> Unit = {},
+    val cursorToEnd: () -> Unit = {},
 )
 
 /**
@@ -79,6 +84,7 @@ fun MessagePanel(
     staffLanguageName: String,
     actions: PanelActions,
     modifier: Modifier = Modifier,
+    access: Access = Access(),
 ) {
     val p = LocalPalette.current
     Column(
@@ -90,13 +96,14 @@ fun MessagePanel(
     ) {
         // Korean message
         val scroll = rememberScrollState()
-        LaunchedEffect(message.display) { scroll.scrollTo(scroll.maxValue) }
+        // Follow the end of the text as it grows (maxValue is only known after layout, hence the flow).
+        LaunchedEffect(scroll) { snapshotFlow { scroll.maxValue }.collect { scroll.scrollTo(it) } }
         Box(
             Modifier
                 .fillMaxWidth()
                 .heightIn(min = (86 * scale).dp, max = (150 * scale).dp)
                 .clip(RoundedCornerShape(14.dp))
-                .clickable(onClickLabel = "고치기 · Edit") { actions.edit() }
+                .accessibleClick(access, label = "고치기 · Edit") { actions.edit() }
                 .testTag("message")
                 .verticalScroll(scroll)
                 .padding(vertical = 4.dp),
@@ -114,7 +121,8 @@ fun MessagePanel(
                     withStyle(SpanStyle(color = p.composing, textDecoration = TextDecoration.Underline)) {
                         append(message.composing)
                     }
-                    if (message.cycleOpen) withStyle(SpanStyle(color = p.composing)) { append("▏") }
+                    if (message.cycleOpen || message.tail.isNotEmpty()) withStyle(SpanStyle(color = p.composing)) { append("▏") }
+                    append(message.tail)
                 }
                 BasicText(
                     shown,
@@ -160,15 +168,22 @@ fun MessagePanel(
             )
         }
 
+        if (message.tail.isNotEmpty()) {
+            // Writing in the middle: one tap puts the cursor back at the end.
+            PanelButton(
+                Icons.AutoMirrored.Filled.LastPage, "끝으로 가기 · go to end",
+                Modifier.fillMaxWidth().height(52.dp).padding(bottom = 6.dp), access = access, onClick = actions.cursorToEnd,
+            )
+        }
         Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PanelButton(Icons.AutoMirrored.Filled.Undo, "되돌리기", Modifier.weight(1f), enabled = canUndo, onClick = actions.undo)
-            PanelButton(Icons.Filled.Edit, "고치기", Modifier.weight(1f), onClick = actions.edit)
-            PanelButton(Icons.Filled.DeleteSweep, "새로", Modifier.weight(1f), enabled = !message.isEmpty, onClick = actions.clear)
-            PanelButton(Icons.Filled.StarBorder, "저장", Modifier.weight(1f), enabled = !message.isEmpty, onClick = actions.save)
-            PanelButton(Icons.Filled.Fullscreen, "보여주기", Modifier.weight(1f), enabled = !message.isEmpty, onClick = actions.show)
+            PanelButton(Icons.AutoMirrored.Filled.Undo, "되돌리기", Modifier.weight(1f), enabled = canUndo, access = access, onClick = actions.undo)
+            PanelButton(Icons.Filled.Edit, "고치기", Modifier.weight(1f), access = access, onClick = actions.edit)
+            PanelButton(Icons.Filled.DeleteSweep, "새로", Modifier.weight(1f), enabled = !message.isEmpty, access = access, onClick = actions.clear)
+            PanelButton(Icons.Filled.StarBorder, "저장", Modifier.weight(1f), enabled = !message.isEmpty, access = access, onClick = actions.save)
+            PanelButton(Icons.Filled.Fullscreen, "보여주기", Modifier.weight(1f), enabled = !message.isEmpty, access = access, onClick = actions.show)
             PanelButton(
                 Icons.AutoMirrored.Filled.VolumeUp, "말하기", Modifier.weight(1.7f),
-                enabled = !message.isEmpty, bg = p.speak, fg = p.speakText, onClick = actions.speak,
+                enabled = !message.isEmpty, bg = p.speak, fg = p.speakText, access = access, onClick = actions.speak,
             )
         }
     }
@@ -182,6 +197,7 @@ fun PanelButton(
     enabled: Boolean = true,
     bg: Color? = null,
     fg: Color? = null,
+    access: Access? = null,
     onClick: () -> Unit,
 ) {
     val p = LocalPalette.current
@@ -193,14 +209,16 @@ fun PanelButton(
             .clip(RoundedCornerShape(14.dp))
             .background(if (enabled) back else back.copy(alpha = 0.35f))
             .border(1.dp, p.border.copy(alpha = 0.4f), RoundedCornerShape(14.dp))
-            .clickable(enabled = enabled, onClick = onClick)
-            .semantics { role = Role.Button; contentDescription = label }
+            .then(
+                if (access != null) Modifier.accessibleClick(access, enabled, label, onClick)
+                else Modifier.clickable(enabled = enabled, onClick = onClick).semantics { role = Role.Button; contentDescription = label },
+            )
             .testTag("panel:$label"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
     ) {
         val c = if (enabled) front else front.copy(alpha = 0.45f)
         Icon(icon, null, tint = c, modifier = Modifier.size(28.dp))
-        Text(label, color = c, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        Text(label, color = c, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
     }
 }

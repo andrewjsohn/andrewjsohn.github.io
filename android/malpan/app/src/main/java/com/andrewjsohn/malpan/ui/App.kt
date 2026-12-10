@@ -32,6 +32,16 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
+import androidx.compose.foundation.layout.imePadding
+import androidx.compose.ui.input.pointer.pointerInput
+import com.andrewjsohn.malpan.data.ScanMode
+import com.andrewjsohn.malpan.ui.components.Key
+import com.andrewjsohn.malpan.ui.components.KeyStyle
+import com.andrewjsohn.malpan.ui.components.LocalScanNav
+import com.andrewjsohn.malpan.ui.components.accessibleClick
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
@@ -97,6 +107,17 @@ fun MalpanApp(vm: MainViewModel) {
         }
         Box(Modifier.fillMaxSize().background(LocalPalette.current.bg)) {
             MainScreen(vm)
+            if (overlay != Overlay.NONE) {
+                // Full-screen layers swallow every touch, so nothing reaches the keys underneath.
+                Box(Modifier.fillMaxSize().pointerInput(Unit) {
+                    awaitEachGesture {
+                        awaitFirstDown(requireUnconsumed = false)
+                        do {
+                            val e = awaitPointerEvent()
+                        } while (e.changes.any { it.pressed })
+                    }
+                })
+            }
             when (overlay) {
                 Overlay.NONE -> {}
                 Overlay.EDIT -> EditOverlay(vm)
@@ -124,8 +145,15 @@ private fun MainScreen(vm: MainViewModel) {
     val canUndo by vm.canUndo.collectAsState()
     val tab by vm.tab.collectAsState()
     val access = Access.of(s)
+    val nav = if (s.scan == ScanMode.OFF) emptyList() else listOf(
+        Key("nav:next", "화면 ▶", "next screen", style = KeyStyle.SELECTED, maxSp = 30) { vm.setTab(nextScanTab(tab)) },
+        Key("nav:undo", "되돌리기", "undo", style = KeyStyle.ACTION, maxSp = 26, onSelect = vm::undo),
+        Key("nav:clear", "새로", "clear", style = KeyStyle.ACTION, maxSp = 30, onSelect = vm::clear),
+        Key("nav:help", "도와주세요", "Help!", color = androidx.compose.ui.graphics.Color(0xFFFFC400), maxSp = 26, onSelect = vm::help),
+    )
 
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding()) {
+    CompositionLocalProvider(LocalScanNav provides nav) {
+    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
         MessagePanel(
             message = message,
             translation = translation,
@@ -135,7 +163,9 @@ private fun MainScreen(vm: MainViewModel) {
             actions = PanelActions(
                 undo = vm::undo, edit = { vm.open(Overlay.EDIT) }, clear = vm::clear, save = vm::saveMessage,
                 show = { vm.open(Overlay.SHOW) }, speak = vm::speak, openSettings = { vm.open(Overlay.SETTINGS) },
+                cursorToEnd = vm::cursorToEnd,
             ),
+            access = access,
         )
         Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
             when (tab) {
@@ -160,7 +190,7 @@ private fun MainScreen(vm: MainViewModel) {
                             if (cat == MainViewModel.RECENT) data.history else it
                         },
                         page = page, access = access,
-                        actions = PhraseActions(open = vm::openCategory, page = vm::setPhrasePage, choose = vm::choosePhrase),
+                        actions = PhraseActions(open = vm::openCategory, page = vm::setPhrasePage, choose = vm::choosePhrase, help = vm::help),
                         modifier = Modifier.fillMaxSize(), signals = vm.signals,
                     )
                 }
@@ -172,11 +202,20 @@ private fun MainScreen(vm: MainViewModel) {
                         Modifier.fillMaxSize(), signals = vm.signals,
                     )
                 }
-                Tab.LISTEN -> ListenTab(vm)
+                Tab.LISTEN -> ListenTab(vm, access)
             }
         }
-        TabBar(tab, vm::setTab) { vm.open(Overlay.SETTINGS) }
+        TabBar(tab, access, vm::setTab) { vm.open(Overlay.SETTINGS) }
     }
+    }
+}
+
+/** Screens a scanning user steps through with the "화면 ▶" key (finger writing needs a finger, so it is left out). */
+fun nextScanTab(t: Tab): Tab = when (t) {
+    Tab.LETTERS -> Tab.PHRASES
+    Tab.PHRASES -> Tab.PAIN
+    Tab.PAIN -> Tab.LISTEN
+    else -> Tab.LETTERS
 }
 
 @Composable
@@ -201,12 +240,12 @@ private fun LettersTab(vm: MainViewModel, access: Access) {
 }
 
 @Composable
-private fun ListenTab(vm: MainViewModel) {
+private fun ListenTab(vm: MainViewModel, access: Access) {
     val context = LocalContext.current
     val state by vm.listen.collectAsState()
     val data by vm.data.collectAsState()
     val listener = remember { Listener(context) }
-    DisposableEffect(Unit) { onDispose { listener.stop() } }
+    DisposableEffect(Unit) { onDispose { listener.stop(); vm.listening(false) } }
     val callback = remember(vm) {
         object : Listener.Callback {
             override fun onPartial(text: String) = vm.heard(text, final = false)
@@ -234,40 +273,43 @@ private fun ListenTab(vm: MainViewModel) {
                     else -> permission.launch(Manifest.permission.RECORD_AUDIO)
                 }
             },
-            language = vm::setListenLanguage,
+            language = { listener.stop(); vm.listening(false); vm.setListenLanguage(it) },
+            reply = vm::choosePhrase,
             typed = { vm.heard(it, final = true) },
             staffPhrase = vm::showStaffPhrase,
             speakKorean = { vm.speakText(it, Locale.KOREAN) },
         ),
         modifier = Modifier.fillMaxSize(),
+        access = access,
+        signals = vm.signals,
     )
 }
 
 @Composable
-private fun TabBar(tab: Tab, onTab: (Tab) -> Unit, onSettings: () -> Unit) {
+private fun TabBar(tab: Tab, access: Access, onTab: (Tab) -> Unit, onSettings: () -> Unit) {
     val p = LocalPalette.current
     Row(
         Modifier.fillMaxWidth().height(74.dp).background(p.panel).padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
-        TabItem(Icons.Filled.Keyboard, "글자", tab == Tab.LETTERS, Modifier.weight(1f)) { onTab(Tab.LETTERS) }
-        TabItem(Icons.Filled.Draw, "쓰기", tab == Tab.DRAW, Modifier.weight(1f)) { onTab(Tab.DRAW) }
-        TabItem(Icons.Filled.Forum, "문장", tab == Tab.PHRASES, Modifier.weight(1f)) { onTab(Tab.PHRASES) }
-        TabItem(Icons.Filled.LocalHospital, "통증", tab == Tab.PAIN, Modifier.weight(1f)) { onTab(Tab.PAIN) }
-        TabItem(Icons.Filled.Hearing, "듣기", tab == Tab.LISTEN, Modifier.weight(1f)) { onTab(Tab.LISTEN) }
-        TabItem(Icons.Filled.Settings, "설정", false, Modifier.weight(0.7f), onClick = onSettings)
+        TabItem(Icons.Filled.Keyboard, "글자", tab == Tab.LETTERS, access, Modifier.weight(1f)) { onTab(Tab.LETTERS) }
+        TabItem(Icons.Filled.Draw, "쓰기", tab == Tab.DRAW, access, Modifier.weight(1f)) { onTab(Tab.DRAW) }
+        TabItem(Icons.Filled.Forum, "문장", tab == Tab.PHRASES, access, Modifier.weight(1f)) { onTab(Tab.PHRASES) }
+        TabItem(Icons.Filled.LocalHospital, "통증", tab == Tab.PAIN, access, Modifier.weight(1f)) { onTab(Tab.PAIN) }
+        TabItem(Icons.Filled.Hearing, "듣기", tab == Tab.LISTEN, access, Modifier.weight(1f)) { onTab(Tab.LISTEN) }
+        TabItem(Icons.Filled.Settings, "설정", false, access, Modifier.weight(0.7f), onClick = onSettings)
     }
 }
 
 @Composable
-private fun TabItem(icon: ImageVector, label: String, on: Boolean, modifier: Modifier, onClick: () -> Unit) {
+private fun TabItem(icon: ImageVector, label: String, on: Boolean, access: Access, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
     Column(
         modifier
             .fillMaxHeight()
             .clip(RoundedCornerShape(14.dp))
             .background(if (on) p.selected else p.panel)
-            .clickable(onClick = onClick)
+            .accessibleClick(access, label = label, onClick = onClick)
             .testTag("tab:$label"),
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center,
@@ -289,7 +331,7 @@ private fun EditOverlay(vm: MainViewModel) {
         translation = translation,
         canUndo = canUndo,
         canRedo = canRedo,
-        actions = EditActions(setText = vm::setText, undo = vm::undo, redo = vm::redo, done = vm::close, speak = vm::speak),
+        actions = EditActions(setText = vm::setText, undo = vm::undo, redo = vm::redo, done = vm::close, speak = vm::speak, writeAt = vm::writeAt),
     )
 }
 
@@ -300,7 +342,8 @@ private fun ShowOverlay(vm: MainViewModel) {
     val data by vm.data.collectAsState()
     ShowScreen(
         korean = message.display,
-        english = translation.text,
+        // Only the English of exactly this message; "…" while it is still being translated.
+        english = if (translation.source == message.display.trim() && translation.state != TranslationUi.State.WORKING) translation.text else "…",
         staffLanguageName = languageName(data.settings.staffLanguage),
         actions = ShowActions(
             speakStaff = vm::speak,

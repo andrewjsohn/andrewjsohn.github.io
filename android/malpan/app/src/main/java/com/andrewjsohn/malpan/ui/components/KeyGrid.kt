@@ -50,6 +50,8 @@ import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.em
@@ -63,6 +65,9 @@ import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlin.math.hypot
+
+/** The extra row every grid shows while scanning: switch screen, undo, clear, help. Empty when not provided. */
+val LocalScanNav = staticCompositionLocalOf<List<Key>> { emptyList() }
 
 enum class KeyStyle { PLAIN, CONSONANT, VOWEL, ACTION, SPEAK, DANGER, SELECTED }
 
@@ -122,8 +127,14 @@ fun KeyGrid(
 ) {
     val p = LocalPalette.current
     val view = LocalView.current
+    // While scanning, every grid ends with the navigation row (other screens, undo, clear, help) so a
+    // one-signal user can reach everything, not only this grid's keys.
+    val nav = LocalScanNav.current
+    val allRows = if (access.scan != ScanMode.OFF && nav.isNotEmpty()) rows + listOf(nav) else rows
+    val baseWeights = rowWeights ?: List(rows.size) { 1f }
+    val weights = if (allRows.size > rows.size) baseWeights + 0.8f else baseWeights
+    @Suppress("NAME_SHADOWING") val rows = allRows
     val currentRows by rememberUpdatedState(rows)
-    val weights = rowWeights ?: List(rows.size) { 1f }
     val currentWeights by rememberUpdatedState(weights)
     val structure = rows.map { r -> r.map { it.id } }
 
@@ -131,14 +142,16 @@ fun KeyGrid(
     var dwellToken by remember { mutableIntStateOf(0) }
     val dwell = remember { Animatable(0f) }
     var lastFire by remember { mutableStateOf(0L) }
+    var lastSignal by remember { mutableStateOf(0L) }
 
-    // Scanning state: level 0 = rows, 1 = keys in [scanRow].
-    var scanLevel by remember(structure, access.scan) { mutableIntStateOf(0) }
-    var scanRow by remember(structure, access.scan) { mutableIntStateOf(firstRow(rows)) }
-    var scanKey by remember(structure, access.scan) { mutableIntStateOf(0) }
-    var scanLoops by remember(structure, access.scan) { mutableIntStateOf(0) }
+    // Scanning state: level 0 = rows, 1 = keys in [scanRow]. Reset whenever the keys change.
+    var scanLevel by remember { mutableIntStateOf(0) }
+    var scanRow by remember { mutableIntStateOf(firstRow(rows)) }
+    var scanKey by remember { mutableIntStateOf(0) }
+    var scanLoops by remember { mutableIntStateOf(0) }
     var scanTick by remember { mutableIntStateOf(0) }
     val singleRow = rows.count { r -> r.any { it.enabled } } == 1
+    val currentSingleRow by rememberUpdatedState(singleRow)
 
     fun fire(r: Int, k: Int, guard: Boolean = true) {
         val key = currentRows.getOrNull(r)?.getOrNull(k) ?: return
@@ -151,7 +164,7 @@ fun KeyGrid(
     }
 
     fun scanReset() {
-        scanLevel = if (singleRow) 1 else 0
+        scanLevel = if (currentSingleRow) 1 else 0
         scanRow = firstRow(currentRows)
         scanKey = firstKey(currentRows.getOrNull(scanRow))
         scanLoops = 0
@@ -166,7 +179,7 @@ fun KeyGrid(
             val next = nextKey(row, scanKey)
             if (next <= scanKey) {
                 scanLoops++
-                if (scanLoops >= 2 && !singleRow) { scanLevel = 0; scanLoops = 0; return }
+                if (scanLoops >= 2 && !currentSingleRow) { scanLevel = 0; scanLoops = 0; return }
             }
             scanKey = next
         }
@@ -187,7 +200,20 @@ fun KeyGrid(
         scanTick++
     }
 
-    LaunchedEffect(structure, access.scan) { if (access.scan != ScanMode.OFF) scanReset() }
+    /** A scanning "pick", from a touch or a switch; ignored if it comes too soon after the last one (tremor, bounce). */
+    fun guardedSignal() {
+        val now = SystemClock.uptimeMillis()
+        if (now - lastSignal < maxOf(access.repeatGuardMs, 150)) return
+        lastSignal = now
+        scanSignal()
+    }
+
+    LaunchedEffect(structure, access.scan) {
+        pressed = null
+        dwell.snapTo(0f)
+        if (access.scan != ScanMode.OFF) scanReset()
+    }
+    val onSignal by rememberUpdatedState({ guardedSignal() })
 
     LaunchedEffect(structure, access.scan, access.scanMs, scanTick) {
         if (access.scan != ScanMode.AUTO) return@LaunchedEffect
@@ -198,7 +224,7 @@ fun KeyGrid(
     }
 
     LaunchedEffect(signals, access.scan) {
-        signals.collect { if (access.scan != ScanMode.OFF) scanSignal() }
+        signals.collect { if (access.scan != ScanMode.OFF) onSignal() }
     }
 
     LaunchedEffect(pressed, dwellToken) {
@@ -208,6 +234,8 @@ fun KeyGrid(
 
     Box(
         modifier
+            // Keep Android's edge back-gesture from stealing a slide-to-correct that starts on an edge key.
+            .systemGestureExclusion()
             .pointerInput(structure, access) {
                 val gapPx = gap.toPx()
                 fun hit(o: Offset): Pair<Int, Int>? {
@@ -217,8 +245,19 @@ fun KeyGrid(
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
                     down.consume()
-                    if (access.scan != ScanMode.OFF) {
-                        // Any touch is the signal; in step mode a swipe moves the light instead.
+                    if (access.scan == ScanMode.AUTO) {
+                        // Any touch is the signal, taken the moment the finger lands (what is lit then is picked).
+                        guardedSignal()
+                        while (true) {
+                            val ev = awaitPointerEvent()
+                            val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                            ch.consume()
+                            if (!ch.pressed) break
+                        }
+                        return@awaitEachGesture
+                    }
+                    if (access.scan == ScanMode.STEP) {
+                        // A swipe moves the light; a tap picks.
                         var moved = 0f
                         while (true) {
                             val ev = awaitPointerEvent()
@@ -227,17 +266,13 @@ fun KeyGrid(
                             moved = maxOf(moved, hypot(ch.position.x - down.position.x, ch.position.y - down.position.y))
                             if (!ch.pressed) break
                         }
-                        if (access.scan == ScanMode.STEP && moved > 48.dp.toPx()) {
-                            scanAdvance()
-                        } else {
-                            val now = SystemClock.uptimeMillis()
-                            if (now - lastFire >= access.repeatGuardMs) scanSignal()
-                        }
+                        if (moved > 48.dp.toPx()) scanAdvance() else guardedSignal()
                         return@awaitEachGesture
                     }
 
                     var cur = hit(down.position)
                     pressed = cur
+                    try {
                     var enteredAt = SystemClock.uptimeMillis()
                     var fired = false
                     if (access.holdMs == 0 && access.selectOn == SelectOn.PRESS && cur != null) {
@@ -272,7 +307,9 @@ fun KeyGrid(
                             if (access.holdMs > 0) fired = false
                         }
                     }
-                    pressed = null
+                    } finally {
+                        pressed = null
+                    }
                 }
             },
     ) {
@@ -359,7 +396,7 @@ private fun KeyCell(key: Key, pressed: Boolean, lit: Boolean, dwell: Float, p: P
                 modifier = Modifier.weight(1f).fillMaxWidth().wrapContentHeight(Alignment.CenterVertically),
                 style = TextStyle(color = color, fontWeight = FontWeight.Bold, textAlign = key.align, lineHeight = 1.05.em, platformStyle = PlatformTextStyle(includeFontPadding = false)),
                 autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = key.maxSp.sp, stepSize = 2.sp),
-                maxLines = if (' ' in key.label) 3 else 1,
+                maxLines = if (' ' in key.label || '\n' in key.label) 3 else 1,
             )
             if (key.sub != null) {
                 BasicText(

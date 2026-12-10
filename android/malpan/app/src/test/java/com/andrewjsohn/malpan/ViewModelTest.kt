@@ -37,7 +37,9 @@ import java.util.Locale
 
 class FakeVoice : Voice {
     val spoken = mutableListOf<Pair<String, Locale>>()
-    override fun speak(text: String, locale: Locale) { spoken += text to locale }
+    var alarms = 0
+    override fun speakAll(parts: List<Pair<String, Locale>>) { spoken += parts }
+    override fun alarm() { alarms++ }
     override fun stop() {}
     override fun setRate(rate: Float) {}
     override fun hasVoice(locale: Locale) = true
@@ -109,7 +111,88 @@ class ViewModelTest {
         assertEquals(TranslationUi.State.NEEDS_PACK, v.translation.value.state)
         v.speak()
         advanceUntilIdle()
-        assertEquals("집" to Locale.KOREAN, voice.spoken.single())
+        assertEquals(
+            listOf("Message in Korean. No translation yet." to Locale.forLanguageTag("en"), "집" to Locale.KOREAN),
+            voice.spoken,
+        )
+        // Nothing untranslated is remembered as English.
+        assertEquals("", v.data.value.history.first().en)
+    }
+
+    @Test fun speakSaysTheUntranslatedRestInKorean() = test { v ->
+        machine.ready = false
+        v.choosePhrase(Phrase("물 주세요", "Water, please.")) // speaks at once
+        advanceUntilIdle()
+        voice.spoken.clear()
+        v.type(". 집에 갈래")
+        advanceUntilIdle()
+        assertEquals(TranslationUi.State.PARTIAL, v.translation.value.state)
+        v.speak()
+        advanceUntilIdle()
+        val en = Locale.forLanguageTag("en")
+        assertEquals(listOf("Water, please." to en, "The rest is in Korean." to en, "집에 갈래" to Locale.KOREAN), voice.spoken)
+    }
+
+    @Test fun speakNeverUsesTheEnglishOfAnOlderMessage() = test { v ->
+        "ㅈㅣㅂ".forEach(v::typeJamo)
+        advanceUntilIdle()
+        "ㅇㅔ".forEach(v::typeJamo) // 집에, translation still pending
+        v.speak()
+        advanceUntilIdle()
+        assertEquals("<ko>en:집에", voice.spoken.single().first)
+    }
+
+    @Test fun questionsDontGetTheStatementsEnglish() = test { v ->
+        v.typeJamo('ㄴ'); v.typeJamo('ㅔ'); v.punctuation(); v.punctuation() // 네?
+        advanceUntilIdle()
+        assertEquals("<ko>en:네?", v.translation.value.text)
+    }
+
+    @Test fun phraseWithBlankEnglishFallsBackToTranslation() = test { v ->
+        v.choosePhrase(Phrase("물 주세요", ""))
+        advanceUntilIdle()
+        assertEquals("Water, please.", v.translation.value.text)
+    }
+
+    @Test fun writingInTheMiddle() = test { v ->
+        v.setText("물 좀 주세요")
+        v.writeAt("물 좀 주세요", 1) // replace 좀
+        assertEquals("물 ", v.message.value.head)
+        assertEquals(" 주세요", v.message.value.tail)
+        "ㅁㅏㄴㅎㅇㅣ".forEach(v::typeJamo)
+        assertEquals("물 많이 주세요", v.message.value.display)
+        v.backspace()
+        assertEquals("물 많ㅇ 주세요", v.message.value.display)
+        v.cursorToEnd()
+        assertEquals("", v.message.value.tail)
+        v.type("!")
+        assertEquals("물 많ㅇ 주세요!", v.message.value.display)
+    }
+
+    @Test fun handwrittenJamoStillCombines() = test { v ->
+        v.chooseInk("ㄱ")
+        v.typeJamo('ㅏ')
+        assertEquals("가", v.message.value.display)
+        v.chooseInk("물")
+        v.typeJamo('ㅣ')
+        assertEquals("가무리", v.message.value.display)
+    }
+
+    @Test fun recentListDoesNotReorderWhileOpen() = test { v ->
+        v.choosePhrase(Phrase("물 주세요", "Water, please.")); advanceUntilIdle()
+        v.choosePhrase(Phrase("추워요", "I'm cold.")); advanceUntilIdle()
+        v.openCategory(MainViewModel.RECENT)
+        val before = v.phrasesOf(MainViewModel.RECENT).map { it.ko }
+        v.choosePhrase(v.phrasesOf(MainViewModel.RECENT)[1]); advanceUntilIdle()
+        assertEquals(before, v.phrasesOf(MainViewModel.RECENT).map { it.ko })
+        assertEquals("물 주세요", v.data.value.history.first().ko)
+    }
+
+    @Test fun helpRingsAndSpeaks() = test { v ->
+        v.help()
+        assertEquals(1, voice.alarms)
+        assertEquals("I need help, please!", voice.spoken.first().first)
+        assertEquals("도와주세요!", v.message.value.display)
     }
 
     @Test fun undoAndRedo() = test { v ->
@@ -169,6 +252,18 @@ class ViewModelTest {
         assertEquals("배가 아파요. 통증은 10점 중 8점이에요.", v.message.value.display)
         assertEquals("My stomach hurts. My pain is 8 out of 10.", v.translation.value.text)
         assertEquals(2, v.pain.value.step)
+    }
+
+    @Test fun painBoardForgetsItselfWhenTheMessageChanges() = test { v ->
+        v.painPart(Pain.parts.first { it.ko == "배" })
+        v.clear()
+        assertEquals(null, v.pain.value.part)
+        // Typed text is kept and the report goes after it.
+        v.setText("어젯밤부터")
+        v.painLevel(5)
+        assertEquals("어젯밤부터 통증은 10점 중 5점이에요.", v.message.value.display)
+        v.painLevel(6)
+        assertEquals("어젯밤부터 통증은 10점 중 6점이에요.", v.message.value.display.let { it })
     }
 
     @Test fun saveMessageAndManagePhrases() = test { v ->

@@ -10,6 +10,7 @@ import com.andrewjsohn.malpan.data.ScanMode
 import com.andrewjsohn.malpan.ui.MainViewModel
 import com.andrewjsohn.malpan.ui.MalpanApp
 import com.andrewjsohn.malpan.ui.Overlay
+import com.andrewjsohn.malpan.ui.Tab
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -26,7 +27,8 @@ class MainActivity : ComponentActivity() {
      */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         val s = vm.settings
-        if (s.scan != ScanMode.OFF && vm.overlay.value == Overlay.NONE) {
+        // Only where something is listening for the signal, so volume and Enter keep working elsewhere.
+        if (s.scan != ScanMode.OFF && vm.overlay.value == Overlay.NONE && vm.tab.value != Tab.DRAW) {
             val switchKey = s.switchKeys && event.keyCode in SWITCH_KEYS
             val volumeKey = s.volumeKeys && (event.keyCode == KeyEvent.KEYCODE_VOLUME_UP || event.keyCode == KeyEvent.KEYCODE_VOLUME_DOWN)
             if (switchKey || volumeKey) {

@@ -63,6 +63,8 @@ class EditActions(
     val redo: () -> Unit = {},
     val done: () -> Unit = {},
     val speak: () -> Unit = {},
+    /** Removes word [index] of [text] and goes back to the big keys with the cursor there. */
+    val writeAt: (String, Int) -> Unit = { _, _ -> },
 )
 
 /**
@@ -160,10 +162,9 @@ fun EditScreen(
             BigButton("뒤로 ▶", p.action, p.actionText, Modifier.fillMaxHeight().weight(1f), enabled = on && selected < words.size - 1) {
                 val (t, at) = Words.move(text, selected, 1); actions.setText(t); selected = at
             }
-            BigButton("다시 쓰기", p.action, p.actionText, Modifier.fillMaxHeight().weight(1.1f), enabled = on) {
-                // Select the word in the box and bring up the keyboard; typing replaces it.
-                Words.ranges(text).getOrNull(selected)?.let { r -> field = field.copy(selection = TextRange(r.first, r.last + 1)) }
-                runCatching { focus.requestFocus() }
+            BigButton("여기에 쓰기", p.speak, p.speakText, Modifier.fillMaxHeight().weight(1.2f), enabled = on) {
+                // Remove the word and go back to the big keys (or finger writing) with the cursor in its place.
+                actions.writeAt(text, selected); selected = -1
             }
         }
         Row(Modifier.fillMaxWidth().height(72.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -256,4 +257,4 @@ fun IconBigButton(
     bg: Color? = null,
     fg: Color? = null,
     onClick: () -> Unit,
-) = PanelButton(icon, label, modifier, enabled, bg, fg, onClick)
+) = PanelButton(icon, label, modifier, enabled, bg, fg, onClick = onClick)

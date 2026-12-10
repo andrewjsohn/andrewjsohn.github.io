@@ -45,6 +45,15 @@ import androidx.compose.ui.unit.sp
 import com.andrewjsohn.malpan.data.Phrase
 import com.andrewjsohn.malpan.ui.ListenUi
 import com.andrewjsohn.malpan.ui.theme.LocalPalette
+import com.andrewjsohn.malpan.ui.components.Access
+import com.andrewjsohn.malpan.ui.components.Key
+import com.andrewjsohn.malpan.ui.components.KeyGrid
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+
+private val QUICK_REPLIES = listOf(
+    Phrase("네", "Yes."), Phrase("아니요", "No."), Phrase("모르겠어요", "I don't know."), Phrase("다시 말해 주세요", "Please say that again."),
+)
 
 class ListenActions(
     val toggleMic: () -> Unit = {},
@@ -52,6 +61,8 @@ class ListenActions(
     val typed: (String) -> Unit = {},
     val staffPhrase: (Phrase) -> Unit = {},
     val speakKorean: (String) -> Unit = {},
+    /** The patient's quick answer, spoken to staff. */
+    val reply: (Phrase) -> Unit = {},
 )
 
 /**
@@ -66,6 +77,8 @@ fun ListenScreen(
     staffPhrases: List<Phrase>,
     actions: ListenActions,
     modifier: Modifier = Modifier,
+    access: Access = Access(),
+    signals: Flow<Unit> = emptyFlow(),
 ) {
     val p = LocalPalette.current
     Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -100,6 +113,19 @@ fun ListenScreen(
                 if (state.error.isNotBlank()) Text(state.error, color = p.danger, fontSize = 20.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
+
+        // The patient answers right here, with big keys.
+        KeyGrid(
+            listOf(
+                QUICK_REPLIES.map { r ->
+                    Key("reply:${r.ko}", r.ko, r.en.removeSuffix("."), maxSp = 30,
+                        color = when (r.ko) { "네" -> p.pain[0]; "아니요" -> p.danger; else -> null }) { actions.reply(r) }
+                },
+            ),
+            access,
+            Modifier.fillMaxWidth().height(96.dp),
+            signals = signals,
+        )
 
         // Microphone and language
         Row(Modifier.fillMaxWidth().height(76.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {

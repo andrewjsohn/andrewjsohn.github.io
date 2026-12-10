@@ -8,6 +8,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onRoot
@@ -25,6 +26,9 @@ import com.andrewjsohn.malpan.ui.PacksUi
 import com.andrewjsohn.malpan.ui.PainUi
 import com.andrewjsohn.malpan.ui.TranslationUi
 import com.andrewjsohn.malpan.ui.components.Access
+import com.andrewjsohn.malpan.ui.components.Key
+import com.andrewjsohn.malpan.ui.components.KeyStyle
+import com.andrewjsohn.malpan.ui.components.LocalScanNav
 import com.andrewjsohn.malpan.ui.screens.CheonjiinKeyboard
 import com.andrewjsohn.malpan.ui.screens.DrawScreen
 import com.andrewjsohn.malpan.ui.screens.DrawActions
@@ -127,7 +131,15 @@ class ScreenshotTest {
     }
 
     @Test fun scanning() = shot("10-scanning") {
-        Frame { CheonjiinKeyboard(emptyList(), false, false, Access(scan = ScanMode.AUTO), KeyboardActions(), it) }
+        val nav = listOf(
+            Key("nav:next", "화면 ▶", "next screen", style = KeyStyle.SELECTED, maxSp = 30) {},
+            Key("nav:undo", "되돌리기", "undo", style = KeyStyle.ACTION, maxSp = 26) {},
+            Key("nav:clear", "새로", "clear", style = KeyStyle.ACTION, maxSp = 30) {},
+            Key("nav:help", "도와주세요", "Help!", color = androidx.compose.ui.graphics.Color(0xFFFFC400), maxSp = 26) {},
+        )
+        CompositionLocalProvider(LocalScanNav provides nav) {
+            Frame { CheonjiinKeyboard(emptyList(), false, false, Access(scan = ScanMode.AUTO), KeyboardActions(), it) }
+        }
     }
 
     @Test fun listen() = shot("11-listen") {

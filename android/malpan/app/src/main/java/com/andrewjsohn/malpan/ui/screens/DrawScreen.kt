@@ -13,6 +13,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Button
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -109,12 +110,13 @@ fun DrawScreen(
 
         Box(
             Modifier
-                .weight(3.2f)
+                .weight(3.0f)
                 .fillMaxWidth()
                 .clip(RoundedCornerShape(18.dp))
                 .background(p.panel)
                 .border(2.dp, p.border, RoundedCornerShape(18.dp))
                 .onSizeChanged { padSize = it }
+                .systemGestureExclusion()
                 .testTag("drawpad")
                 .pointerInput(Unit) {
                     awaitEachGesture {
@@ -133,10 +135,13 @@ fun DrawScreen(
                             ts += SystemClock.uptimeMillis()
                             live = pts.toList()
                         }
-                        if (pts.size == 1) { pts += pts[0] + Offset(1f, 1f); ts += ts[0] + 1 }
-                        strokes += pts.toList()
-                        times += ts.toList()
                         live = emptyList()
+                        // A brush or a dot is almost always a slip (Hangul has no dot strokes): drop it.
+                        val length = pts.zipWithNext { a, b -> (b - a).getDistance() }.sum()
+                        if (length >= 8.dp.toPx()) {
+                            strokes += pts.toList()
+                            times += ts.toList()
+                        }
                         version++
                     }
                 },
@@ -172,14 +177,20 @@ fun DrawScreen(
         KeyGrid(
             listOf(
                 listOf(
-                    Key("clearpad", "다시 쓰기", "clear pad", style = KeyStyle.ACTION, maxSp = 30) { clearPad(); currentActions.clearCandidates() },
+                    Key("undoStroke", "한 획 지우기", "undo stroke", style = KeyStyle.ACTION, maxSp = 26, enabled = strokes.isNotEmpty()) {
+                        strokes.removeAt(strokes.lastIndex); times.removeAt(times.lastIndex); version++
+                        if (strokes.isEmpty()) currentActions.clearCandidates()
+                    },
+                    Key("clearpad", "다시 쓰기", "clear pad", style = KeyStyle.ACTION, maxSp = 26) { clearPad(); currentActions.clearCandidates() },
                     Key("back", "⌫", "지우기", style = KeyStyle.DANGER, onSelect = actions.backspace),
+                ),
+                listOf(
                     Key("space", "띄어쓰기", "space", style = KeyStyle.ACTION, maxSp = 28, onSelect = actions.space),
-                    Key("speak", "말하기", "Speak", weight = 1.2f, style = KeyStyle.SPEAK, maxSp = 34, onSelect = actions.speak),
+                    Key("speak", "말하기", "Speak", weight = 1.4f, style = KeyStyle.SPEAK, maxSp = 34, onSelect = actions.speak),
                 ),
             ),
             access,
-            Modifier.fillMaxWidth().weight(1f),
+            Modifier.fillMaxWidth().weight(1.7f),
         )
     }
 }

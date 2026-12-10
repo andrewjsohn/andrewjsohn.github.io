@@ -74,7 +74,8 @@ class MessageTranslator(private val machine: MachineTranslator) {
         curated = phrases.filter { it.en.isNotBlank() }.associate { key(it.ko) to it.en }
     }
 
-    data class Result(val text: String, val complete: Boolean)
+    /** [missing] holds the Korean sentences that couldn't be translated (no language pack yet). */
+    data class Result(val text: String, val complete: Boolean, val missing: List<String> = emptyList())
 
     /**
      * Translates [ko] into [to]. [Result.complete] is false when some sentence couldn't be translated
@@ -84,21 +85,24 @@ class MessageTranslator(private val machine: MachineTranslator) {
         val sentences = splitSentences(ko)
         if (sentences.isEmpty()) return Result("", true)
         val out = ArrayList<String>()
-        var complete = true
+        val missing = ArrayList<String>()
         for (s in sentences) {
             val hand = if (to == "en") curated[key(s)] else null
             val t = hand ?: machine.translate(s, "ko", to)
-            if (t == null) complete = false else if (t.isNotBlank()) out += t.trim()
+            if (t == null) missing += s else if (t.isNotBlank()) out += t.trim()
         }
-        return Result(out.joinToString(" "), complete)
+        return Result(out.joinToString(" "), missing.isEmpty(), missing)
     }
 
     /** Looks up a hand-written English version of [ko], if there is one. */
     fun curatedEnglish(ko: String): String? = curated[key(ko)]
 
     companion object {
-        /** Punctuation and spacing don't matter when matching a ready-made phrase. */
-        fun key(s: String) = s.filter { it.isLetterOrDigit() }
+        /**
+         * Spacing and most punctuation don't matter when matching a ready-made phrase, but a question mark does:
+         * "네?" is not "Yes."
+         */
+        fun key(s: String) = s.replace('？', '?').filter { it.isLetterOrDigit() || it == '?' }
 
         /** Splits after . ? ! (and their full-width forms), keeping the punctuation with its sentence. */
         fun splitSentences(s: String): List<String> {

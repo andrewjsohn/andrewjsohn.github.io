@@ -6,6 +6,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -29,6 +30,7 @@ class PhraseActions(
     val open: (String?) -> Unit = {},
     val page: (Int) -> Unit = {},
     val choose: (Phrase) -> Unit = {},
+    val help: () -> Unit = {},
 )
 
 /**
@@ -57,6 +59,7 @@ fun PhraseBoard(
         rows += listOf(
             Key("yes", "네", "Yes", color = p.pain[0], maxSp = 64) { actions.choose(yes) },
             Key("no", "아니요", "No", color = p.danger, maxSp = 64) { actions.choose(no) },
+            Key("help", "도와\n주세요!", "Help!", weight = 0.8f, color = Color(0xFFFFC400), maxSp = 34, description = "도와주세요 · Help (alarm)", onSelect = actions.help),
         )
         weights += 1.3f
         val topics = categories + recent

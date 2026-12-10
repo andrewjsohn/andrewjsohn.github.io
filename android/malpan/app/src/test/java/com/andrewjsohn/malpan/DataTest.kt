@@ -47,6 +47,7 @@ class DataTest {
         assertEquals("My chest hurts. My pain is 7 out of 10. It's a stabbing pain.", r.en)
         assertEquals("머리가 아파요.", Pain.report(head, null, null).ko)
         assertEquals("My whole body hurts.", Pain.report(Pain.parts.last(), null, null).en)
+        assertEquals("My eyes hurt.", Pain.report(Pain.parts.first { it.ko == "눈" }, null, null).en)
         assertEquals("", Pain.report(null, null, null).ko)
         assertEquals(listOf(0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3), (0..10).map(Pain::band))
     }
@@ -77,6 +78,8 @@ class DataTest {
         assertEquals(listOf("집에 갈래"), machine.asked)
         // Spacing and punctuation don't stop a match.
         assertEquals("Water, please.", t.translate("물주세요", "en").text)
+        // ...but a question mark does.
+        assertEquals("[네?]", t.translate("네?", "en").text)
     }
 
     @Test fun translatorReportsMissingPack() = runTest {
@@ -85,6 +88,7 @@ class DataTest {
         val r = t.translate("물 주세요. 집에 갈래", "en")
         assertEquals("Water, please.", r.text)
         assertFalse(r.complete)
+        assertEquals(listOf("집에 갈래"), r.missing)
     }
 
     @Test fun sentenceSplitting() {

@@ -13,17 +13,20 @@ and speech all run on the device once the language packs are downloaded.
 | Tab | For | What it does |
 | --- | --- | --- |
 | **글자** (letters) | patient | Two Hangul keyboards. **천지인**: the 12-key Korean phone keypad (ㅣ ㆍ ㅡ make every vowel; press a consonant key again for ㅋ ㄲ…), so each key is about 2.8 × 2 cm. **큰 글자** (big letters): one key per letter, with consonant and vowel pages that flip automatically. Word suggestions appear as big keys after a letter or two (갑 → 가방), learning his own words. |
-| **쓰기** (write) | patient | Draw Korean letters with a finger; the phone reads them (Google ML Kit, on the device) and shows its best guesses as big keys. |
-| **문장** (phrases) | patient | Huge **네 / 아니요** (yes / no) keys and topics: needs, symptoms, feelings, questions, family, my phrases, recent. Five phrases a page with no scrolling. A tapped phrase is spoken in English straight away, using English written by hand (not machine-translated). |
+| **쓰기** (write) | patient | Draw Korean letters with a finger; the phone reads them (Google ML Kit, on the device) and shows its best guesses as big keys. 한 획 지우기 takes back the last stroke. |
+| **문장** (phrases) | patient | Huge **네 / 아니요** (yes / no) keys, a yellow **도와주세요! (Help!)** key that sounds an alarm and says "Please help me!" in English and Korean, and topics: needs, symptoms, feelings, questions, family, my phrases, recent. Five phrases a page with no scrolling. A tapped phrase is spoken in English straight away, using English written by hand (not machine-translated). |
 | **통증** (pain) | patient | Three taps: where (16 body parts) → how much (0–10, coloured) → what kind (stabbing, burning…). Builds "가슴이 아파요. 통증은 10점 중 7점이에요." / "My chest hurts. My pain is 7 out of 10." |
-| **듣기** (listen) | staff | Staff tap the microphone and speak English (or type); he reads it in big Korean. 18 common staff questions ("Are you in pain?", "Squeeze my hand") have hand-written Korean and are read out in Korean. Can also listen to Korean, to show family speech as big text. |
+| **듣기** (listen) | staff | Staff tap the microphone and speak English (or type); he reads it in big Korean. 18 common staff questions ("Are you in pain?", "Squeeze my hand") have hand-written Korean and are read out in Korean. Can also listen to Korean, to show family speech as big text. Big 네 / 아니요 / 모르겠어요 / 다시 말해 주세요 keys let him answer right there. |
 
 **The message panel** (always at the top) shows the Korean as he writes it, with the syllable still being built
 underlined in blue and the English under it. Its buttons:
 되돌리기 (undo, every step), 고치기 (edit), 새로 (clear), 저장 (save to My phrases), 보여주기 (full screen, can be
 turned upside down for someone across the bed) and **말하기** (speak). Tapping the message opens the **edit screen**:
 every word is a big button. Tap one, then delete it, move it earlier or later, or retype it. A helper can also edit
-freely with the phone's own keyboard, with undo and redo.
+freely with the phone's own keyboard, with undo and redo. **여기에 쓰기** (write here) puts the cursor after the chosen
+word, so the next letters he types go in the middle of the message; **끝으로 가기** (go to end) returns to the end.
+If a translation pack is missing for part of the message, 말하기 says the English it has, then "The rest is in
+Korean" and reads the rest in Korean.
 
 ## Made for weak fingers (Settings → 누르기 / 스캔)
 
@@ -34,7 +37,8 @@ freely with the phone's own keyboard, with undo and redo.
 - **Tremor filter.** Touches within 0.35 s (adjustable) of a chosen key are ignored, so a shake doesn't type twice.
 - **Scanning,** for when pointing is too hard. Rows, then keys, light up in turn and *any touch anywhere* picks the
   lit one. Step mode moves the light with a swipe and picks with a tap. A Bluetooth button switch (paired as a
-  keyboard, sending Space or Enter) or the volume buttons can be the signal.
+  keyboard, sending Space or Enter) or the volume buttons can be the signal. While scanning, a last row is added to every grid: 화면 ▶ (next screen), 되돌리기, 새로
+and 도와주세요, so he can move around the whole app with one switch.
 - Optional: letters read aloud in Korean as they're picked, vibration, bigger message text, dark screen,
   screen kept on, and the back gesture never closes the app by accident.
 
