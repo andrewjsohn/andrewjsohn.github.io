@@ -1,0 +1,66 @@
+# 말판 Malpan (Android)
+
+A communication board for a Korean-speaking hospital patient who can't speak and has weak fingers. He writes in Hangul
+with very large keys (or by finger-drawing letters). The message stays on screen in Korean with its English translation
+under it, is easy to fix, and is spoken aloud in English for staff with one tap. Staff can answer by voice or by
+picking a question, and he reads the reply in big Korean.
+
+Made for a Pixel 6 Pro (portrait). Free and with no account. Messages never leave the phone: translation, handwriting
+and speech all run on the device once the language packs are downloaded.
+
+## What it does
+
+| Tab | For | What it does |
+| --- | --- | --- |
+| **글자** (letters) | patient | Two Hangul keyboards. **천지인**: the 12-key Korean phone keypad (ㅣ ㆍ ㅡ make every vowel; press a consonant key again for ㅋ ㄲ…), so each key is about 2.8 × 2 cm. **큰 글자** (big letters): one key per letter, with consonant and vowel pages that flip automatically. Word suggestions appear as big keys after a letter or two (갑 → 가방), learning his own words. |
+| **쓰기** (write) | patient | Draw Korean letters with a finger; the phone reads them (Google ML Kit, on the device) and shows its best guesses as big keys. |
+| **문장** (phrases) | patient | Huge **네 / 아니요** (yes / no) keys and topics: needs, symptoms, feelings, questions, family, my phrases, recent. Five phrases a page with no scrolling. A tapped phrase is spoken in English straight away, using English written by hand (not machine-translated). |
+| **통증** (pain) | patient | Three taps: where (16 body parts) → how much (0–10, coloured) → what kind (stabbing, burning…). Builds "가슴이 아파요. 통증은 10점 중 7점이에요." / "My chest hurts. My pain is 7 out of 10." |
+| **듣기** (listen) | staff | Staff tap the microphone and speak English (or type); he reads it in big Korean. 18 common staff questions ("Are you in pain?", "Squeeze my hand") have hand-written Korean and are read out in Korean. Can also listen to Korean, to show family speech as big text. |
+
+**The message panel** (always at the top) shows the Korean as he writes it, with the syllable still being built
+underlined in blue and the English under it. Its buttons:
+되돌리기 (undo, every step), 고치기 (edit), 새로 (clear), 저장 (save to My phrases), 보여주기 (full screen, can be
+turned upside down for someone across the bed) and **말하기** (speak). Tapping the message opens the **edit screen**:
+every word is a big button. Tap one, then delete it, move it earlier or later, or retype it. A helper can also edit
+freely with the phone's own keyboard, with undo and redo.
+
+## Made for weak fingers (Settings → 누르기 / 스캔)
+
+- **The whole keyboard is the target.** There are no dead gaps: a touch between keys goes to the nearest one.
+- **Slide to fix (default).** The key under the finger lights up and is chosen when the finger *lifts*, so a finger
+  that lands on the wrong key can slide to the right one first.
+- **Hold time** (0.3–1.5 s). A key counts only after the finger rests on it (a bar fills), for fingers that brush keys.
+- **Tremor filter.** Touches within 0.35 s (adjustable) of a chosen key are ignored, so a shake doesn't type twice.
+- **Scanning,** for when pointing is too hard. Rows, then keys, light up in turn and *any touch anywhere* picks the
+  lit one. Step mode moves the light with a swipe and picks with a tap. A Bluetooth button switch (paired as a
+  keyboard, sending Space or Enter) or the volume buttons can be the signal.
+- Optional: letters read aloud in Korean as they're picked, vibration, bigger message text, dark screen,
+  screen kept on, and the back gesture never closes the app by accident.
+
+Phrases can be added, edited, reordered and deleted in Settings → 문장 관리, including "My phrases" saved from the panel.
+Staff language defaults to English and can be any of ML Kit's 50+ languages.
+
+## First run
+
+1. Open **설정 (Settings) → 언어팩 받기 (Download)** once on Wi-Fi or mobile data: Korean↔English translation
+   (about 30 MB) and Korean handwriting (about 20 MB). After that it works offline. (It also tries quietly on Wi-Fi at start.)
+2. Check that **Korean voice** and **English voice** show ✓. If not, tap **목소리 설정 (Voices)** and install them
+   in Google's speech settings.
+3. Choose the keyboard and touch settings that suit his hand.
+
+This app does not replace a medical interpreter for consent, diagnosis or other important conversations.
+
+## Build
+
+```bash
+./gradlew :app:assembleRelease      # app/build/outputs/apk/release/app-release.apk (sideload; signed with the debug key)
+./gradlew :app:testDebugUnitTest    # Hangul engine, 천지인, translation, view model, screenshots
+./gradlew :app:recordRoborazziDebug # screenshots of every screen at Pixel 6 Pro size into app/build/shots/
+```
+
+To install: copy the APK to the phone and open it (allow "install unknown apps" for the file manager), or
+`adb install app/build/outputs/apk/release/app-release.apk`.
+
+Same toolchain as `../hit-stay` (Kotlin, Jetpack Compose, Android 8.0+). Libraries: Google ML Kit Translation and
+Digital Ink Recognition (free, on-device), Android TextToSpeech and SpeechRecognizer.

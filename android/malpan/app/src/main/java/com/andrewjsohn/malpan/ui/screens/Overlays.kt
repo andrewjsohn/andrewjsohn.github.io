@@ -10,6 +10,7 @@ import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -150,16 +151,16 @@ fun EditScreen(
 
         Row(Modifier.fillMaxWidth().height(72.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val on = selected >= 0
-            BigButton("단어 지우기", p.danger, p.dangerText, Modifier.weight(1.3f), enabled = on) {
+            BigButton("단어 지우기", p.danger, p.dangerText, Modifier.fillMaxHeight().weight(1.3f), enabled = on) {
                 actions.setText(Words.delete(text, selected)); selected = -1
             }
-            BigButton("◀ 앞으로", p.action, p.actionText, Modifier.weight(1f), enabled = on && selected > 0) {
+            BigButton("◀ 앞으로", p.action, p.actionText, Modifier.fillMaxHeight().weight(1f), enabled = on && selected > 0) {
                 val (t, at) = Words.move(text, selected, -1); actions.setText(t); selected = at
             }
-            BigButton("뒤로 ▶", p.action, p.actionText, Modifier.weight(1f), enabled = on && selected < words.size - 1) {
+            BigButton("뒤로 ▶", p.action, p.actionText, Modifier.fillMaxHeight().weight(1f), enabled = on && selected < words.size - 1) {
                 val (t, at) = Words.move(text, selected, 1); actions.setText(t); selected = at
             }
-            BigButton("다시 쓰기", p.action, p.actionText, Modifier.weight(1.1f), enabled = on) {
+            BigButton("다시 쓰기", p.action, p.actionText, Modifier.fillMaxHeight().weight(1.1f), enabled = on) {
                 // Select the word in the box and bring up the keyboard; typing replaces it.
                 Words.ranges(text).getOrNull(selected)?.let { r -> field = field.copy(selection = TextRange(r.first, r.last + 1)) }
                 runCatching { focus.requestFocus() }
@@ -237,7 +238,12 @@ fun BigButton(
             .padding(horizontal = 12.dp),
         contentAlignment = Alignment.Center,
     ) {
-        Text(label, color = if (enabled) fg else fg.copy(alpha = 0.5f), fontSize = 19.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center)
+        BasicText(
+            label,
+            style = TextStyle(color = if (enabled) fg else fg.copy(alpha = 0.5f), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
+            autoSize = TextAutoSize.StepBased(minFontSize = 11.sp, maxFontSize = 19.sp, stepSize = 1.sp),
+            maxLines = 1,
+        )
     }
 }
 

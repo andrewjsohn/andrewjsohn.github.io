@@ -58,12 +58,12 @@ fun CheonjiinKeyboard(
     if (numbers) {
         rows += numberRows(a, Key("hangul", "한글", "Korean", style = KeyStyle.ACTION, maxSp = 36) { a.cjNumbers(false) })
     } else {
-        fun stroke(c: Char, name: String) = Key("s$c", c.toString(), name, style = KeyStyle.VOWEL, description = "$c") { a.stroke(c) }
+        fun stroke(c: Char, name: String) = Key("s$c", c.toString(), style = KeyStyle.VOWEL, description = name) { a.stroke(c) }
         fun cons(i: Int): Key {
             val g = Cheonjiin.consonantKeys[i]
-            return Key("c$i", g.take(1), g.drop(1).toList().joinToString(" "), style = KeyStyle.CONSONANT, description = g) { a.consonantKey(i) }
+            return Key("c$i", g.take(1), style = KeyStyle.CONSONANT, description = g, corner = g.drop(1)) { a.consonantKey(i) }
         }
-        rows += listOf(stroke(Cheonjiin.PERSON, "ㅣ"), stroke(Cheonjiin.HEAVEN, "ㆍ"), stroke(Cheonjiin.EARTH, "ㅡ"))
+        rows += listOf(stroke(Cheonjiin.PERSON, "인 ㅣ"), stroke(Cheonjiin.HEAVEN, "천 ㆍ"), stroke(Cheonjiin.EARTH, "지 ㅡ"))
         rows += listOf(cons(0), cons(1), cons(2))
         rows += listOf(cons(3), cons(4), cons(5))
         rows += listOf(

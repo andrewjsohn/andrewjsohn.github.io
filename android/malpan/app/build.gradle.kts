@@ -16,6 +16,8 @@ android {
         targetSdk = 36
         versionCode = 1
         versionName = "1.0.0"
+        // Pixel 6 Pro (and every current phone) is 64-bit ARM; leaving out other CPUs keeps the APK small.
+        ndk { abiFilters += "arm64-v8a" }
     }
 
     buildTypes {
@@ -45,6 +47,11 @@ android {
                 (project.findProperty("robolectricRepoUrl") as String?)?.let {
                     test.systemProperty("robolectric.dependency.repo.url", it)
                 }
+                // Optional: a folder holding pre-downloaded android-all jars, for machines without Maven access.
+                (project.findProperty("robolectricOfflineDir") as String?)?.let {
+                    test.systemProperty("robolectric.offline", "true")
+                    test.systemProperty("robolectric.dependency.dir", it)
+                }
             }
         }
     }
@@ -73,7 +80,6 @@ dependencies {
     implementation(libs.androidx.compose.material3)
     implementation(libs.androidx.compose.material.icons.extended)
     implementation(libs.androidx.compose.ui.tooling.preview)
-    implementation(libs.androidx.datastore.preferences)
     implementation(libs.kotlinx.serialization.json)
     // On-device Korean <-> English translation and Korean handwriting recognition.
     // Free; each language model downloads once (about 30 MB for translation, 20 MB for handwriting), then works offline.

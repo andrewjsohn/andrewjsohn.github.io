@@ -1,13 +1,14 @@
 package com.andrewjsohn.malpan.data
 
 import android.content.Context
+import kotlinx.coroutines.CoroutineDispatcher
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 import kotlinx.serialization.json.Json
 import java.io.File
 
 /** Keeps settings, phrases and history in one JSON file in the app's private storage. */
-class Store(private val file: File) {
+class Store(private val file: File, private val io: CoroutineDispatcher = Dispatchers.IO) {
     constructor(context: Context) : this(File(context.filesDir, "malpan.json"))
 
     private val json = Json { ignoreUnknownKeys = true; encodeDefaults = true }
@@ -20,7 +21,7 @@ class Store(private val file: File) {
         AppData()
     }
 
-    suspend fun save(data: AppData) = withContext(Dispatchers.IO) {
+    suspend fun save(data: AppData) = withContext(io) {
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeText(json.encodeToString(AppData.serializer(), data))
         if (!tmp.renameTo(file)) {

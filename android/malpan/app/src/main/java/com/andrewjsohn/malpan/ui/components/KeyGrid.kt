@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.wrapContentHeight
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicText
 import androidx.compose.foundation.text.TextAutoSize
+import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
@@ -45,6 +46,7 @@ import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.onClick
 import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
+import androidx.compose.ui.text.PlatformTextStyle
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -78,6 +80,8 @@ class Key(
     val maxSp: Int = 96,
     val align: TextAlign = TextAlign.Center,
     val description: String? = null,
+    /** A small hint in the top corner (e.g. the other letters a 천지인 key cycles to). */
+    val corner: String? = null,
     val onSelect: () -> Unit,
 )
 
@@ -333,27 +337,36 @@ private fun KeyCell(key: Key, pressed: Boolean, lit: Boolean, dwell: Float, p: P
             .testTag("key:${key.id}")
             .semantics {
                 role = Role.Button
-                contentDescription = key.description ?: listOfNotNull(key.label, key.sub).joinToString(" ")
+                contentDescription = key.description ?: listOfNotNull(key.label, key.sub, key.corner).joinToString(" ")
                 onClick { if (key.enabled) key.onSelect(); true }
             }
             .padding(horizontal = 6.dp, vertical = 4.dp),
         contentAlignment = Alignment.Center,
     ) {
         val color = if (key.enabled) fg else fg.copy(alpha = 0.5f)
+        if (key.corner != null) {
+            Text(
+                key.corner,
+                color = color.copy(alpha = 0.8f),
+                fontSize = 17.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier.align(Alignment.TopEnd).padding(end = 4.dp, top = 2.dp),
+            )
+        }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
             BasicText(
                 key.label,
                 modifier = Modifier.weight(1f).fillMaxWidth().wrapContentHeight(Alignment.CenterVertically),
-                style = TextStyle(color = color, fontWeight = FontWeight.Bold, textAlign = key.align, lineHeight = 1.1.em),
+                style = TextStyle(color = color, fontWeight = FontWeight.Bold, textAlign = key.align, lineHeight = 1.05.em, platformStyle = PlatformTextStyle(includeFontPadding = false)),
                 autoSize = TextAutoSize.StepBased(minFontSize = 12.sp, maxFontSize = key.maxSp.sp, stepSize = 2.sp),
-                maxLines = if (key.label.length <= 3) 1 else 3,
+                maxLines = if (' ' in key.label) 3 else 1,
             )
             if (key.sub != null) {
                 BasicText(
                     key.sub,
                     modifier = Modifier.fillMaxWidth(),
                     style = TextStyle(color = color.copy(alpha = 0.85f), fontWeight = FontWeight.Medium, textAlign = key.align),
-                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 20.sp, stepSize = 1.sp),
+                    autoSize = TextAutoSize.StepBased(minFontSize = 10.sp, maxFontSize = 18.sp, stepSize = 1.sp),
                     maxLines = 2,
                 )
             }
