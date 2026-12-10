@@ -12,3 +12,8 @@
 -dontwarn com.google.protobuf.**
 -dontwarn com.google.auto.value.**
 -dontwarn javax.lang.model.**
+
+# MediaPipe logs through Flogger, which finds its backend class by name at start-up.
+# If R8 renames that class, face tracking fails with ExceptionInInitializerError.
+-keep class com.google.common.flogger.** { *; }
+-dontwarn com.google.common.flogger.**
