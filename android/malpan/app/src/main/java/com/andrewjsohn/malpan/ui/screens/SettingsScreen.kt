@@ -34,7 +34,9 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.andrewjsohn.malpan.data.KeyPreview
 import com.andrewjsohn.malpan.data.KeyboardKind
+import com.andrewjsohn.malpan.data.ScreenOrientation
 import com.andrewjsohn.malpan.data.ScanMode
 import com.andrewjsohn.malpan.data.SelectOn
 import com.andrewjsohn.malpan.data.Settings
@@ -108,6 +110,62 @@ fun SettingsScreen(
                 Toggle("큰 글자판: 자음/모음 자동 전환 · Flip consonants/vowels automatically", s.autoFlip) { v -> set { it.copy(autoFlip = v) } }
             }
 
+            Section("짚어 주기 · Pointing for him (helper mode)") {
+                Text(
+                    "For when he can't press the keys himself: slide your finger slowly across the keys. When he squeezes " +
+                        "your hand or nods at the right one, lift your finger to choose it. A big copy of the key under " +
+                        "your finger shows what you are pointing at, since your finger hides the key.",
+                    color = p.textDim, fontSize = 15.sp,
+                )
+                val tryOn = s.orientation == ScreenOrientation.LANDSCAPE && s.keyboard == KeyboardKind.BIG_JAMO &&
+                    s.keyPreview != KeyPreview.OFF && s.selectOn == SelectOn.RELEASE && s.scan == ScanMode.OFF
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    BigButton(
+                        if (tryOn) "켜져 있어요 ✓ · On" else "한 번에 켜기 · Try it",
+                        p.speak, p.speakText, Modifier.weight(1f).heightIn(min = 64.dp), enabled = !tryOn,
+                    ) {
+                        set {
+                            it.copy(
+                                orientation = ScreenOrientation.LANDSCAPE, keyboard = KeyboardKind.BIG_JAMO,
+                                keyPreview = if (it.keyPreview == KeyPreview.OFF) KeyPreview.NEAR_FINGER else it.keyPreview,
+                                selectOn = SelectOn.RELEASE, scan = ScanMode.OFF,
+                            )
+                        }
+                    }
+                    BigButton(
+                        "원래대로 · Back to normal", p.action, p.actionText, Modifier.weight(1f).heightIn(min = 64.dp),
+                        enabled = s.orientation != ScreenOrientation.PORTRAIT || s.keyPreview != KeyPreview.OFF,
+                    ) {
+                        set { it.copy(orientation = ScreenOrientation.PORTRAIT, keyPreview = KeyPreview.OFF) }
+                    }
+                }
+                Text(
+                    "Try it: turns the screen sideways (the keys get most of the screen), uses the big-letter keyboard " +
+                        "and shows the big copy above your finger.",
+                    color = p.textDim, fontSize = 14.sp,
+                )
+                Label("화면 방향 · Screen")
+                Choice(
+                    listOf("세로 · upright" to ScreenOrientation.PORTRAIT, "가로 · sideways" to ScreenOrientation.LANDSCAPE, "자동 · turn with phone" to ScreenOrientation.AUTO),
+                    s.orientation,
+                ) { v -> set { it.copy(orientation = v) } }
+                Label("짚은 글자 크게 보기 · Big copy of the key under your finger")
+                Choice(
+                    listOf("끔 · off" to KeyPreview.OFF, "손가락 위 · above finger" to KeyPreview.NEAR_FINGER, "글 칸에 · over the message" to KeyPreview.MESSAGE_AREA),
+                    s.keyPreview,
+                ) { v -> set { it.copy(keyPreview = v) } }
+                Toggle("짚은 글자 소리 내기 · Say the key under your finger (Korean)", s.speakPointed) { v -> set { it.copy(speakPointed = v) } }
+                if (s.selectOn == SelectOn.PRESS) {
+                    Text(
+                        "Works best with \"lifts\" in Touch below: with \"touches\", a key is chosen the moment you point at it.",
+                        color = p.danger, fontSize = 15.sp,
+                    )
+                }
+                if (s.scan != ScanMode.OFF) {
+                    Text("Scanning is on, so pointing is off. Turn Scanning off below to point.", color = p.danger, fontSize = 15.sp)
+                }
+            }
+
             Section("누르기 · Touch (for weak fingers)") {
                 Label("언제 고를까요? · Choose a key when the finger…")
                 Choice(listOf("뗄 때 · lifts (slide to fix)" to SelectOn.RELEASE, "닿을 때 · touches" to SelectOn.PRESS), s.selectOn) { v ->
@@ -170,6 +228,8 @@ fun SettingsScreen(
                     • If his finger shakes or taps twice, raise "Ignore repeat touches" or add a hold time.
                     • If pointing is too hard, turn on Scanning: any touch anywhere picks the lit key. A Bluetooth
                       button switch can be paired as a keyboard and used instead.
+                    • If he can only squeeze a hand or nod: turn on "Pointing for him" above, slide your finger over the
+                      letters, and lift it when he signals. The big copy shows the key your finger is covering.
                     • Ask the speech-language pathologist about Switch Access or eye-gaze if touch stops working.
                     • To stop the app being closed by accident: Android Settings → Security → App pinning.
                     • This app does not replace a medical interpreter for consent, diagnosis or other important talks.

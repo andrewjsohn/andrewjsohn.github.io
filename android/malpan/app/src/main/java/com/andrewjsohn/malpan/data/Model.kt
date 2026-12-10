@@ -35,6 +35,33 @@ enum class ScanMode {
     STEP,
 }
 
+/** Which way the screen faces. */
+@Serializable
+enum class ScreenOrientation {
+    PORTRAIT,
+
+    /** Sideways (either way round): the message sits on the left and the keys get most of the screen. */
+    LANDSCAPE,
+
+    /** Follows how the phone is held. */
+    AUTO,
+}
+
+/**
+ * A big copy of the key under the finger, for when a helper points at the letters for him (he squeezes a hand or
+ * nods at the right one) and the pointing finger hides the key itself.
+ */
+@Serializable
+enum class KeyPreview {
+    OFF,
+
+    /** Just above the finger (beside it near the top of the screen). */
+    NEAR_FINGER,
+
+    /** Always in the same place: over the message area. */
+    MESSAGE_AREA,
+}
+
 @Serializable
 data class Settings(
     val keyboard: KeyboardKind = KeyboardKind.CHEONJIIN,
@@ -64,6 +91,10 @@ data class Settings(
     val keepScreenOn: Boolean = true,
     /** How long the finger must be off the drawing pad before handwriting is read. */
     val inkPauseMs: Int = 900,
+    val orientation: ScreenOrientation = ScreenOrientation.PORTRAIT,
+    val keyPreview: KeyPreview = KeyPreview.OFF,
+    /** Say the key under the finger (in Korean) as the finger moves onto it, before anything is chosen. */
+    val speakPointed: Boolean = false,
 )
 
 @Serializable

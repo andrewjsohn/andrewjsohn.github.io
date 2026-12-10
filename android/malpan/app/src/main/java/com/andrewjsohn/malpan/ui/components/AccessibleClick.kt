@@ -18,7 +18,7 @@ import androidx.compose.ui.semantics.role
 import androidx.compose.ui.semantics.semantics
 
 /** Time of the last accepted tap anywhere, so the tremor filter also spans different buttons. */
-private var lastAccepted = 0L
+private var lastAccepted = Long.MIN_VALUE / 4
 
 /**
  * A tap for buttons outside the key grids (message panel, tabs) that follows the same touch settings:

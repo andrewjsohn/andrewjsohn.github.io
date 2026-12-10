@@ -3,6 +3,7 @@ package com.andrewjsohn.malpan.ui.screens
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
 import com.andrewjsohn.malpan.hangul.Cheonjiin
+import com.andrewjsohn.malpan.hangul.Message
 import com.andrewjsohn.malpan.ui.JamoPage
 import com.andrewjsohn.malpan.ui.components.Access
 import com.andrewjsohn.malpan.ui.components.Key
@@ -34,9 +35,45 @@ private fun backspaceKey(a: KeyboardActions) = Key("back", "⌫", "지우기", s
 private fun speakKey(a: KeyboardActions, weight: Float = 1.2f) =
     Key("speak", "말하기", "Speak", weight = weight, style = KeyStyle.SPEAK, maxSp = 36, onSelect = a.speak)
 
-private fun numberRows(a: KeyboardActions, back: Key): List<List<Key>> = listOf(
+private fun digitRows(a: KeyboardActions): List<List<Key>> = listOf(
     listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("?", "0", "."),
-).map { r -> r.map { d -> Key("n$d", d) { a.type(d) } } } + listOf(listOf(backspaceKey(a), back, speakKey(a)))
+).map { r -> r.map { d -> Key("n$d", d) { a.type(d) } } }
+
+/** What the word before the cursor becomes if [change] is applied, for the big key preview. */
+private fun previewOf(message: Message?, change: (Message) -> Message): String? =
+    message?.let { change(it).lastWord.takeLast(6).ifEmpty { null } }
+
+/**
+ * Lays out letter rows plus action keys (delete, space, speak…). Upright, the actions are one row along the bottom.
+ * Sideways ([wide]) there is little height, so the actions become a column on the right instead and the letters get
+ * the full height: each row gets its share of the actions (the last rows first), and keys are re-weighted so every
+ * row fills the same width.
+ */
+internal fun arrange(letters: List<List<Key>>, actions: List<Key>, wide: Boolean): List<List<Key>> {
+    if (!wide || letters.isEmpty()) return letters + listOf(actions)
+    val n = letters.size
+    val counts = IntArray(n)
+    if (actions.size <= n) {
+        for (i in 0 until actions.size) counts[n - actions.size + i] = 1
+    } else {
+        val base = actions.size / n
+        val extra = actions.size % n
+        for (i in 0 until n) counts[i] = base + if (i >= n - extra) 1 else 0
+    }
+    var next = 0
+    val rows = letters.mapIndexed { i, row ->
+        val add = actions.subList(next, next + counts[i]).map { it.reweighted(1f) }
+        next += counts[i]
+        row + add
+    }
+    val width = rows.maxOf { r -> r.sumOf { it.weight.toDouble() } }.toFloat()
+    return rows.map { r ->
+        val sum = r.sumOf { it.weight.toDouble() }.toFloat()
+        if (sum == width) r else r.map { it.reweighted(it.weight * width / sum) }
+    }
+}
+
+private fun Key.reweighted(w: Float) = Key(id, label, sub, w, style, color, enabled, maxSp, align, description, corner, preview, onSelect)
 
 /**
  * The 천지인 keypad: three vowel strokes and seven consonant keys, twelve keys in all, so each is huge.
@@ -51,31 +88,45 @@ fun CheonjiinKeyboard(
     actions: KeyboardActions,
     modifier: Modifier = Modifier,
     signals: Flow<Unit> = emptyFlow(),
+    /** Sideways screen: action keys go in a column on the right. */
+    wide: Boolean = false,
+    /** The message, so the big preview can show what each key would make. */
+    message: Message? = null,
 ) {
     val a = actions
     val rows = mutableListOf<List<Key>>()
     if (suggestions.isNotEmpty()) rows += suggestionRow(suggestions, a)
     if (numbers) {
-        rows += numberRows(a, Key("hangul", "한글", "Korean", style = KeyStyle.ACTION, maxSp = 36) { a.cjNumbers(false) })
+        rows += arrange(
+            digitRows(a),
+            listOf(backspaceKey(a), Key("hangul", "한글", "Korean", style = KeyStyle.ACTION, maxSp = 36) { a.cjNumbers(false) }, speakKey(a)),
+            wide,
+        )
     } else {
-        fun stroke(c: Char, name: String) = Key("s$c", c.toString(), style = KeyStyle.VOWEL, description = name) { a.stroke(c) }
+        fun stroke(c: Char, name: String) =
+            Key("s$c", c.toString(), style = KeyStyle.VOWEL, description = name, preview = previewOf(message) { Cheonjiin.stroke(it, c) }) { a.stroke(c) }
         fun cons(i: Int): Key {
             val g = Cheonjiin.consonantKeys[i]
-            return Key("c$i", g.take(1), style = KeyStyle.CONSONANT, description = g, corner = g.drop(1)) { a.consonantKey(i) }
+            return Key(
+                "c$i", g.take(1), style = KeyStyle.CONSONANT, description = g, corner = g.drop(1),
+                preview = previewOf(message) { Cheonjiin.consonant(it, i) },
+            ) { a.consonantKey(i) }
         }
-        rows += listOf(stroke(Cheonjiin.PERSON, "인 ㅣ"), stroke(Cheonjiin.HEAVEN, "천 ㆍ"), stroke(Cheonjiin.EARTH, "지 ㅡ"))
-        rows += listOf(cons(0), cons(1), cons(2))
-        rows += listOf(cons(3), cons(4), cons(5))
-        rows += listOf(
-            Key("punct", ". ?", "! ,", style = KeyStyle.ACTION, maxSp = 44, onSelect = a.punctuation),
-            cons(6),
-            if (cycleOpen) Key("next", "다음", "▶ next", style = KeyStyle.SELECTED, maxSp = 40, onSelect = a.cjSpace)
-            else Key("space", "띄어쓰기", "space", style = KeyStyle.ACTION, maxSp = 32, onSelect = a.cjSpace),
+        val letters = listOf(
+            listOf(stroke(Cheonjiin.PERSON, "인 ㅣ"), stroke(Cheonjiin.HEAVEN, "천 ㆍ"), stroke(Cheonjiin.EARTH, "지 ㅡ")),
+            listOf(cons(0), cons(1), cons(2)),
+            listOf(cons(3), cons(4), cons(5)),
+            listOf(
+                Key("punct", ". ?", "! ,", style = KeyStyle.ACTION, maxSp = 44, onSelect = a.punctuation),
+                cons(6),
+                if (cycleOpen) Key("next", "다음", "▶ next", style = KeyStyle.SELECTED, maxSp = 40, onSelect = a.cjSpace)
+                else Key("space", "띄어쓰기", "space", style = KeyStyle.ACTION, maxSp = 32, onSelect = a.cjSpace),
+            ),
         )
-        rows += listOf(
-            backspaceKey(a),
-            Key("num", "123", "숫자", style = KeyStyle.ACTION, maxSp = 40) { a.cjNumbers(true) },
-            speakKey(a),
+        rows += arrange(
+            letters,
+            listOf(backspaceKey(a), Key("num", "123", "숫자", style = KeyStyle.ACTION, maxSp = 40) { a.cjNumbers(true) }, speakKey(a)),
+            wide,
         )
     }
     val weights = rows.mapIndexed { i, _ -> if (i == 0 && suggestions.isNotEmpty()) 0.75f else 1f }
@@ -94,10 +145,14 @@ fun JamoKeyboard(
     actions: KeyboardActions,
     modifier: Modifier = Modifier,
     signals: Flow<Unit> = emptyFlow(),
+    /** Sideways screen: action keys go in a column on the right. */
+    wide: Boolean = false,
+    /** The message, so the big preview can show what each key would make. */
+    message: Message? = null,
 ) {
     val a = actions
-    fun c(ch: Char) = Key("j$ch", ch.toString(), style = KeyStyle.CONSONANT) { a.jamo(ch) }
-    fun v(ch: Char) = Key("j$ch", ch.toString(), style = KeyStyle.VOWEL) { a.jamo(ch) }
+    fun c(ch: Char) = Key("j$ch", ch.toString(), style = KeyStyle.CONSONANT, preview = previewOf(message) { it.typeJamo(ch) }) { a.jamo(ch) }
+    fun v(ch: Char) = Key("j$ch", ch.toString(), style = KeyStyle.VOWEL, preview = previewOf(message) { it.typeJamo(ch) }) { a.jamo(ch) }
     fun go(id: String, label: String, sub: String, to: JamoPage) = Key(id, label, sub, style = KeyStyle.ACTION, maxSp = 34) { a.page(to) }
     val actionRow = listOf(
         backspaceKey(a),
@@ -105,36 +160,37 @@ fun JamoKeyboard(
         if (page == JamoPage.NUMBERS) go("toHangul", "한글", "Korean", JamoPage.CONSONANTS) else go("toNum", "123", "숫자", JamoPage.NUMBERS),
         speakKey(a, 1.3f),
     )
-    val rows = mutableListOf<List<Key>>()
-    if (suggestions.isNotEmpty()) rows += suggestionRow(suggestions, a)
+    val letters = mutableListOf<List<Key>>()
     when (page) {
         JamoPage.CONSONANTS -> {
-            rows += "ㄱㄴㄷㄹ".map(::c)
-            rows += "ㅁㅂㅅㅇ".map(::c)
-            rows += "ㅈㅊㅋㅌ".map(::c)
-            rows += listOf(c('ㅍ'), c('ㅎ'), go("toDouble", "ㄲㅆ", "쌍자음", JamoPage.DOUBLES), go("toVowel", "ㅏ▶", "모음", JamoPage.VOWELS))
+            letters += "ㄱㄴㄷㄹ".map(::c)
+            letters += "ㅁㅂㅅㅇ".map(::c)
+            letters += "ㅈㅊㅋㅌ".map(::c)
+            letters += listOf(c('ㅍ'), c('ㅎ'), go("toDouble", "ㄲㅆ", "쌍자음", JamoPage.DOUBLES), go("toVowel", "ㅏ▶", "모음", JamoPage.VOWELS))
         }
         JamoPage.DOUBLES -> {
-            rows += "ㄲㄸㅃ".map(::c)
-            rows += listOf(c('ㅆ'), c('ㅉ'), go("toCons", "◀ㄱ", "자음", JamoPage.CONSONANTS))
+            letters += "ㄲㄸㅃ".map(::c)
+            letters += listOf(c('ㅆ'), c('ㅉ'), go("toCons", "◀ㄱ", "자음", JamoPage.CONSONANTS))
         }
         JamoPage.VOWELS -> {
-            rows += "ㅏㅑㅓㅕ".map(::v)
-            rows += "ㅗㅛㅜㅠ".map(::v)
-            rows += "ㅡㅣㅐㅔ".map(::v)
-            rows += listOf(go("toCons", "◀ㄱ", "자음", JamoPage.CONSONANTS), v('ㅘ'), v('ㅝ'), go("toMore", "ㅚ…", "모음 더", JamoPage.MORE_VOWELS))
+            letters += "ㅏㅑㅓㅕ".map(::v)
+            letters += "ㅗㅛㅜㅠ".map(::v)
+            letters += "ㅡㅣㅐㅔ".map(::v)
+            letters += listOf(go("toCons", "◀ㄱ", "자음", JamoPage.CONSONANTS), v('ㅘ'), v('ㅝ'), go("toMore", "ㅚ…", "모음 더", JamoPage.MORE_VOWELS))
         }
         JamoPage.MORE_VOWELS -> {
-            rows += "ㅒㅖㅙ".map(::v)
-            rows += "ㅚㅞㅟ".map(::v)
-            rows += listOf(v('ㅢ'), go("toVowel", "◀ㅏ", "모음", JamoPage.VOWELS), go("toCons", "◀ㄱ", "자음", JamoPage.CONSONANTS))
+            letters += "ㅒㅖㅙ".map(::v)
+            letters += "ㅚㅞㅟ".map(::v)
+            letters += listOf(v('ㅢ'), go("toVowel", "◀ㅏ", "모음", JamoPage.VOWELS), go("toCons", "◀ㄱ", "자음", JamoPage.CONSONANTS))
         }
         JamoPage.NUMBERS -> {
             listOf(listOf("1", "2", "3"), listOf("4", "5", "6"), listOf("7", "8", "9"), listOf("?", "0", "."))
-                .forEach { r -> rows += r.map { d -> Key("n$d", d) { a.type(d) } } }
+                .forEach { r -> letters += r.map { d -> Key("n$d", d) { a.type(d) } } }
         }
     }
-    rows += actionRow
+    val rows = mutableListOf<List<Key>>()
+    if (suggestions.isNotEmpty()) rows += suggestionRow(suggestions, a)
+    rows += arrange(letters, actionRow, wide)
     val weights = rows.mapIndexed { i, _ -> if (i == 0 && suggestions.isNotEmpty()) 0.75f else 1f }
     KeyGrid(rows, access, modifier, rowWeights = weights, signals = signals)
 }

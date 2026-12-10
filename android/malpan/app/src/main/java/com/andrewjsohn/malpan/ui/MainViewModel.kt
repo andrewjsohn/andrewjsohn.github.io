@@ -344,6 +344,9 @@ class MainViewModel(
 
     fun speakText(text: String, locale: Locale) = voice.speak(text, locale)
 
+    /** Says the key a finger is resting on (helper pointing), cutting off whatever was being said before. */
+    fun speakPointed(text: String) = voice.speak(text, Locale.KOREAN)
+
     private fun commitTyping() {
         val m = _message.value
         if (m.tokens.isNotEmpty() || m.cycleOpen) _message.value = m.commit()

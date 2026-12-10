@@ -85,13 +85,15 @@ fun MessagePanel(
     actions: PanelActions,
     modifier: Modifier = Modifier,
     access: Access = Access(),
+    /** Sideways screen: the panel is a column down the left, with the buttons in two rows at its foot. */
+    side: Boolean = false,
 ) {
     val p = LocalPalette.current
     Column(
         modifier
-            .fillMaxWidth()
-            .background(p.panel, RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp))
-            .padding(horizontal = 12.dp)
+            .then(if (side) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
+            .background(p.panel, if (side) RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp) else RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp))
+            .padding(horizontal = if (side) 10.dp else 12.dp)
             .padding(top = 6.dp, bottom = 8.dp),
     ) {
         // Korean message
@@ -101,7 +103,7 @@ fun MessagePanel(
         Box(
             Modifier
                 .fillMaxWidth()
-                .heightIn(min = (86 * scale).dp, max = (150 * scale).dp)
+                .then(if (side) Modifier.weight(1f) else Modifier.heightIn(min = (86 * scale).dp, max = (150 * scale).dp))
                 .clip(RoundedCornerShape(14.dp))
                 .accessibleClick(access, label = "고치기 · Edit") { actions.edit() }
                 .testTag("message")
@@ -156,8 +158,8 @@ fun MessagePanel(
             Text(
                 text,
                 color = if (dim) p.textDim else p.text,
-                fontSize = (22 * scale).sp,
-                lineHeight = (26 * scale).sp,
+                fontSize = ((if (side) 19 else 22) * scale).sp,
+                lineHeight = ((if (side) 23 else 26) * scale).sp,
                 fontWeight = if (dim) FontWeight.Normal else FontWeight.SemiBold,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
@@ -175,16 +177,35 @@ fun MessagePanel(
                 Modifier.fillMaxWidth().height(52.dp).padding(bottom = 6.dp), access = access, onClick = actions.cursorToEnd,
             )
         }
-        Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
-            PanelButton(Icons.AutoMirrored.Filled.Undo, "되돌리기", Modifier.weight(1f), enabled = canUndo, access = access, onClick = actions.undo)
-            PanelButton(Icons.Filled.Edit, "고치기", Modifier.weight(1f), access = access, onClick = actions.edit)
-            PanelButton(Icons.Filled.DeleteSweep, "새로", Modifier.weight(1f), enabled = !message.isEmpty, access = access, onClick = actions.clear)
-            PanelButton(Icons.Filled.StarBorder, "저장", Modifier.weight(1f), enabled = !message.isEmpty, access = access, onClick = actions.save)
-            PanelButton(Icons.Filled.Fullscreen, "보여주기", Modifier.weight(1f), enabled = !message.isEmpty, access = access, onClick = actions.show)
-            PanelButton(
-                Icons.AutoMirrored.Filled.VolumeUp, "말하기", Modifier.weight(1.7f),
-                enabled = !message.isEmpty, bg = p.speak, fg = p.speakText, access = access, onClick = actions.speak,
-            )
+        @Composable
+        fun Undo(m: Modifier) = PanelButton(Icons.AutoMirrored.Filled.Undo, "되돌리기", m, enabled = canUndo, access = access, onClick = actions.undo)
+        @Composable
+        fun Edit(m: Modifier) = PanelButton(Icons.Filled.Edit, "고치기", m, access = access, onClick = actions.edit)
+        @Composable
+        fun Clear(m: Modifier) = PanelButton(Icons.Filled.DeleteSweep, "새로", m, enabled = !message.isEmpty, access = access, onClick = actions.clear)
+        @Composable
+        fun Save(m: Modifier) = PanelButton(Icons.Filled.StarBorder, "저장", m, enabled = !message.isEmpty, access = access, onClick = actions.save)
+        @Composable
+        fun Show(m: Modifier) = PanelButton(Icons.Filled.Fullscreen, "보여주기", m, enabled = !message.isEmpty, access = access, onClick = actions.show)
+        @Composable
+        fun Speak(m: Modifier) = PanelButton(
+            Icons.AutoMirrored.Filled.VolumeUp, "말하기", m,
+            enabled = !message.isEmpty, bg = p.speak, fg = p.speakText, access = access, onClick = actions.speak,
+        )
+        if (side) {
+            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().height(58.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Undo(Modifier.weight(1f)); Edit(Modifier.weight(1f)); Clear(Modifier.weight(1f))
+                }
+                Row(Modifier.fillMaxWidth().height(58.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Save(Modifier.weight(1f)); Show(Modifier.weight(1f)); Speak(Modifier.weight(1.4f))
+                }
+            }
+        } else {
+            Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Undo(Modifier.weight(1f)); Edit(Modifier.weight(1f)); Clear(Modifier.weight(1f))
+                Save(Modifier.weight(1f)); Show(Modifier.weight(1f)); Speak(Modifier.weight(1.7f))
+            }
         }
     }
 }
@@ -219,6 +240,13 @@ fun PanelButton(
     ) {
         val c = if (enabled) front else front.copy(alpha = 0.45f)
         Icon(icon, null, tint = c, modifier = Modifier.size(28.dp))
-        Text(label, color = c, fontSize = 13.sp, fontWeight = FontWeight.Bold, maxLines = 1, overflow = TextOverflow.Ellipsis)
+        // Shrinks rather than cutting the word off (large system font sizes made "되돌리기" read "되돌…").
+        BasicText(
+            label,
+            style = TextStyle(color = c, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
+            autoSize = TextAutoSize.StepBased(minFontSize = 8.sp, maxFontSize = 13.sp, stepSize = 0.5.sp),
+            maxLines = 1,
+            modifier = Modifier.padding(horizontal = 2.dp),
+        )
     }
 }

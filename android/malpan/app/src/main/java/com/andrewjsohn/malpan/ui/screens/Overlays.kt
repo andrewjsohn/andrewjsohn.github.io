@@ -5,6 +5,7 @@ import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ExperimentalLayoutApi
 import androidx.compose.foundation.layout.FlowRow
@@ -92,19 +93,16 @@ fun EditScreen(
     if (selected >= words.size) selected = -1
     val focus = remember { FocusRequester() }
 
-    Column(
-        modifier
-            .fillMaxSize()
-            .background(p.bg)
-            .safeDrawingPadding()
-            .padding(12.dp),
-        verticalArrangement = Arrangement.spacedBy(10.dp),
-    ) {
+    @Composable
+    fun Header() {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("고치기 · Edit", color = p.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             BigButton("완료 · Done", p.selected, p.selectedText, Modifier.height(60.dp), onClick = actions.done)
         }
+    }
 
+    @Composable
+    fun Field(minHeight: androidx.compose.ui.unit.Dp) {
         OutlinedTextField(
             value = field,
             onValueChange = {
@@ -112,7 +110,7 @@ fun EditScreen(
                 if (it.text != text) actions.setText(it.text)
             },
             textStyle = TextStyle(fontSize = 30.sp, fontWeight = FontWeight.Bold, color = p.text, lineHeight = 38.sp),
-            modifier = Modifier.fillMaxWidth().heightIn(min = 120.dp).focusRequester(focus).testTag("edit-field"),
+            modifier = Modifier.fillMaxWidth().heightIn(min = minHeight).focusRequester(focus).testTag("edit-field"),
             placeholder = { Text("여기에 쓰세요 · Type here", fontSize = 24.sp) },
         )
         Text(
@@ -123,9 +121,12 @@ fun EditScreen(
             },
             color = p.textDim, fontSize = 20.sp,
         )
+    }
 
+    @Composable
+    fun WordChips(m: Modifier) {
         Text("단어를 누르세요 · Tap a word to change it", color = p.textDim, fontSize = 17.sp)
-        Column(Modifier.weight(1f).fillMaxWidth().verticalScroll(rememberScrollState())) {
+        Column(m.fillMaxWidth().verticalScroll(rememberScrollState())) {
             FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 words.forEachIndexed { i, w ->
                     val on = i == selected
@@ -150,30 +151,68 @@ fun EditScreen(
                 }
             }
         }
+    }
 
-        Row(Modifier.fillMaxWidth().height(72.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            val on = selected >= 0
-            BigButton("단어 지우기", p.danger, p.dangerText, Modifier.fillMaxHeight().weight(1.3f), enabled = on) {
+    val on = selected >= 0
+
+    @Composable
+    fun WordButtons(row: @Composable (List<@Composable (Modifier) -> Unit>) -> Unit) = row(
+        listOf(
+            { m -> BigButton("단어 지우기", p.danger, p.dangerText, m.fillMaxHeight(), enabled = on) {
                 actions.setText(Words.delete(text, selected)); selected = -1
-            }
-            BigButton("◀ 앞으로", p.action, p.actionText, Modifier.fillMaxHeight().weight(1f), enabled = on && selected > 0) {
+            } },
+            { m -> BigButton("◀ 앞으로", p.action, p.actionText, m.fillMaxHeight(), enabled = on && selected > 0) {
                 val (t, at) = Words.move(text, selected, -1); actions.setText(t); selected = at
-            }
-            BigButton("뒤로 ▶", p.action, p.actionText, Modifier.fillMaxHeight().weight(1f), enabled = on && selected < words.size - 1) {
+            } },
+            { m -> BigButton("뒤로 ▶", p.action, p.actionText, m.fillMaxHeight(), enabled = on && selected < words.size - 1) {
                 val (t, at) = Words.move(text, selected, 1); actions.setText(t); selected = at
-            }
-            BigButton("여기에 쓰기", p.speak, p.speakText, Modifier.fillMaxHeight().weight(1.2f), enabled = on) {
+            } },
+            { m -> BigButton("여기에 쓰기", p.speak, p.speakText, m.fillMaxHeight(), enabled = on) {
                 // Remove the word and go back to the big keys (or finger writing) with the cursor in its place.
                 actions.writeAt(text, selected); selected = -1
-            }
-        }
-        Row(Modifier.fillMaxWidth().height(72.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            IconBigButton(Icons.AutoMirrored.Filled.Undo, "되돌리기", Modifier.weight(1f), enabled = canUndo, onClick = actions.undo)
-            IconBigButton(Icons.AutoMirrored.Filled.Redo, "다시", Modifier.weight(1f), enabled = canRedo, onClick = actions.redo)
-            IconBigButton(Icons.Filled.DeleteSweep, "모두 지우기", Modifier.weight(1f), enabled = text.isNotEmpty()) {
+            } },
+            { m -> IconBigButton(Icons.AutoMirrored.Filled.Undo, "되돌리기", m, enabled = canUndo, onClick = actions.undo) },
+            { m -> IconBigButton(Icons.AutoMirrored.Filled.Redo, "다시", m, enabled = canRedo, onClick = actions.redo) },
+            { m -> IconBigButton(Icons.Filled.DeleteSweep, "모두 지우기", m, enabled = text.isNotEmpty()) {
                 actions.setText(""); selected = -1
+            } },
+            { m -> IconBigButton(Icons.AutoMirrored.Filled.VolumeUp, "말하기", m, enabled = text.isNotBlank(), bg = p.speak, fg = p.speakText, onClick = actions.speak) },
+        ),
+    )
+
+    BoxWithConstraints(modifier.fillMaxSize().background(p.bg).safeDrawingPadding().padding(12.dp)) {
+        if (maxWidth > maxHeight) {
+            // Sideways: the message and its words on the left, the buttons in a block on the right.
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(Modifier.weight(1.5f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    Header()
+                    Field(84.dp)
+                    WordChips(Modifier.weight(1f))
+                }
+                Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                    WordButtons { buttons ->
+                        buttons.chunked(2).forEach { pair ->
+                            Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                                pair.forEach { it(Modifier.weight(1f)) }
+                            }
+                        }
+                    }
+                }
             }
-            IconBigButton(Icons.AutoMirrored.Filled.VolumeUp, "말하기", Modifier.weight(1.2f), enabled = text.isNotBlank(), bg = p.speak, fg = p.speakText, onClick = actions.speak)
+        } else {
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Header()
+                Field(120.dp)
+                WordChips(Modifier.weight(1f))
+                WordButtons { buttons ->
+                    val weights = listOf(1.3f, 1f, 1f, 1.2f, 1f, 1f, 1f, 1.2f)
+                    buttons.indices.chunked(4).forEach { idx ->
+                        Row(Modifier.fillMaxWidth().height(72.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                            idx.forEach { i -> buttons[i](Modifier.weight(weights[i])) }
+                        }
+                    }
+                }
+            }
         }
     }
 }

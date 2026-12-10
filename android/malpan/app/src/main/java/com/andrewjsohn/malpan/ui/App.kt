@@ -37,6 +37,29 @@ import androidx.compose.foundation.gestures.awaitEachGesture
 import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.input.pointer.pointerInput
+import android.app.Activity
+import android.content.res.Configuration
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.WindowInsets
+import androidx.compose.foundation.layout.safeDrawing
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.core.view.WindowCompat
+import androidx.core.view.WindowInsetsCompat
+import androidx.core.view.WindowInsetsControllerCompat
+import com.andrewjsohn.malpan.data.KeyPreview
+import com.andrewjsohn.malpan.ui.components.KeyPreviewLayer
+import com.andrewjsohn.malpan.ui.components.KeyPreviewState
+import com.andrewjsohn.malpan.ui.components.LocalKeyPreview
+import com.andrewjsohn.malpan.ui.components.spokenLabel
+import kotlinx.coroutines.delay
 import com.andrewjsohn.malpan.data.ScanMode
 import com.andrewjsohn.malpan.ui.components.Key
 import com.andrewjsohn.malpan.ui.components.KeyStyle
@@ -99,6 +122,18 @@ fun MalpanApp(vm: MainViewModel) {
             view.keepScreenOn = s.keepScreenOn
             onDispose { view.keepScreenOn = false }
         }
+        // Sideways, the status and navigation bars are hidden so the keys get the whole height (swipe from an
+        // edge to bring them back for a moment).
+        val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
+        DisposableEffect(landscape) {
+            val window = (view.context as? Activity)?.window
+            if (window != null) {
+                val bars = WindowCompat.getInsetsController(window, view)
+                bars.systemBarsBehavior = WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
+                if (landscape) bars.hide(WindowInsetsCompat.Type.systemBars()) else bars.show(WindowInsetsCompat.Type.systemBars())
+            }
+            onDispose {}
+        }
         val overlay by vm.overlay.collectAsState()
         val tab by vm.tab.collectAsState()
         BackHandler {
@@ -152,61 +187,102 @@ private fun MainScreen(vm: MainViewModel) {
         Key("nav:help", "도와주세요", "Help!", color = androidx.compose.ui.graphics.Color(0xFFFFC400), maxSp = 26, onSelect = vm::help),
     )
 
-    CompositionLocalProvider(LocalScanNav provides nav) {
-    Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
-        MessagePanel(
-            message = message,
-            translation = translation,
-            canUndo = canUndo,
-            scale = s.messageScale,
-            staffLanguageName = s.staffLanguage.uppercase(),
-            actions = PanelActions(
-                undo = vm::undo, edit = { vm.open(Overlay.EDIT) }, clear = vm::clear, save = vm::saveMessage,
-                show = { vm.open(Overlay.SHOW) }, speak = vm::speak, openSettings = { vm.open(Overlay.SETTINGS) },
-                cursorToEnd = vm::cursorToEnd,
-            ),
-            access = access,
-        )
-        Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) {
-            when (tab) {
-                Tab.LETTERS -> LettersTab(vm, access)
-                Tab.DRAW -> {
-                    val ink by vm.ink.collectAsState()
-                    val packs by vm.packs.collectAsState()
-                    DrawScreen(
-                        ink = ink, packReady = packs.handwriting, pauseMs = s.inkPauseMs, access = access.copy(scan = com.andrewjsohn.malpan.data.ScanMode.OFF),
-                        actions = DrawActions(
-                            read = vm::readInk, choose = vm::chooseInk, clearCandidates = vm::clearInk, backspace = vm::backspace,
-                            space = vm::space, speak = vm::speak, download = vm::downloadPacksNow,
-                        ),
-                        modifier = Modifier.fillMaxSize(),
-                    )
+    val previewState = remember { KeyPreviewState() }
+    val previewOn = s.keyPreview != KeyPreview.OFF || s.speakPointed
+    var panelRect by remember { mutableStateOf<Rect?>(null) }
+    val panelActions = PanelActions(
+        undo = vm::undo, edit = { vm.open(Overlay.EDIT) }, clear = vm::clear, save = vm::saveMessage,
+        show = { vm.open(Overlay.SHOW) }, speak = vm::speak, openSettings = { vm.open(Overlay.SETTINGS) },
+        cursorToEnd = vm::cursorToEnd,
+    )
+    @Composable
+    fun Panel(modifier: Modifier, side: Boolean) = MessagePanel(
+        message = message,
+        translation = translation,
+        canUndo = canUndo,
+        scale = s.messageScale,
+        staffLanguageName = s.staffLanguage.uppercase(),
+        actions = panelActions,
+        modifier = modifier.onGloballyPositioned { panelRect = it.boundsInRoot() },
+        access = access,
+        side = side,
+    )
+    if (s.speakPointed) PointedSpeech(previewState, vm::speakPointed)
+
+    CompositionLocalProvider(LocalScanNav provides nav, LocalKeyPreview provides (if (previewOn) previewState else null)) {
+        BoxWithConstraints(Modifier.fillMaxSize()) {
+            // Sideways: tabs down the left edge, then the message, and the keys get the rest (most) of the screen.
+            val wide = maxWidth > maxHeight
+            if (wide) {
+                val panelWidth = (maxWidth * 0.3f).coerceIn(220.dp, 330.dp)
+                Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing)) {
+                    TabRail(tab, access, vm::setTab) { vm.open(Overlay.SETTINGS) }
+                    Panel(Modifier.width(panelWidth), side = true)
+                    Box(Modifier.weight(1f).fillMaxHeight().padding(6.dp)) { TabContent(vm, tab, access, wide = true) }
                 }
-                Tab.PHRASES -> {
-                    val cat by vm.category.collectAsState()
-                    val page by vm.phrasePage.collectAsState()
-                    PhraseBoard(
-                        categories = data.categories, recent = vm.recentCategory(data), open = cat, phrases = vm.phrasesOf(cat).let {
-                            if (cat == MainViewModel.RECENT) data.history else it
-                        },
-                        page = page, access = access,
-                        actions = PhraseActions(open = vm::openCategory, page = vm::setPhrasePage, choose = vm::choosePhrase, help = vm::help),
-                        modifier = Modifier.fillMaxSize(), signals = vm.signals,
-                    )
+            } else {
+                Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
+                    Panel(Modifier, side = false)
+                    Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) { TabContent(vm, tab, access, wide = false) }
+                    TabBar(tab, access, vm::setTab) { vm.open(Overlay.SETTINGS) }
                 }
-                Tab.PAIN -> {
-                    val pain by vm.pain.collectAsState()
-                    PainBoard(
-                        pain, access,
-                        PainActions(part = vm::painPart, level = vm::painLevel, kind = vm::painKind, step = vm::painStep, reset = vm::painReset, speak = vm::speak),
-                        Modifier.fillMaxSize(), signals = vm.signals,
-                    )
-                }
-                Tab.LISTEN -> ListenTab(vm, access)
             }
+            KeyPreviewLayer(previewState, s.keyPreview, panelRect)
         }
-        TabBar(tab, access, vm::setTab) { vm.open(Overlay.SETTINGS) }
     }
+}
+
+/** Says the key under the finger, once the finger has rested on it briefly (so a quick slide across doesn't chatter). */
+@Composable
+private fun PointedSpeech(state: KeyPreviewState, speak: (String) -> Unit) {
+    val key = state.pointed?.key
+    LaunchedEffect(key?.id, key?.label) {
+        if (key == null) return@LaunchedEffect
+        delay(180)
+        spokenLabel(key)?.let(speak)
+    }
+}
+
+@Composable
+private fun TabContent(vm: MainViewModel, tab: Tab, access: Access, wide: Boolean) {
+    val data by vm.data.collectAsState()
+    val s = data.settings
+    when (tab) {
+        Tab.LETTERS -> LettersTab(vm, access, wide)
+        Tab.DRAW -> {
+            val ink by vm.ink.collectAsState()
+            val packs by vm.packs.collectAsState()
+            DrawScreen(
+                ink = ink, packReady = packs.handwriting, pauseMs = s.inkPauseMs, access = access.copy(scan = ScanMode.OFF),
+                actions = DrawActions(
+                    read = vm::readInk, choose = vm::chooseInk, clearCandidates = vm::clearInk, backspace = vm::backspace,
+                    space = vm::space, speak = vm::speak, download = vm::downloadPacksNow,
+                ),
+                modifier = Modifier.fillMaxSize(),
+                wide = wide,
+            )
+        }
+        Tab.PHRASES -> {
+            val cat by vm.category.collectAsState()
+            val page by vm.phrasePage.collectAsState()
+            PhraseBoard(
+                categories = data.categories, recent = vm.recentCategory(data), open = cat, phrases = vm.phrasesOf(cat).let {
+                    if (cat == MainViewModel.RECENT) data.history else it
+                },
+                page = page, access = access,
+                actions = PhraseActions(open = vm::openCategory, page = vm::setPhrasePage, choose = vm::choosePhrase, help = vm::help),
+                modifier = Modifier.fillMaxSize(), signals = vm.signals,
+            )
+        }
+        Tab.PAIN -> {
+            val pain by vm.pain.collectAsState()
+            PainBoard(
+                pain, access,
+                PainActions(part = vm::painPart, level = vm::painLevel, kind = vm::painKind, step = vm::painStep, reset = vm::painReset, speak = vm::speak),
+                Modifier.fillMaxSize(), signals = vm.signals,
+            )
+        }
+        Tab.LISTEN -> ListenTab(vm, access, wide)
     }
 }
 
@@ -219,7 +295,7 @@ fun nextScanTab(t: Tab): Tab = when (t) {
 }
 
 @Composable
-private fun LettersTab(vm: MainViewModel, access: Access) {
+private fun LettersTab(vm: MainViewModel, access: Access, wide: Boolean) {
     val data by vm.data.collectAsState()
     val message by vm.message.collectAsState()
     val suggestions by vm.suggestions.collectAsState()
@@ -232,15 +308,15 @@ private fun LettersTab(vm: MainViewModel, access: Access) {
     }
     if (data.settings.keyboard == KeyboardKind.CHEONJIIN) {
         val numbers by vm.cjNumbers.collectAsState()
-        CheonjiinKeyboard(suggestions, message.cycleOpen, numbers, access, actions, Modifier.fillMaxSize(), vm.signals)
+        CheonjiinKeyboard(suggestions, message.cycleOpen, numbers, access, actions, Modifier.fillMaxSize(), vm.signals, wide, message)
     } else {
         val page by vm.jamoPage.collectAsState()
-        JamoKeyboard(page, suggestions, access, actions, Modifier.fillMaxSize(), vm.signals)
+        JamoKeyboard(page, suggestions, access, actions, Modifier.fillMaxSize(), vm.signals, wide, message)
     }
 }
 
 @Composable
-private fun ListenTab(vm: MainViewModel, access: Access) {
+private fun ListenTab(vm: MainViewModel, access: Access, wide: Boolean) {
     val context = LocalContext.current
     val state by vm.listen.collectAsState()
     val data by vm.data.collectAsState()
@@ -282,6 +358,7 @@ private fun ListenTab(vm: MainViewModel, access: Access) {
         modifier = Modifier.fillMaxSize(),
         access = access,
         signals = vm.signals,
+        wide = wide,
     )
 }
 
@@ -301,12 +378,30 @@ private fun TabBar(tab: Tab, access: Access, onTab: (Tab) -> Unit, onSettings: (
     }
 }
 
+/** The tabs as a column down the left edge, for a sideways screen. */
+@Composable
+private fun TabRail(tab: Tab, access: Access, onTab: (Tab) -> Unit, onSettings: () -> Unit) {
+    val p = LocalPalette.current
+    Column(
+        Modifier.fillMaxHeight().width(78.dp).background(p.panel).padding(horizontal = 5.dp, vertical = 5.dp),
+        verticalArrangement = Arrangement.spacedBy(5.dp),
+    ) {
+        TabItem(Icons.Filled.Keyboard, "글자", tab == Tab.LETTERS, access, Modifier.weight(1f)) { onTab(Tab.LETTERS) }
+        TabItem(Icons.Filled.Draw, "쓰기", tab == Tab.DRAW, access, Modifier.weight(1f)) { onTab(Tab.DRAW) }
+        TabItem(Icons.Filled.Forum, "문장", tab == Tab.PHRASES, access, Modifier.weight(1f)) { onTab(Tab.PHRASES) }
+        TabItem(Icons.Filled.LocalHospital, "통증", tab == Tab.PAIN, access, Modifier.weight(1f)) { onTab(Tab.PAIN) }
+        TabItem(Icons.Filled.Hearing, "듣기", tab == Tab.LISTEN, access, Modifier.weight(1f)) { onTab(Tab.LISTEN) }
+        TabItem(Icons.Filled.Settings, "설정", false, access, Modifier.weight(0.8f), onClick = onSettings)
+    }
+}
+
 @Composable
 private fun TabItem(icon: ImageVector, label: String, on: Boolean, access: Access, modifier: Modifier, onClick: () -> Unit) {
     val p = LocalPalette.current
     Column(
         modifier
             .fillMaxHeight()
+            .fillMaxWidth()
             .clip(RoundedCornerShape(14.dp))
             .background(if (on) p.selected else p.panel)
             .accessibleClick(access, label = label, onClick = onClick)
@@ -315,8 +410,8 @@ private fun TabItem(icon: ImageVector, label: String, on: Boolean, access: Acces
         verticalArrangement = Arrangement.Center,
     ) {
         val c = if (on) p.selectedText else p.text
-        Icon(icon, null, tint = c, modifier = Modifier.size(28.dp))
-        Text(label, color = c, fontSize = 16.sp, fontWeight = FontWeight.Bold)
+        Icon(icon, null, tint = c, modifier = Modifier.size(26.dp))
+        Text(label, color = c, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 

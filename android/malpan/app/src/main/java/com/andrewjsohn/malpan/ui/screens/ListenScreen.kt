@@ -7,6 +7,7 @@ import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -79,14 +80,17 @@ fun ListenScreen(
     modifier: Modifier = Modifier,
     access: Access = Access(),
     signals: Flow<Unit> = emptyFlow(),
+    /** Sideways screen: what he reads and his answers on the left, the staff's tools on the right. */
+    wide: Boolean = false,
 ) {
     val p = LocalPalette.current
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
-        // What the patient reads
+    var typed by remember { mutableStateOf("") }
+
+    // What the patient reads
+    @Composable
+    fun Reading(m: Modifier) {
         Box(
-            Modifier
-                .fillMaxWidth()
-                .weight(1.25f)
+            m
                 .clip(RoundedCornerShape(18.dp))
                 .background(p.panel)
                 .border(2.dp, p.border, RoundedCornerShape(18.dp))
@@ -96,7 +100,7 @@ fun ListenScreen(
             Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
                 if (state.korean.isBlank() && state.heard.isBlank()) {
                     Text(
-                        "직원이 말하면 여기에 한국어로 나와요\nStaff: tap the microphone and speak, or pick a question below.",
+                        "직원이 말하면 여기에 한국어로 나와요\nStaff: tap the microphone and speak, or pick a common question.",
                         color = p.textDim, fontSize = 22.sp, lineHeight = 30.sp,
                     )
                 } else {
@@ -113,22 +117,26 @@ fun ListenScreen(
                 if (state.error.isNotBlank()) Text(state.error, color = p.danger, fontSize = 20.sp, modifier = Modifier.padding(top = 8.dp))
             }
         }
+    }
 
-        // The patient answers right here, with big keys.
+    // The patient answers right here, with big keys.
+    @Composable
+    fun Replies(m: Modifier, perRow: Int) {
         KeyGrid(
-            listOf(
-                QUICK_REPLIES.map { r ->
-                    Key("reply:${r.ko}", r.ko, r.en.removeSuffix("."), maxSp = 30,
-                        color = when (r.ko) { "네" -> p.pain[0]; "아니요" -> p.danger; else -> null }) { actions.reply(r) }
-                },
-            ),
+            QUICK_REPLIES.map { r ->
+                Key("reply:${r.ko}", r.ko, r.en.removeSuffix("."), maxSp = 30,
+                    color = when (r.ko) { "네" -> p.pain[0]; "아니요" -> p.danger; else -> null }) { actions.reply(r) }
+            }.chunked(perRow),
             access,
-            Modifier.fillMaxWidth().height(96.dp),
+            m,
             signals = signals,
         )
+    }
 
-        // Microphone and language
-        Row(Modifier.fillMaxWidth().height(76.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+    // Microphone and language
+    @Composable
+    fun Mic(m: Modifier) {
+        Row(m, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             val listeningKo = state.language == "ko"
             Box(
                 Modifier
@@ -164,7 +172,10 @@ fun ListenScreen(
             }
         }
 
-        var typed by remember { mutableStateOf("") }
+    }
+
+    @Composable
+    fun Typing() {
         OutlinedTextField(
             value = typed,
             onValueChange = { typed = it },
@@ -181,8 +192,11 @@ fun ListenScreen(
             },
         )
 
-        Text("Common questions for staff — tap to show and say in Korean", color = p.textDim, fontSize = 15.sp)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    }
+
+    @Composable
+    fun StaffQuestions(m: Modifier) {
+        LazyColumn(m, verticalArrangement = Arrangement.spacedBy(6.dp)) {
             items(staffPhrases) { ph ->
                 Column(
                     Modifier
@@ -197,6 +211,31 @@ fun ListenScreen(
                     Text(ph.ko, color = p.textDim, fontSize = 17.sp)
                 }
             }
+        }
+    }
+
+    val hint = "Common questions for staff — tap to show and say in Korean"
+    if (wide) {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            Column(Modifier.weight(1.1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Reading(Modifier.fillMaxWidth().weight(1f))
+                Replies(Modifier.fillMaxWidth().height(150.dp), perRow = 2)
+            }
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Mic(Modifier.fillMaxWidth().height(60.dp))
+                Typing()
+                Text(hint, color = p.textDim, fontSize = 14.sp)
+                StaffQuestions(Modifier.weight(1f).fillMaxWidth())
+            }
+        }
+    } else {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(8.dp)) {
+            Reading(Modifier.fillMaxWidth().weight(1.25f))
+            Replies(Modifier.fillMaxWidth().height(96.dp), perRow = 4)
+            Mic(Modifier.fillMaxWidth().height(76.dp))
+            Typing()
+            Text(hint, color = p.textDim, fontSize = 15.sp)
+            StaffQuestions(Modifier.weight(1f).fillMaxWidth())
         }
     }
 }

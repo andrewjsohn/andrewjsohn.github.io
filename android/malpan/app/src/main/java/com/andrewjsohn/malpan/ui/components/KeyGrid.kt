@@ -25,6 +25,11 @@ import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.Immutable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.layout.onGloballyPositioned
+import androidx.compose.ui.layout.positionInRoot
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -87,6 +92,8 @@ class Key(
     val description: String? = null,
     /** A small hint in the top corner (e.g. the other letters a 천지인 key cycles to). */
     val corner: String? = null,
+    /** What the word will look like if this key is chosen (shown in the big preview), e.g. "물 자" for ㅏ. */
+    val preview: String? = null,
     val onSelect: () -> Unit,
 )
 
@@ -141,8 +148,11 @@ fun KeyGrid(
     var pressed by remember { mutableStateOf<Pair<Int, Int>?>(null) }
     var dwellToken by remember { mutableIntStateOf(0) }
     val dwell = remember { Animatable(0f) }
-    var lastFire by remember { mutableStateOf(0L) }
-    var lastSignal by remember { mutableStateOf(0L) }
+    // "Long ago", so the very first touch is never taken for a repeat (uptime can be small just after boot).
+    var lastFire by remember { mutableStateOf(Long.MIN_VALUE / 4) }
+    var lastSignal by remember { mutableStateOf(Long.MIN_VALUE / 4) }
+    var gridOrigin by remember { mutableStateOf(Offset.Zero) }
+    var gridSize by remember { mutableStateOf(Size.Zero) }
 
     // Scanning state: level 0 = rows, 1 = keys in [scanRow]. Reset whenever the keys change.
     var scanLevel by remember { mutableIntStateOf(0) }
@@ -232,8 +242,30 @@ fun KeyGrid(
         if (pressed != null && access.holdMs > 0) dwell.animateTo(1f, tween(access.holdMs, easing = LinearEasing))
     }
 
+    // Tell the big preview (if one is on) which key the finger is resting on, and where that key is.
+    val preview = LocalKeyPreview.current
+    if (preview != null) {
+        val owner = remember { Any() }
+        val at = pressed
+        val pointedKey = at?.let { (r, k) -> rows.getOrNull(r)?.getOrNull(k) }
+        val gapPx = with(LocalDensity.current) { gap.toPx() }
+        LaunchedEffect(preview, pointedKey, at, gridOrigin, gridSize) {
+            if (at == null || pointedKey == null || gridSize == Size.Zero) {
+                preview.hide(owner)
+            } else {
+                val local = keyBounds(rows, weights, gridSize.width, gridSize.height, gapPx, at.first, at.second)
+                preview.show(owner, PointedKey(pointedKey, local.translate(gridOrigin), if (access.holdMs > 0) ({ dwell.value }) else null))
+            }
+        }
+        DisposableEffect(preview) { onDispose { preview.hide(owner) } }
+    }
+
     Box(
         modifier
+            .onGloballyPositioned {
+                gridOrigin = it.positionInRoot()
+                gridSize = Size(it.size.width.toFloat(), it.size.height.toFloat())
+            }
             // Keep Android's edge back-gesture from stealing a slide-to-correct that starts on an edge key.
             .systemGestureExclusion()
             .pointerInput(structure, access) {
@@ -448,6 +480,22 @@ internal fun hitTest(rows: List<List<Key>>, rowWeights: List<Float>, width: Floa
     if (row.isEmpty()) return null
     val k = band(row.map { it.weight }, width, gap, o.x)
     return r to k
+}
+
+/** Where key [k] of row [r] is drawn, in the grid's own coordinates (px). Matches the layout in [KeyGrid]. */
+internal fun keyBounds(rows: List<List<Key>>, rowWeights: List<Float>, width: Float, height: Float, gap: Float, r: Int, k: Int): Rect {
+    val (top, bottom) = bandSpan(List(rows.size) { rowWeights.getOrElse(it) { 1f } }, height, gap, r)
+    val (left, right) = bandSpan(rows[r].map { it.weight }, width, gap, k)
+    return Rect(left, top, right, bottom)
+}
+
+/** Start and end of weighted band [i] along a [length] split into bands with [gap] between them. */
+internal fun bandSpan(weights: List<Float>, length: Float, gap: Float, i: Int): Pair<Float, Float> {
+    val total = weights.sum()
+    val usable = length - gap * (weights.size - 1)
+    var edge = 0f
+    for (j in 0 until i) edge += usable * weights[j] / total + gap
+    return edge to edge + usable * weights[i] / total
 }
 
 /** Index of the weighted band containing [pos], counting half of each gap to the band on either side. */

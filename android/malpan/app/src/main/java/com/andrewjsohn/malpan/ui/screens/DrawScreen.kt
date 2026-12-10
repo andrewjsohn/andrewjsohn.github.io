@@ -9,6 +9,8 @@ import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
@@ -73,6 +75,8 @@ fun DrawScreen(
     access: Access,
     actions: DrawActions,
     modifier: Modifier = Modifier,
+    /** Sideways screen: the pad on the left, guesses and buttons on the right. */
+    wide: Boolean = false,
 ) {
     val p = LocalPalette.current
     val strokes = remember { mutableStateListOf<List<Offset>>() }
@@ -92,7 +96,8 @@ fun DrawScreen(
         currentActions.read(data, padSize.width.toFloat(), padSize.height.toFloat())
     }
 
-    Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+    @Composable
+    fun Candidates(m: Modifier) {
         val candidates = ink.candidates
         val top = if (candidates.isEmpty()) {
             listOf(
@@ -106,12 +111,13 @@ fun DrawScreen(
                 Key("cand$i", c, style = KeyStyle.SELECTED, maxSp = 48) { currentActions.choose(c); clearPad() }
             }
         }
-        KeyGrid(listOf(top), access, Modifier.fillMaxWidth().weight(0.9f))
+        KeyGrid(listOf(top), access, m)
+    }
 
+    @Composable
+    fun Pad(m: Modifier) {
         Box(
-            Modifier
-                .weight(3.0f)
-                .fillMaxWidth()
+            m
                 .clip(RoundedCornerShape(18.dp))
                 .background(p.panel)
                 .border(2.dp, p.border, RoundedCornerShape(18.dp))
@@ -174,23 +180,30 @@ fun DrawScreen(
             }
         }
 
-        KeyGrid(
-            listOf(
-                listOf(
-                    Key("undoStroke", "한 획 지우기", "undo stroke", style = KeyStyle.ACTION, maxSp = 26, enabled = strokes.isNotEmpty()) {
-                        strokes.removeAt(strokes.lastIndex); times.removeAt(times.lastIndex); version++
-                        if (strokes.isEmpty()) currentActions.clearCandidates()
-                    },
-                    Key("clearpad", "다시 쓰기", "clear pad", style = KeyStyle.ACTION, maxSp = 26) { clearPad(); currentActions.clearCandidates() },
-                    Key("back", "⌫", "지우기", style = KeyStyle.DANGER, onSelect = actions.backspace),
-                ),
-                listOf(
-                    Key("space", "띄어쓰기", "space", style = KeyStyle.ACTION, maxSp = 28, onSelect = actions.space),
-                    Key("speak", "말하기", "Speak", weight = 1.4f, style = KeyStyle.SPEAK, maxSp = 34, onSelect = actions.speak),
-                ),
-            ),
-            access,
-            Modifier.fillMaxWidth().weight(1.7f),
-        )
+    }
+
+    val undoStroke = Key("undoStroke", "한 획 지우기", "undo stroke", style = KeyStyle.ACTION, maxSp = 26, enabled = strokes.isNotEmpty()) {
+        strokes.removeAt(strokes.lastIndex); times.removeAt(times.lastIndex); version++
+        if (strokes.isEmpty()) currentActions.clearCandidates()
+    }
+    val clear = Key("clearpad", "다시 쓰기", "clear pad", style = KeyStyle.ACTION, maxSp = 26) { clearPad(); currentActions.clearCandidates() }
+    val back = Key("back", "⌫", "지우기", style = KeyStyle.DANGER, onSelect = actions.backspace)
+    val space = Key("space", "띄어쓰기", "space", style = KeyStyle.ACTION, maxSp = 28, onSelect = actions.space)
+    val speak = Key("speak", "말하기", "Speak", weight = 1.4f, style = KeyStyle.SPEAK, maxSp = 34, onSelect = actions.speak)
+
+    if (wide) {
+        Row(modifier, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Pad(Modifier.weight(1.45f).fillMaxHeight())
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                Candidates(Modifier.fillMaxWidth().weight(1f))
+                KeyGrid(listOf(listOf(undoStroke, clear), listOf(back, space), listOf(speak)), access, Modifier.fillMaxWidth().weight(2.2f))
+            }
+        }
+    } else {
+        Column(modifier, verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            Candidates(Modifier.fillMaxWidth().weight(0.9f))
+            Pad(Modifier.weight(3.0f).fillMaxWidth())
+            KeyGrid(listOf(listOf(undoStroke, clear, back), listOf(space, speak)), access, Modifier.fillMaxWidth().weight(1.7f))
+        }
     }
 }

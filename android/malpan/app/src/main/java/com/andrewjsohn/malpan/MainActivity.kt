@@ -6,7 +6,12 @@ import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.activity.enableEdgeToEdge
 import androidx.activity.viewModels
+import android.content.pm.ActivityInfo
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
+import androidx.compose.runtime.getValue
 import com.andrewjsohn.malpan.data.ScanMode
+import com.andrewjsohn.malpan.data.ScreenOrientation
 import com.andrewjsohn.malpan.ui.MainViewModel
 import com.andrewjsohn.malpan.ui.MalpanApp
 import com.andrewjsohn.malpan.ui.Overlay
@@ -18,7 +23,21 @@ class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
-        setContent { MalpanApp(vm) }
+        // Set before the first frame so the app doesn't open one way and then turn.
+        requestedOrientation = vm.settings.orientation.forActivity()
+        setContent {
+            val data by vm.data.collectAsState()
+            val orientation = data.settings.orientation
+            LaunchedEffect(orientation) { requestedOrientation = orientation.forActivity() }
+            MalpanApp(vm)
+        }
+    }
+
+    private fun ScreenOrientation.forActivity(): Int = when (this) {
+        ScreenOrientation.PORTRAIT -> ActivityInfo.SCREEN_ORIENTATION_PORTRAIT
+        // Either way round, so the phone can be turned to face him whichever side of the bed it is on.
+        ScreenOrientation.LANDSCAPE -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
+        ScreenOrientation.AUTO -> ActivityInfo.SCREEN_ORIENTATION_SENSOR
     }
 
     /**

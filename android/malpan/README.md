@@ -28,6 +28,22 @@ word, so the next letters he types go in the middle of the message; **끝으로 
 If a translation pack is missing for part of the message, 말하기 says the English it has, then "The rest is in
 Korean" and reads the rest in Korean.
 
+## Pointing for him (helper mode, Settings → 짚어 주기)
+
+For when he can only squeeze a hand or nod. A helper slides a finger slowly across the letters; when he signals at
+the right one, the helper lifts the finger and that key is chosen. **한 번에 켜기 (Try it)** turns on all of this at
+once, and **원래대로 (Back to normal)** turns it off.
+
+- **Sideways screen.** The tabs become a narrow strip on the left and the message a column beside them. The keys get
+  the rest, which is most of the screen, and the status bar is hidden (swipe from an edge to see it). Delete, space,
+  numbers and speak move to a column on the right, so the letters use the full height. The screen can be upright,
+  sideways (either way round), or turn with the phone.
+- **Big copy of the key under your finger,** since the finger hides the key. It shows the letter and what the word
+  will become if it is chosen (ㄹ after 물 주 → "줄"). It appears just above the finger, or beside it near the top
+  of the screen. It can also always sit in the same place, over the message.
+- **Say the key under your finger** (optional). The key is read in Korean once the finger rests on it briefly, so he
+  can hear it as well as see it.
+
 ## Made for weak fingers (Settings → 누르기 / 스캔)
 
 - **The whole keyboard is the target.** There are no dead gaps: a touch between keys goes to the nearest one.
