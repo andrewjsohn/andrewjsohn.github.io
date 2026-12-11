@@ -1,10 +1,25 @@
 package com.andrewjsohn.malpan.data
 
+import kotlinx.serialization.EncodeDefault
+import kotlinx.serialization.ExperimentalSerializationApi
 import kotlinx.serialization.Serializable
 
-/** A ready-made sentence: what the patient sees in Korean, and what staff hear in English. */
+/**
+ * A ready-made sentence: what the patient sees in Korean, and what staff hear in English.
+ *
+ * In the frequent phrases (자주 쓰는 말) it may instead be a group (묶음, [group]): then [ko] / [en] are the group's name
+ * and [children] what it opens into (sentences and further groups). A group is marked by [group], not by having
+ * children, so a new, still empty group stays a group. Both are left out of the saved file when they are their
+ * defaults, so a plain sentence is saved exactly as before (`{"ko":…,"en":…}`) and older files load unchanged.
+ */
+@OptIn(ExperimentalSerializationApi::class)
 @Serializable
-data class Phrase(val ko: String, val en: String = "")
+data class Phrase(
+    val ko: String,
+    val en: String = "",
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val group: Boolean = false,
+    @EncodeDefault(EncodeDefault.Mode.NEVER) val children: List<Phrase> = emptyList(),
+)
 
 @Serializable
 data class Category(val id: String, val ko: String, val en: String, val phrases: List<Phrase>)
@@ -147,7 +162,10 @@ data class Settings(
     val painBigBoxes: Boolean = true,
     /** The app opens on the 처음 (home) board: frequent phrases, spelling, or where it hurts. */
     val startOnHome: Boolean = true,
-    /** 자주 쓰는 말: the family's own short list of frequent phrases, in big boxes. Edited in Settings. */
+    /**
+     * 자주 쓰는 말: the family's own short list of frequent phrases, in big boxes. Edited in Settings. Items may be
+     * groups ([Phrase.group]) that open into more phrases; see [QuickTree].
+     */
     val quickPhrases: List<Phrase> = DefaultPhrases.quick,
 ) {
 

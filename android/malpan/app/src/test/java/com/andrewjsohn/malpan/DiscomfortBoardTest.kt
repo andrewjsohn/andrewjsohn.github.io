@@ -98,44 +98,52 @@ class DiscomfortBoardTest {
 
     private val discomfortTags = Pain.discomfortKinds.map { "key:kind:${it.label}" }
 
-    /** Home → a region → his right shoulder → how much → 불편해요 ▶ → 가려워요, all by pointing. */
+    /** Home → 불편해요 → a region → his right shoulder → how much → 간지러워요 on step ③, all by pointing. */
     @Test fun itchyShoulderByPointing() {
         start()
         rule.onNodeWithTag("key:home:pain").assertIsDisplayed()
         rule.onNodeWithTag("tab:아픔·불편").assertIsDisplayed()
         choose("key:home:pain")
         assertEquals(Tab.PAIN, vm.tab.value)
+        choose(boxOf("feel:DISCOMFORT"))
         choose(boxOf("region:front"))
         choose(boxOf("spot:SHOULDER:RIGHT"))
-        assertEquals("오른쪽 어깨가 아프거나 불편해요.", vm.message.value.display)
-        shot("tab-land-50-pain-howmuch-neutral")
+        assertEquals("오른쪽 어깨가 불편해요.", vm.message.value.display)
+        shot("tab-land-50-pain-howmuch-discomfort")
         choose("key:level:3")
-        // Step ③ opens on the pain words; one press shows the discomfort words.
-        rule.onNodeWithTag("key:kind:찌르듯이").assertIsDisplayed()
-        shot("tab-land-51-pain-kind-pain")
-        choose("key:discomfortKinds")
+        // Step ③ opens on the discomfort words, 불편해요 chosen.
         assertTrue(vm.pain.value.discomfort)
+        rule.onNodeWithTag("key:kind:불편해요").assertIsDisplayed()
         shot("tab-land-52-pain-kind-discomfort")
-        // Big keys, like the pain words.
-        for (t in discomfortTags) {
+        // Big keys, like the pain words (itchy said with the family's word here).
+        for (t in discomfortTags.map { it.replace("가려워요", "간지러워요") }) {
             val (w, h) = dp(t)
             assertTrue("$t $w x $h", w >= 300f && h >= 100f)
         }
-        choose("key:kind:가려워요")
-        assertEquals("오른쪽 어깨가 가려워요. 불편한 정도는 10점 중 3점이에요.", vm.message.value.display)
+        choose("key:kind:간지러워요")
+        assertEquals("오른쪽 어깨가 간지러워요. 불편한 정도는 10점 중 3점이에요.", vm.message.value.display)
         assertEquals("My RIGHT shoulder itches. My discomfort is 3 out of 10.", vm.translation.value.text)
+        assertEquals(Pain.Feeling.ITCHY, vm.pain.value.feeling)
         shot("tab-land-53-pain-itchy-chosen")
-        // Back to the pain words.
+        // The pain words: one press, and a pain word makes it pain.
         choose("key:painKinds")
         assertFalse(vm.pain.value.discomfort)
-        rule.onNodeWithTag("key:kind:찌르듯이").assertIsDisplayed()
+        shot("tab-land-51-pain-kind-pain")
+        choose("key:kind:찌르듯이")
+        assertEquals("오른쪽 어깨가 아파요. 통증은 10점 중 3점이에요. 찌르는 듯이 아파요.", vm.message.value.display)
+        assertEquals(Pain.Feeling.PAIN, vm.pain.value.feeling)
+        // Taken back: plain 아파요, never nothing.
+        choose("key:kind:찌르듯이")
+        assertEquals("오른쪽 어깨가 아파요. 통증은 10점 중 3점이에요.", vm.message.value.display)
     }
 
     /** His line, then 다른 느낌 ▶ (body words) and 불편해요 ▶ from there. */
     @Test fun discomfortAtHisLine() {
         start()
         choose("key:home:pain")
+        choose(boxOf("feel:PAIN"))
         choose(boxOf("dev:CENTRAL_LINE:RIGHT"))
+        assertEquals("오른쪽 목 주사줄(중심정맥관) 자리가 아파요. 확인해 주세요.", vm.message.value.display)
         vm.painStep(2)
         settle()
         choose("key:kind:당겨요")
@@ -164,8 +172,10 @@ class DiscomfortBoardTest {
         rule.onNodeWithTag("panel-box").assertIsDisplayed()
         shot("tab-land-56-home-five-boxes")
         choose("key:home:pain")
+        choose(boxOf("feel:DISCOMFORT"))
         choose(boxOf("region:front"))
         choose(boxOf("spot:CHEST"))
+        assertEquals("가슴이 불편해요.", vm.message.value.display)
         vm.painStep(2)
         vm.painDiscomfort(true)
         shot("tab-land-57-five-boxes-discomfort")

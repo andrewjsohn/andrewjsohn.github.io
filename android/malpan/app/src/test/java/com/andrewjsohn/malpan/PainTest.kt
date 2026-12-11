@@ -135,8 +135,8 @@ class PainTest {
             "오른쪽 목 주사줄(중심정맥관) 자리가 불편해요. 불편한 정도는 10점 중 3점이에요. 줄이 당겨요. 확인해 주세요.",
             "It's uncomfortable where the central line goes in, on the RIGHT side of my neck. My discomfort is 3 out of 10. The line is pulling. Please check it.",
         )
-        // A body discomfort word at a line: 불편해요, then the word; 불편해요 itself is not said twice.
-        check(dev(DeviceKind.NG), null, feel("가려워요"), "콧줄(비위관) 자리가 불편해요. 가려워요. 확인해 주세요.", "It's uncomfortable where the feeding tube is, in my nose. It itches. Please check it.")
+        // A body discomfort word at a line is said straight away ("…자리가 가려워요."); 불편해요 is not said twice.
+        check(dev(DeviceKind.NG), null, feel("가려워요"), "콧줄(비위관) 자리가 가려워요. 확인해 주세요.", "It itches where the feeding tube is, in my nose. Please check it.")
         check(dev(DeviceKind.NG), null, feel("불편해요"), "콧줄(비위관) 자리가 불편해요. 확인해 주세요.", "It's uncomfortable where the feeding tube is, in my nose. Please check it.")
         // Moving still hurts.
         check(dev(DeviceKind.NG), null, moving, "콧줄(비위관) 자리가 아파요. 움직이면 아파요. 확인해 주세요.", "It hurts where the feeding tube is, in my nose. It hurts when I move. Please check it.")
@@ -184,6 +184,70 @@ class PainTest {
         }
     }
 
+    /** Feeling first (big-box flow): the sentence says the feeling from the start, at every kind of place. */
+    @Test fun feelingFirstSentences() {
+        fun f(x: Pain.Feeling) = x.kind
+        val shoulder = body(Spot.SHOULDER, Side.RIGHT)
+        check(shoulder, null, f(Pain.Feeling.PAIN), "오른쪽 어깨가 아파요.", "My RIGHT shoulder hurts.")
+        check(shoulder, null, f(Pain.Feeling.DISCOMFORT), "오른쪽 어깨가 불편해요.", "My RIGHT shoulder feels uncomfortable.")
+        check(shoulder, null, f(Pain.Feeling.NUMB), "오른쪽 어깨가 저려요.", "My RIGHT shoulder feels numb and tingly.")
+        check(shoulder, null, f(Pain.Feeling.ITCHY), "오른쪽 어깨가 간지러워요.", "My RIGHT shoulder itches.")
+        // Plural place.
+        val mouth = body(Spot.MOUTH)
+        check(mouth, null, f(Pain.Feeling.PAIN), "입이나 입술이 아파요.", "My mouth or lips hurt.")
+        check(mouth, null, f(Pain.Feeling.NUMB), "입이나 입술이 저려요.", "My mouth or lips feel numb and tingly.")
+        check(mouth, null, f(Pain.Feeling.ITCHY), "입이나 입술이 간지러워요.", "My mouth or lips itch.")
+        // The neck (이 after a final consonant) and the middle of the back.
+        check(body(Spot.NECK_SIDE, Side.LEFT), null, f(Pain.Feeling.NUMB), "왼쪽 목이 저려요.", "The LEFT side of my neck feels numb and tingly.")
+        check(body(Spot.THROAT), null, f(Pain.Feeling.ITCHY), "목구멍이 간지러워요.", "My throat itches.")
+        check(body(Spot.UPPER_BACK), null, f(Pain.Feeling.PAIN), "등 가운데가 아파요.", "The middle of my upper back hurts.")
+        // His line.
+        val neck = dev(DeviceKind.CENTRAL_LINE, Side.RIGHT)
+        check(neck, null, f(Pain.Feeling.ITCHY), "오른쪽 목 주사줄(중심정맥관) 자리가 간지러워요. 확인해 주세요.", "It itches where the central line goes in, on the RIGHT side of my neck. Please check it.")
+        check(neck, null, f(Pain.Feeling.NUMB), "오른쪽 목 주사줄(중심정맥관) 자리가 저려요. 확인해 주세요.", "It feels numb and tingly where the central line goes in, on the RIGHT side of my neck. Please check it.")
+        check(neck, null, f(Pain.Feeling.PAIN), "오른쪽 목 주사줄(중심정맥관) 자리가 아파요. 확인해 주세요.", "It hurts where the central line goes in, on the RIGHT side of my neck. Please check it.")
+        check(neck, null, f(Pain.Feeling.DISCOMFORT), "오른쪽 목 주사줄(중심정맥관) 자리가 불편해요. 확인해 주세요.", "It's uncomfortable where the central line goes in, on the RIGHT side of my neck. Please check it.")
+        check(dev(DeviceKind.ECG), null, f(Pain.Feeling.ITCHY), "심전도 스티커(심전도 전극) 자리가 간지러워요. 확인해 주세요.", "It itches under the ECG stickers. Please check it.")
+        // With a score: 통증 for pain, 불편한 정도 for the others.
+        check(shoulder, 4, f(Pain.Feeling.PAIN), "오른쪽 어깨가 아파요. 통증은 10점 중 4점이에요.", "My RIGHT shoulder hurts. My pain is 4 out of 10.")
+        check(shoulder, 4, f(Pain.Feeling.NUMB), "오른쪽 어깨가 저려요. 불편한 정도는 10점 중 4점이에요.", "My RIGHT shoulder feels numb and tingly. My discomfort is 4 out of 10.")
+        // Lying in one position.
+        check(body(Spot.REPOSITION), null, f(Pain.Feeling.PAIN), "누운 자세가 아파요. 자세를 바꿔 주세요.", "Lying like this hurts. Please change my position.")
+        check(body(Spot.REPOSITION), null, f(Pain.Feeling.DISCOMFORT), "누운 자세가 불편해요. 자세를 바꿔 주세요.", "Lying like this is uncomfortable. Please change my position.")
+        // Numb or itchy from lying: said once, straight away (never "불편해요. 저려요.").
+        check(body(Spot.REPOSITION), null, f(Pain.Feeling.NUMB), "이렇게 누워 있으니 저려요. 자세를 바꿔 주세요.", "Lying like this, it feels numb and tingly. Please change my position.")
+        check(body(Spot.REPOSITION), null, f(Pain.Feeling.ITCHY), "이렇게 누워 있으니 간지러워요. 자세를 바꿔 주세요.", "Lying like this, it itches. Please change my position.")
+        check(body(Spot.REPOSITION), 3, f(Pain.Feeling.ITCHY), "이렇게 누워 있으니 간지러워요. 불편한 정도는 10점 중 3점이에요. 자세를 바꿔 주세요.", "Lying like this, it itches. My discomfort is 3 out of 10. Please change my position.")
+        // Step ③ at 누운 자세 always has the word the sentence says (itchy included).
+        assertTrue(Pain.discomfortKindsFor(body(Spot.REPOSITION)).any { it.label == "가려워요" })
+        for (feeling in Pain.Feeling.entries) {
+            val r = Pain.report(body(Spot.REPOSITION), null, feeling.kind)
+            assertFalse(r.ko, r.ko.contains("불편해요. ") && feeling != Pain.Feeling.DISCOMFORT)
+        }
+        // Every place on the body, every feeling: the feeling, its particle, never 아프거나 불편해요.
+        for (spot in Spot.entries.filter { it.area != Pain.Area.DEVICE && it != Spot.REPOSITION }) for (side in if (spot.sided) listOf(Side.RIGHT, Side.LEFT, null) else listOf(null)) {
+            val place = Place(spot, side)
+            for (feeling in Pain.Feeling.entries) {
+                val r = Pain.report(Where.Body(place), null, feeling.kind)
+                assertEquals("${place.say}${Pain.subjectParticle(place.say)} ${feeling.ko}.", r.ko)
+                assertFalse(r.en, r.en.contains(" or is uncomfortable") || r.en.contains("{side}") || r.en.contains("  "))
+            }
+        }
+    }
+
+    @Test fun feelingFollowsTheWord() {
+        assertEquals(Pain.Feeling.PAIN, Pain.Feeling.of(Pain.kinds[0]))
+        assertEquals(Pain.Feeling.PAIN, Pain.Feeling.of(Pain.painGeneral))
+        assertEquals(Pain.Feeling.NUMB, Pain.Feeling.of(Pain.discomfortKinds.first { it.label == "저려요" }))
+        assertEquals(Pain.Feeling.ITCHY, Pain.Feeling.of(Pain.itchy))
+        assertEquals(Pain.Feeling.ITCHY, Pain.Feeling.of(Pain.discomfortKinds.first { it.label == "가려워요" }))
+        assertEquals(Pain.Feeling.DISCOMFORT, Pain.Feeling.of(Pain.discomfortKinds.first { it.label == "뻐근해요" }))
+        // A line's own words say nothing about the feeling.
+        assertEquals(null, Pain.Feeling.of(pulling))
+        assertEquals(null, Pain.Feeling.of(Pain.deviceKinds.first { it.problem }))
+        for (f in Pain.Feeling.entries) assertEquals(f, Pain.Feeling.of(f.kind))
+    }
+
     /** 답답해요 is a stuffy nose, a tight chest or a tight throat; elsewhere tight and heavy. */
     @Test fun tightMeansSomethingDifferentBySpot() {
         val t = feel("답답해요")
@@ -191,15 +255,15 @@ class PainTest {
         check(body(Spot.CHEST), null, t, "가슴이 답답해요.", "My chest feels tight, like it's hard to breathe.")
         check(body(Spot.THROAT), null, t, "목구멍이 답답해요.", "My throat feels tight and blocked.")
         check(body(Spot.BELLY), null, t, "배가 답답해요.", "My stomach feels tight and heavy.")
-        // At a line in the nose, after 불편해요.
-        check(dev(DeviceKind.NG), null, t, "콧줄(비위관) 자리가 불편해요. 답답해요. 확인해 주세요.", "It's uncomfortable where the feeding tube is, in my nose. It feels stuffy and blocked. Please check it.")
+        // At a line in the nose.
+        check(dev(DeviceKind.NG), null, t, "콧줄(비위관) 자리가 답답해요. 확인해 주세요.", "It feels stuffy and blocked where the feeding tube is, in my nose. Please check it.")
         assertEquals("It feels stuffy and blocked.", Pain.kindText(t, body(Spot.NOSE)).en)
         assertEquals("It feels tight and heavy.", Pain.kindText(t, body(Spot.SHOULDER, Side.LEFT)).en)
     }
 
     /** Lying in one position: only the words that make sense without saying where. */
     @Test fun lyingDownOffersFewerDiscomfortWords() {
-        assertEquals(listOf("불편해요", "저려요", "뻐근해요", "답답해요"), Pain.discomfortKindsFor(body(Spot.REPOSITION)).map { it.label })
+        assertEquals(listOf("불편해요", "가려워요", "저려요", "뻐근해요", "답답해요"), Pain.discomfortKindsFor(body(Spot.REPOSITION)).map { it.label })
         assertEquals(Pain.discomfortKinds, Pain.discomfortKindsFor(body(Spot.SHOULDER, Side.RIGHT)))
         assertEquals(Pain.discomfortKinds, Pain.discomfortKindsFor(dev(DeviceKind.NG)))
     }

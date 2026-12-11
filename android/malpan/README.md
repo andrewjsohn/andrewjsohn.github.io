@@ -43,17 +43,44 @@ sits there. They are chosen like any key (slide and lift, the big preview, scann
   step, and right after a pick it still takes the pick back. The phone's back gesture also comes home.
 
 **자주 쓰는 말 (frequent phrases).** The family's own short list (18 to start: 물 주세요, 입이 말라요, 가래 빼 주세요,
-숨쉬기가 힘들어요, 자세 바꿔 주세요, 화장실 가고 싶어요, 추워요, 더워요, 간호사 불러 주세요, 잠깐 기다려 주세요, 다시
-말해 주세요, 잘 모르겠어요, 불 꺼 주세요, 텔레비전 꺼 주세요, 자고 싶어요, 가족 보고 싶어요, 사랑해요, 고마워요, each
-with hand-written English). They are split evenly, in order, into the same big boxes as the letters (with 6 boxes, three
-to a box; a box lists its sentences in big lines), and narrowed down box by box. A box with one sentence makes it the
-message (replacing what was there; undo or ◀뒤로 right after brings the old message back), and the board goes back to
-its top. Pain is left to the pain board. Curate the list in Settings → 자주 쓰는 말: ▲▼ to reorder, 고치기 to change
-the Korean or English, 삭제, **+ 추가** to type a new one, **+ 지금 메시지 넣기** to add the message on screen, and 기본
-목록으로 to start again (삭제 and 기본 목록으로 ask first, so a stray tap does not lose the list). The message
-panel's ☆ 저장 saves to 내 문장 only, so this list changes only when you change it here. App updates never replace a saved list
-(the 18 above are only the starting list for a new install); this is checked by a test.
-Keep sentences that belong together next to each other, since they share a box.
+숨쉬기가 힘들어요, 자세 바꿔 주세요, **대소변 ▸**, **추워요·더워요 ▸**, 간호사 불러 주세요, 의사 선생님 불러 주세요, 잠깐
+기다려 주세요, 다시 말해 주세요, 잘 모르겠어요, 불 꺼 주세요, 텔레비전 꺼 주세요, 자고 싶어요, 가족 보고 싶어요, 사랑해요,
+고마워요, each with hand-written English). They are split evenly, in order, into the same big boxes as the letters (with
+6 boxes, three to a box; a box lists its sentences in big lines), and narrowed down box by box. A box with one sentence
+makes it the message (replacing what was there; undo or ◀뒤로 right after brings the old message back), and the board
+goes back to its very top. Pain is left to the pain board. Keep sentences that belong together next to each other,
+since they share a box.
+
+**Groups (묶음).** An item can be a group that opens into its own sentences (and further groups, any depth). On the
+board a group is tinted green with ▸ after its name (and an open-folder picture when it has a box to itself; in a box
+with sentences it sits on a green band), so the helper knows it opens. Choosing it shows its contents in the big boxes,
+split evenly again, and a thin line above the boxes says where he is ("자주 쓰는 말 › 추워요·더워요 › 추워요 ›").
+**◀뒤로** goes back one step at a time: out of a narrowed box, then out of the group (to the boxes as they were when the
+group was chosen), then up to the top and home; right after a pick it first takes the pick back (inside the group, as it
+was). 전체 지우기 empties the message and goes to the top. A group with nothing to say in it is left off the board.
+The two starting groups:
+
+- **대소변** (toilet): 대변 보고 싶어요 (I need to have a bowel movement), 소변 보고 싶어요 (I need to pee), 변기 대 주세요
+  (Please put the bedpan under me), 변기 빼 주세요 (Please take the bedpan away), 다 했어요 (I'm finished), 기저귀 갈아
+  주세요 (Please change my diaper).
+- **추워요·더워요** (cold / hot), with two groups inside: **추워요** (추워요, 이불 덮어 주세요, 이불 하나 더 주세요, 양말
+  신겨 주세요, 온도 올려 주세요) and **더워요** (더워요, 이불 걷어 주세요, 양말 벗겨 주세요, 선풍기 틀어 주세요, 온도
+  내려 주세요).
+
+**Editing the list (Settings → 자주 쓰는 말).** One level is shown at a time, with where you are above it
+(자주 쓰는 말 › 대소변; tap a part to go there) and **◀ 위로** to go up. Each row has ▲▼ to reorder, **고치기** (a group:
+its name; what is inside stays), **옮기기** (move it into any group, or to 맨 위, the top level; a group cannot go into
+itself), **삭제**, and for a group **열기 ▸** (tapping its name opens it too). Under the rows: **+ 말 추가**, **+ 묶음
+추가** and **+ 지금 메시지 넣기** (the message on screen), all into the level shown. At the top level **예시 묶음 넣기**
+adds the two example groups above at the end of the list if they are not there yet; it never replaces or changes
+anything. **기본 목록으로** replaces the whole tree with the starting list. 삭제 and 기본 목록으로 ask first; deleting a
+group says how many sentences go with it. The message panel's ☆ 저장 saves to 내 문장 only, so this list changes only
+when you change it here.
+
+App updates never replace a saved list: the starting list above is only for a new install or 기본 목록으로. A plain
+sentence is saved exactly as before (`{"ko":…,"en":…}`); only groups carry `"group":true` and `"children"`, so a list
+saved by an older version loads unchanged, and old backups restore. Tests check both. The hand-written English of every
+sentence inside a group is used for the translation too.
 
 ## The pain board
 
@@ -115,7 +142,24 @@ sentence), moved up or down, or removed; each shows how many days ago it was add
 staff change lines. The usual words (목 주사줄, 콧줄, 소변줄…) are plain ward words: check them with the nurses.
 그림 보이기 turns the small pictures off.
 
-**Where, in big boxes.** In helper mode, or with the group keyboard, step ① starts with regions in boxes as big as
+**Feeling first, in big boxes.** In helper mode, or with the group keyboard, the pain board (from the home box
+아프거나 불편한 곳 or from its tab) first asks what he feels, in four big boxes laid out like the group boxes: **아파요**
+(pain, red), **불편해요** (uncomfortable, purple), **저려요** (numb, tingling, blue) and **간지러워요** (itchy, amber), each
+with a picture and its English. Then come the regions and places below, and the sentence says the feeling from the
+start: "오른쪽 어깨가 저려요." / "My RIGHT shoulder feels numb and tingly.", "입이나 입술이 간지러워요." / "My mouth or lips
+itch.", "오른쪽 목 주사줄(중심정맥관) 자리가 간지러워요. 확인해 주세요." / "It itches where the central line goes in, on
+the RIGHT side of my neck. Please check it." (a body word at a line's place is said straight away like this anywhere
+on the board). The chosen feeling is shown in a thin line above the regions ("어디가 저려요? · Where is it numb?"), and
+inside a region in the middle of the side strip. **◀뒤로** steps back one level: places → regions → feelings → home;
+되돌리기 brings the message before back as anywhere. Step ② (how much) is offered as before, scored 통증 for 아파요 and
+불편한 정도 for the others. Step ③ opens on the words of the feeling with it already chosen (불편해요, 저려요,
+간지러워요 on the discomfort page; 아파요 on the pain page, where none is marked until a pain word is picked), so for
+저려요 and 간지러워요 the sentence is already complete and step ③ can be skipped. Choosing another word there changes the
+feeling with it (a pain word makes it 아파요, 저려요 makes it 저려요…), and choosing the chosen word again goes back to
+the feeling's own word, never to nothing. For a line, step ③ still shows the line's own words (당겨요, 피가 나요…). The
+usual (non-big-box) pages are unchanged.
+
+**Where, in big boxes.** After the feeling, step ① shows regions in boxes as big as
 the letter boxes, each with a body picture and its name huge: his own line (one box, so his only line is one press;
 several share a **내 관·줄** box), **머리·얼굴·목**, **가슴·배·어깨**, **팔·손**, **다리·발**, **등·허리·엉덩이**, and
 **관·줄 전체** (the full list of lines) when he has no line of his own. Every region keeps a box of its own, so with

@@ -638,6 +638,7 @@ internal fun discomfortPage(state: PainUi): Boolean =
 /** The words step ③ shows: a line's own words, the pain words, or the discomfort words. */
 internal fun painKindsShown(state: PainUi): List<Pain.Kind> = when {
     state.where is Pain.Where.AtDevice && !state.bodyKinds -> Pain.deviceKinds
-    state.discomfort -> Pain.discomfortKindsFor(state.where)
+    // After a feeling was chosen first, itchy is said with the family's word (간지러워요), as on the feelings screen.
+    state.discomfort -> Pain.discomfortKindsFor(state.where).let { l -> if (state.feeling != null) l.map { if (it.label == "가려워요") Pain.itchy else it } else l }
     else -> Pain.kinds
 }

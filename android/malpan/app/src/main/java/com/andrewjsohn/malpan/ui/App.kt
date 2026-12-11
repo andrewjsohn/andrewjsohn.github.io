@@ -32,6 +32,7 @@ import androidx.compose.material.icons.filled.Home
 import com.andrewjsohn.malpan.ui.screens.BigBoard
 import com.andrewjsohn.malpan.ui.screens.BigBoardActions
 import com.andrewjsohn.malpan.ui.screens.PainBigBoard
+import com.andrewjsohn.malpan.ui.screens.QuickCrumbs
 import com.andrewjsohn.malpan.ui.screens.homeKeys
 import com.andrewjsohn.malpan.ui.screens.painBoxKey
 import com.andrewjsohn.malpan.ui.screens.panelSplit
@@ -431,18 +432,29 @@ private fun BigTab(vm: MainViewModel, tab: Tab, access: Access, wide: Boolean) {
         Tab.QUICK -> {
             val nav = vm.quickNav
             val canTakeBack by vm.canTakeBackQuick.collectAsState()
-            BigBoard(
-                grid, boxes, shown, canBack = true, backHome = !nav.deep && !canTakeBack, canClear = hasMessage || nav.deep, access = access,
-                actions = BigBoardActions(open = vm::openQuick, back = vm::quickBack, clearAll = vm::quickClearAll),
-                modifier = m.testTag("quick-board"), signals = vm.signals, wide = wide,
-            )
+            val crumbs by vm.quickCrumbs.collectAsState()
+            val inGroup = crumbs.isNotEmpty()
+            val tablet = LocalConfiguration.current.smallestScreenWidthDp >= TABLET_DP
+            Column(m) {
+                // Inside a group, a thin line above the boxes says which.
+                if (inGroup) QuickCrumbs(crumbs, Modifier.fillMaxWidth().height(if (tablet) 32.dp else 24.dp))
+                BigBoard(
+                    grid, boxes, shown, canBack = true, backHome = !nav.deep && !canTakeBack && !inGroup,
+                    canClear = hasMessage || nav.deep || inGroup, access = access,
+                    actions = BigBoardActions(open = vm::openQuick, back = vm::quickBack, clearAll = vm::quickClearAll),
+                    modifier = Modifier.weight(1f).fillMaxWidth().testTag("quick-board"), signals = vm.signals, wide = wide,
+                )
+            }
         }
         else -> {
             val nav = vm.painNav
+            val pain by vm.pain.collectAsState()
+            // Levels: the feelings (1), the regions (2), a region's places (3 and on).
             PainBigBoard(
-                grid, nav.groups.flatten(), nav.deep, boxes, shown, canClear = hasMessage || nav.deep, access = access,
+                grid, nav.groups.flatten(), nav.depth > 2, boxes, shown, canClear = hasMessage || nav.deep, access = access,
                 actions = BigBoardActions(open = vm::openPainBox, back = vm::painBoxBack, clearAll = vm::painClearAll),
                 mirror = s.bodyMirror, modifier = m, signals = vm.signals, wide = wide,
+                feeling = pain.feeling.takeIf { nav.deep }, atStart = !nav.deep,
             )
         }
     }
@@ -672,11 +684,14 @@ private fun SettingsOverlay(vm: MainViewModel) {
             startLook = { vm.open(Overlay.LOOK) },
             clearHistory = vm::clearHistory,
             close = vm::close,
-            addQuick = vm::addQuick,
-            editQuick = vm::editQuick,
-            deleteQuick = vm::deleteQuick,
-            moveQuick = vm::moveQuick,
+            addQuick = { path, p -> vm.addQuick(p, path) },
+            addQuickGroup = { path, p -> vm.addQuickGroup(p, path) },
+            editQuick = { path, i, p -> vm.editQuick(i, p, path) },
+            deleteQuick = { path, i -> vm.deleteQuick(i, path) },
+            moveQuick = { path, i, by -> vm.moveQuick(i, by, path) },
+            moveQuickTo = vm::moveQuickTo,
             addMessageToQuick = vm::addMessageToQuick,
+            addExampleQuickGroups = vm::addExampleQuickGroups,
             resetQuick = vm::resetQuick,
             backup = { backupLauncher.launch("malpan-backup-${java.time.LocalDate.now()}.json") },
             restore = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")) },
@@ -690,7 +705,7 @@ private fun SettingsOverlay(vm: MainViewModel) {
             text = {
                 Text(
                     "지금 앱의 자주 쓰는 말, 관·줄, 내 문장과 설정이 백업 파일의 내용으로 바뀌어요. · " +
-                        "Everything in the app now is replaced by the backup: ${d.settings.quickPhrases.size} frequent phrases, " +
+                        "Everything in the app now is replaced by the backup: ${com.andrewjsohn.malpan.data.QuickTree.leaves(d.settings.quickPhrases).size} frequent phrases, " +
                         "${d.settings.painDevices.size} saved lines.",
                 )
             },

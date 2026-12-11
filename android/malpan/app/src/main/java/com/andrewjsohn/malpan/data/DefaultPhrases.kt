@@ -15,6 +15,10 @@ object DefaultPhrases {
      * 자주 쓰는 말 (frequent phrases): the first board choice on the 처음 (home) board, in big boxes. Short, the
      * everyday needs of a patient in intensive care who can't speak, in threes that belong together (with 6 boxes each
      * box holds one three). Pain is left to the pain board. The family changes this list in Settings.
+     *
+     * Two of them are groups that open into more (대소변: toilet needs; 추워요·더워요: cold or hot, and what to do about
+     * it). This list is only for a new install, or 기본 목록으로 (reset): a list the family already saved is never
+     * replaced by it.
      */
     val quick: List<Phrase> = listOf(
         Phrase("물 주세요", "Water, please."),
@@ -22,10 +26,10 @@ object DefaultPhrases {
         Phrase("가래 빼 주세요", "Please suction my phlegm."),
         Phrase("숨쉬기가 힘들어요", "It's hard to breathe."),
         Phrase("자세 바꿔 주세요", "Please change my position."),
-        Phrase("화장실 가고 싶어요", "I need to use the toilet."),
-        Phrase("추워요", "I'm cold."),
-        Phrase("더워요", "I'm hot."),
+        QuickTree.toilet,
+        QuickTree.coldHot,
         Phrase("간호사 불러 주세요", "Please call the nurse."),
+        Phrase("의사 선생님 불러 주세요", "Please call the doctor."),
         Phrase("잠깐 기다려 주세요", "Please wait a moment."),
         Phrase("다시 말해 주세요", "Please say that again."),
         Phrase("잘 모르겠어요", "I'm not sure."),

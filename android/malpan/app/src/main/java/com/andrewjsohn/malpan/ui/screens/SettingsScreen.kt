@@ -41,6 +41,9 @@ import androidx.compose.ui.unit.sp
 import com.andrewjsohn.malpan.data.KeyPreview
 import com.andrewjsohn.malpan.data.Pain
 import com.andrewjsohn.malpan.data.Phrase
+import com.andrewjsohn.malpan.data.QuickTree
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -60,12 +63,16 @@ class SettingsActions(
     val startLook: () -> Unit = {},
     val clearHistory: () -> Unit = {},
     val close: () -> Unit = {},
-    // 자주 쓰는 말 (frequent phrases).
-    val addQuick: (Phrase) -> Unit = {},
-    val editQuick: (Int, Phrase) -> Unit = { _, _ -> },
-    val deleteQuick: (Int) -> Unit = {},
-    val moveQuick: (Int, Int) -> Unit = { _, _ -> },
-    val addMessageToQuick: () -> Unit = {},
+    // 자주 쓰는 말 (frequent phrases). The first List<Int> is the group being edited (its path; [] is the top level).
+    val addQuick: (List<Int>, Phrase) -> Unit = { _, _ -> },
+    val addQuickGroup: (List<Int>, Phrase) -> Unit = { _, _ -> },
+    val editQuick: (List<Int>, Int, Phrase) -> Unit = { _, _, _ -> },
+    val deleteQuick: (List<Int>, Int) -> Unit = { _, _ -> },
+    val moveQuick: (List<Int>, Int, Int) -> Unit = { _, _, _ -> },
+    /** Item i of the list at the first path, into the group at the second (or [] for the top level). */
+    val moveQuickTo: (Int, List<Int>, List<Int>) -> Unit = { _, _, _ -> },
+    val addMessageToQuick: (List<Int>) -> Unit = {},
+    val addExampleQuickGroups: () -> Unit = {},
     val resetQuick: () -> Unit = {},
     // 백업 · Backup: save everything to a file, or bring it back from one.
     val backup: () -> Unit = {},
@@ -551,91 +558,211 @@ private fun PainDeviceSettings(devices: List<Pain.Device>, onChange: (List<Pain.
 }
 
 /**
- * 자주 쓰는 말: the family's own list, shown in big boxes from the home board in this order. Reorder, change, delete,
- * add a typed phrase, or add the message as it is now.
+ * 자주 쓰는 말: the family's own list, shown in big boxes from the home board in this order, with groups (묶음) that
+ * open into more phrases (and further groups). One level is shown at a time, with where it is above it
+ * (자주 쓰는 말 › 대소변): reorder, change, delete, open a group, move something into another group or up, add a
+ * phrase, a group or the message as it is now.
  */
+@OptIn(ExperimentalLayoutApi::class)
 @Composable
 private fun QuickPhraseSettings(phrases: List<Phrase>, message: String, actions: SettingsActions) {
     val p = LocalPalette.current
+    var openPath by remember { mutableStateOf(emptyList<Int>()) }
+    // After a delete or a move the group shown may be gone: show as far down as still exists.
+    val path = QuickTree.validPath(phrases, openPath)
+    val level = QuickTree.at(phrases, path).orEmpty()
+    val crumbs = QuickTree.groupsOn(phrases, path)
     var editing by remember { mutableStateOf<Int?>(null) }
-    var adding by remember { mutableStateOf(false) }
+    /** null: not adding; false: adding a phrase; true: adding a group. */
+    var adding by remember { mutableStateOf<Boolean?>(null) }
     // Delete and reset ask first: the list is the family's own work and one stray tap must not lose it.
     var confirmDelete by remember { mutableStateOf<Int?>(null) }
+    var moving by remember { mutableStateOf<Int?>(null) }
     var confirmReset by remember { mutableStateOf(false) }
+    fun go(to: List<Int>) { openPath = to; editing = null; adding = null }
+    val groupBg = lerp(p.bg, GROUP_TINT, if (p.dark) 0.25f else 0.14f)
+
     Text(
-        "His most-used sentences, in big boxes (자주 쓰는 말 on the home board). Keep it short: about 12–18, in the order " +
-            "you want them. With 6 boxes, each box holds three in a row, so put sentences that belong together next to each other.",
+        "His most-used sentences, in big boxes (자주 쓰는 말 on the home board). Keep each level short: about 12–18, in the " +
+            "order you want them. With 6 boxes, each box holds three in a row, so put sentences that belong together next to " +
+            "each other. A 묶음 (group) is one box that opens into its own sentences: for example 대소변 → 소변 보고 싶어요, " +
+            "변기 빼 주세요, 다 했어요. Groups can hold groups.",
         color = p.textDim, fontSize = 15.sp,
     )
+
+    // Where we are: 자주 쓰는 말 › 대소변 (each part opens that level), and ◀ 위로 to go up one.
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.bg).padding(horizontal = 10.dp, vertical = 6.dp).testTag("quick-crumbs"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        FlowRow(Modifier.weight(1f), verticalArrangement = Arrangement.Center) {
+            val names = listOf("자주 쓰는 말") + crumbs.map { it.ko }
+            names.forEachIndexed { k, name ->
+                val here = k == names.lastIndex
+                Text(
+                    name, color = if (here) p.text else p.selected, fontSize = 20.sp, fontWeight = FontWeight.Bold,
+                    modifier = Modifier.heightIn(min = 48.dp).clickable(enabled = !here) { go(path.take(k)) }.padding(vertical = 10.dp).testTag("quick-crumb-$k"),
+                )
+                if (!here) Text("  ›  ", color = p.textDim, fontSize = 20.sp, modifier = Modifier.padding(vertical = 10.dp))
+            }
+        }
+        if (path.isNotEmpty()) {
+            BigButton("◀ 위로 · Up", p.action, p.actionText, Modifier.padding(start = 8.dp).width(170.dp).heightIn(min = 56.dp).testTag("quick-up")) { go(path.dropLast(1)) }
+        }
+    }
+
     @Composable
-    fun PhraseFields(start: Phrase, done: String, onDone: (Phrase) -> Unit, onCancel: () -> Unit) {
+    fun PhraseFields(start: Phrase, group: Boolean, done: String, onDone: (Phrase) -> Unit, onCancel: () -> Unit) {
         var ko by remember(start) { mutableStateOf(start.ko) }
         var en by remember(start) { mutableStateOf(start.en) }
         OutlinedTextField(
-            value = ko, onValueChange = { ko = it }, label = { Text("한국어 · Korean") }, singleLine = true,
+            value = ko, onValueChange = { ko = it }, label = { Text(if (group) "묶음 이름 · Group name (Korean)" else "한국어 · Korean") }, singleLine = true,
             textStyle = TextStyle(fontSize = 20.sp, color = p.text), modifier = Modifier.fillMaxWidth().testTag("quick-ko"),
         )
         OutlinedTextField(
-            value = en, onValueChange = { en = it }, label = { Text("English (for staff; optional)") }, singleLine = true,
-            textStyle = TextStyle(fontSize = 18.sp, color = p.text), modifier = Modifier.fillMaxWidth(),
+            value = en, onValueChange = { en = it }, label = { Text(if (group) "English name (small, under it; optional)" else "English (for staff; optional)") }, singleLine = true,
+            textStyle = TextStyle(fontSize = 18.sp, color = p.text), modifier = Modifier.fillMaxWidth().testTag("quick-en"),
         )
         Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
             BigButton(done, p.speak, p.speakText, Modifier.weight(1f).heightIn(min = 56.dp).testTag("quick-done"), enabled = ko.isNotBlank()) { onDone(Phrase(ko.trim(), en.trim())) }
             BigButton("취소 · Cancel", p.action, p.actionText, Modifier.weight(1f).heightIn(min = 56.dp), onClick = onCancel)
         }
     }
-    phrases.forEachIndexed { i, ph ->
+
+    level.forEachIndexed { i, ph ->
         Column(
-            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.bg).padding(10.dp).testTag("quick-row-$i"),
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(if (ph.group) groupBg else p.bg).padding(10.dp).testTag("quick-row-$i"),
             verticalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             if (editing == i) {
-                PhraseFields(ph, "저장 · Save", { actions.editQuick(i, it); editing = null }) { editing = null }
-            } else Row(verticalAlignment = Alignment.CenterVertically) {
-                Column(Modifier.weight(1f)) {
-                    Text(ph.ko, color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                    if (ph.en.isNotBlank()) Text(ph.en, color = p.textDim, fontSize = 14.sp)
+                PhraseFields(ph, ph.group, "저장 · Save", { actions.editQuick(path, i, it); editing = null }) { editing = null }
+            } else BoxWithConstraints(Modifier.fillMaxWidth()) {
+                val words: @Composable (Modifier) -> Unit = { m ->
+                    Column(if (ph.group) m.clickable { go(path + i) } else m) {
+                        Text((if (ph.group) "▸ " else "") + ph.ko, color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                        if (ph.en.isNotBlank()) Text(ph.en, color = p.textDim, fontSize = 14.sp)
+                        if (ph.group) {
+                            val n = QuickTree.leafCount(ph)
+                            val g = QuickTree.groupCount(ph)
+                            Text(
+                                "묶음 · 말 ${n}개" + (if (g > 0) ", 묶음 ${g}개" else "") + " · group: $n phrase${if (n == 1) "" else "s"}" + (if (g > 0) " in $g group${if (g == 1) "" else "s"} inside" else ""),
+                                color = p.textDim, fontSize = 14.sp,
+                            )
+                        }
+                    }
                 }
-                BigButton("▲", p.key, p.keyText, Modifier.width(56.dp).heightIn(min = 52.dp), enabled = i > 0) { actions.moveQuick(i, -1); editing = null }
-                BigButton("▼", p.key, p.keyText, Modifier.padding(start = 6.dp).width(56.dp).heightIn(min = 52.dp), enabled = i < phrases.lastIndex) { actions.moveQuick(i, 1); editing = null }
-                BigButton("고치기", p.action, p.actionText, Modifier.padding(start = 6.dp).width(84.dp).heightIn(min = 52.dp)) { editing = i; adding = false }
-                BigButton("삭제", p.danger, p.dangerText, Modifier.padding(start = 6.dp).width(72.dp).heightIn(min = 52.dp).testTag("quick-delete-$i")) { confirmDelete = i; editing = null }
+                val buttons: @Composable () -> Unit = {
+                    BigButton("▲", p.key, p.keyText, Modifier.width(60.dp).heightIn(min = 56.dp).testTag("quick-up-$i"), enabled = i > 0) { actions.moveQuick(path, i, -1); editing = null }
+                    BigButton("▼", p.key, p.keyText, Modifier.width(60.dp).heightIn(min = 56.dp).testTag("quick-down-$i"), enabled = i < level.lastIndex) { actions.moveQuick(path, i, 1); editing = null }
+                    if (ph.group) BigButton("열기 ▸", p.selected, p.selectedText, Modifier.width(100.dp).heightIn(min = 56.dp).testTag("quick-open-$i")) { go(path + i) }
+                    BigButton("고치기", p.action, p.actionText, Modifier.width(92.dp).heightIn(min = 56.dp).testTag("quick-edit-$i")) { editing = i; adding = null }
+                    BigButton("옮기기", p.action, p.actionText, Modifier.width(92.dp).heightIn(min = 56.dp).testTag("quick-move-$i")) { moving = i; editing = null }
+                    BigButton("삭제", p.danger, p.dangerText, Modifier.width(80.dp).heightIn(min = 56.dp).testTag("quick-delete-$i")) { confirmDelete = i; editing = null }
+                }
+                // Wide (a tablet): words and buttons on one line. Narrower: the buttons on their own line(s) under the words.
+                if (maxWidth >= 760.dp) {
+                    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                        words(Modifier.weight(1f))
+                        buttons()
+                    }
+                } else {
+                    Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        words(Modifier.fillMaxWidth())
+                        FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) { buttons() }
+                    }
+                }
             }
         }
     }
-    if (phrases.isEmpty()) Text("비어 있어요 · The list is empty.", color = p.text, fontSize = 16.sp)
-    if (adding) {
-        PhraseFields(Phrase(""), "추가 · Add", { actions.addQuick(it); adding = false }) { adding = false }
-    } else {
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-            BigButton("+ 추가 · Add a phrase", p.key, p.keyText, Modifier.weight(1f).heightIn(min = 56.dp).testTag("quick-add")) { adding = true; editing = null }
-            BigButton(
-                "+ 지금 메시지 넣기 · Add the message" + if (message.isNotBlank()) ": \u201c${message.trim().take(20)}\u201d" else "",
-                p.key, p.keyText, Modifier.weight(1f).heightIn(min = 56.dp).testTag("quick-add-message"),
-                enabled = message.isNotBlank() && phrases.none { it.ko == message.trim() }, onClick = actions.addMessageToQuick,
-            )
+    if (level.isEmpty()) {
+        Text(
+            if (path.isEmpty()) "비어 있어요 · The list is empty." else "이 묶음은 비어 있어요 · This group is empty (it is not shown on the board until it has a phrase).",
+            color = p.text, fontSize = 16.sp,
+        )
+    }
+    val where = if (crumbs.isEmpty()) "" else " → ${crumbs.last().ko}"
+    when (adding) {
+        false -> PhraseFields(Phrase(""), false, "추가 · Add", { actions.addQuick(path, it); adding = null }) { adding = null }
+        true -> PhraseFields(Phrase(""), true, "묶음 만들기 · Create group", { actions.addQuickGroup(path, it); adding = null }) { adding = null }
+        null -> {
+            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                BigButton("+ 말 추가 · Add a phrase$where", p.key, p.keyText, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("quick-add")) { adding = false; editing = null }
+                BigButton("+ 묶음 추가 · Add a group$where", p.key, p.keyText, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("quick-add-group")) { adding = true; editing = null }
+                BigButton(
+                    "+ 지금 메시지 넣기 · Add the message" + (if (message.isNotBlank()) ": \u201c${message.trim().take(20)}\u201d" else "") + where,
+                    p.key, p.keyText, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("quick-add-message"),
+                    enabled = message.isNotBlank() && level.none { !it.group && it.ko == message.trim() },
+                ) { actions.addMessageToQuick(path) }
+            }
         }
     }
-    BigButton("기본 목록으로 · Reset to the default list", p.action, p.actionText, Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("quick-reset")) { confirmReset = true; editing = null; adding = false }
+    if (path.isEmpty()) {
+        val missing = QuickTree.examples.filter { e -> phrases.none { it.group && it.ko == e.ko } }
+        BigButton(
+            if (missing.isEmpty()) "예시 묶음 있음 · Example groups are in the list"
+            else "예시 묶음 넣기 · Add example groups (${missing.joinToString(", ") { it.ko }})",
+            p.key, p.keyText, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("quick-examples"), enabled = missing.isNotEmpty(),
+            onClick = actions.addExampleQuickGroups,
+        )
+        Text("Adds them at the end; nothing in your list is changed. Edit or delete them like anything else.", color = p.textDim, fontSize = 14.sp)
+    }
+    BigButton("기본 목록으로 · Reset the whole list to the default", p.action, p.actionText, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("quick-reset")) { confirmReset = true; editing = null; adding = null }
     Text(
         "The ☆ 저장 button beside the message saves to 내 문장 only; use + 지금 메시지 넣기 above to put the message here.",
         color = p.textDim, fontSize = 14.sp,
     )
     confirmDelete?.let { i ->
-        val ph = phrases.getOrNull(i)
+        val ph = level.getOrNull(i)
         if (ph != null) AlertDialog(
             onDismissRequest = { confirmDelete = null },
-            title = { Text("이 말을 지울까요? · Delete this phrase?") },
-            text = { Text("\u201c${ph.ko}\u201d", fontSize = 20.sp) },
-            confirmButton = { TextButton(onClick = { actions.deleteQuick(i); confirmDelete = null }, Modifier.testTag("quick-delete-ok")) { Text("지우기 · Delete", fontSize = 18.sp) } },
+            title = { Text(if (ph.group) "이 묶음을 지울까요? · Delete this group?" else "이 말을 지울까요? · Delete this phrase?") },
+            text = {
+                if (ph.group) {
+                    val n = QuickTree.leafCount(ph)
+                    val g = QuickTree.groupCount(ph)
+                    Text(
+                        "“${ph.ko}” 묶음과 그 안의 말 ${n}개" + (if (g > 0) "(묶음 ${g}개 포함)" else "") + "가 모두 지워져요. · " +
+                            "The group and the $n phrase${if (n == 1) "" else "s"} inside it will be deleted.",
+                        fontSize = 18.sp, modifier = Modifier.testTag("quick-delete-text"),
+                    )
+                } else Text("“${ph.ko}”", fontSize = 20.sp)
+            },
+            confirmButton = { TextButton(onClick = { actions.deleteQuick(path, i); confirmDelete = null }, Modifier.testTag("quick-delete-ok")) { Text("지우기 · Delete", fontSize = 18.sp) } },
             dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("취소 · Cancel", fontSize = 18.sp) } },
         )
+    }
+    moving?.let { i ->
+        val ph = level.getOrNull(i)
+        if (ph != null) {
+            val self = path + i
+            // Anywhere but where it is now, and (for a group) not into itself.
+            val dests = (listOf(emptyList<Int>() to "맨 위 · Top level") + QuickTree.allGroups(phrases).map { (gp, _) ->
+                gp to QuickTree.groupsOn(phrases, gp).joinToString(" › ") { it.ko }
+            }).filter { (gp, _) -> gp != path && !(gp.size >= self.size && gp.subList(0, self.size) == self) }
+            AlertDialog(
+                onDismissRequest = { moving = null },
+                title = { Text("“${ph.ko}” 어디로 옮길까요? · Move to…") },
+                text = {
+                    Column(Modifier.heightIn(max = 460.dp).verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                        if (dests.isEmpty()) Text("옮길 곳이 없어요. 먼저 묶음을 만드세요. · Nowhere to move it: add a group first.", fontSize = 17.sp)
+                        dests.forEach { (gp, name) ->
+                            BigButton(
+                                if (gp.isEmpty()) name else "▸ $name", if (gp.isEmpty()) p.key else groupBg, p.keyText,
+                                Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("quick-move-to-" + gp.joinToString(".").ifEmpty { "top" }),
+                            ) { actions.moveQuickTo(i, path, gp); moving = null }
+                        }
+                    }
+                },
+                confirmButton = {},
+                dismissButton = { TextButton(onClick = { moving = null }) { Text("취소 · Cancel", fontSize = 18.sp) } },
+            )
+        }
     }
     if (confirmReset) AlertDialog(
         onDismissRequest = { confirmReset = false },
         title = { Text("기본 목록으로 바꿀까요? · Reset the list?") },
-        text = { Text("지금 목록은 지워져요. · Your own list (added, changed and reordered phrases) will be replaced by the default list.") },
-        confirmButton = { TextButton(onClick = { actions.resetQuick(); confirmReset = false }, Modifier.testTag("quick-reset-ok")) { Text("바꾸기 · Reset", fontSize = 18.sp) } },
+        text = { Text("지금 목록은 묶음까지 모두 지워져요. · Your own list (everything added, changed and reordered, groups included) will be replaced by the default list.") },
+        confirmButton = { TextButton(onClick = { actions.resetQuick(); confirmReset = false; go(emptyList()) }, Modifier.testTag("quick-reset-ok")) { Text("바꾸기 · Reset", fontSize = 18.sp) } },
         dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("취소 · Cancel", fontSize = 18.sp) } },
     )
 }

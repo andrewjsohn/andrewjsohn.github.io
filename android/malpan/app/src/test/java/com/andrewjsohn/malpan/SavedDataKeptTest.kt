@@ -10,6 +10,11 @@ import com.andrewjsohn.malpan.data.Pain.Device
 import com.andrewjsohn.malpan.data.Pain.DeviceKind
 import com.andrewjsohn.malpan.data.Pain.Side
 import com.andrewjsohn.malpan.data.Phrase
+import com.andrewjsohn.malpan.data.QuickTree
+import kotlinx.serialization.json.jsonArray
+import kotlinx.serialization.json.jsonObject
+import kotlinx.serialization.json.jsonPrimitive
+import org.junit.Assert.assertTrue
 import com.andrewjsohn.malpan.data.Store
 import com.andrewjsohn.malpan.ui.MainViewModel
 import com.andrewjsohn.malpan.ui.Tab
@@ -125,6 +130,47 @@ class SavedDataKeptTest {
         val again = vm(this)
         advanceUntilIdle()
         check(again)
+    }
+
+    /** Her plain list is saved exactly as before: each phrase only {"ko","en"}, nothing added. */
+    @Test fun herListIsSavedInTheSameFormat() = runTest(dispatcher) {
+        file.writeText(oldFile())
+        val v = vm(this)
+        advanceUntilIdle()
+        v.updateSettings { it.copy(dark = true) }
+        advanceUntilIdle()
+        val saved = kotlinx.serialization.json.Json.parseToJsonElement(file.readText()).jsonObject["settings"]!!.jsonObject["quickPhrases"]!!.jsonArray
+        assertEquals(custom.size, saved.size)
+        for ((i, e) in saved.withIndex()) {
+            assertEquals(setOf("ko", "en"), e.jsonObject.keys)
+            assertEquals(custom[i].ko, e.jsonObject["ko"]!!.jsonPrimitive.content)
+        }
+        check(v)
+    }
+
+    /** Groups added to her list (examples, her own, inside them): her phrases stay, in her order, and it all reloads. */
+    @Test fun groupsAddedToHerListRoundTrip() = runTest(dispatcher) {
+        file.writeText(oldFile())
+        val v = vm(this)
+        advanceUntilIdle()
+        v.addExampleQuickGroups()
+        v.addQuickGroup(Phrase("아내", "wife"))
+        val wife = v.settings.quickPhrases.indexOfFirst { it.ko == "아내" }
+        v.addQuick(Phrase("아내 불러 주세요 지금", "Call my wife now."), listOf(wife))
+        v.addQuickGroup(Phrase("밤", "night"), listOf(wife))
+        advanceUntilIdle()
+        val tree = v.settings.quickPhrases
+        assertEquals(custom, tree.take(custom.size))
+        assertEquals(QuickTree.examples, tree.subList(custom.size, custom.size + 2))
+        assertEquals(listOf(Phrase("아내 불러 주세요 지금", "Call my wife now."), Phrase("밤", "night", group = true)), tree.last().children)
+        // An empty group stays a group after saving and loading.
+        val again = vm(this)
+        advanceUntilIdle()
+        assertEquals(tree, again.settings.quickPhrases)
+        assertTrue(again.settings.quickPhrases.last().children.last().group)
+        // The board shows her phrases first, in her order, then the groups (the empty one too is reachable once it has something).
+        assertEquals(custom.map { it.ko } + listOf("대소변", "추워요·더워요", "아내"), again.quickNav.items.map { it.label })
+        assertEquals(lines, again.settings.painDevices)
     }
 
     @Test fun fileWrittenByThisStoreRoundTrips() = runTest(dispatcher) {

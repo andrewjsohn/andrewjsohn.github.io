@@ -281,6 +281,9 @@ class LookNav(boxes: Int, private val even: Boolean = false) {
     /** True when a group has been opened (so "back" goes somewhere). */
     val deep: Boolean get() = stack.size > 1
 
+    /** How many levels are open: 1 at the top, 2 after one group (or [enter]) and so on. */
+    val depth: Int get() = stack.size
+
     /** Sets the page's items (for example when the suggested words change) and goes back to the top. */
     fun show(page: LookPage, suggestions: List<String>) {
         this.page = page

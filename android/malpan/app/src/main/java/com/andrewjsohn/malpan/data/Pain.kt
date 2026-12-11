@@ -194,7 +194,46 @@ object Pain {
         val enOne: String? = null,
         val enMany: String? = null,
         val problem: Boolean = false,
+        /** Plain 아파요 with nothing more said (the 아파요 feeling, before a pain word is chosen). */
+        val general: Boolean = false,
     )
+
+    /** Just "it hurts": the 아파요 feeling's word, said in the opening sentence and not again. */
+    val painGeneral = Kind("아파요", "It hurts.", "아파요", general = true)
+
+    /** The family's word for itchy (간지럽다), used in the feeling-first flow in place of 가려워요. */
+    val itchy = Kind("간지러워요", "It itches.", "간지러워요", true, "간지러워요", "itches", "itch")
+
+    /**
+     * What he feels, chosen first in the big-box pain flow (before where): 아파요, 불편해요, 저려요, 간지러워요. The
+     * sentence then says it from the start ("오른쪽 어깨가 저려요."). [kind] is the word it stands for.
+     */
+    enum class Feeling(val ko: String, val en: String, val askKo: String, val askEn: String) {
+        PAIN("아파요", "it hurts", "어디가 아파요?", "Where does it hurt?"),
+        DISCOMFORT("불편해요", "uncomfortable", "어디가 불편해요?", "Where is it uncomfortable?"),
+        NUMB("저려요", "numb, tingling", "어디가 저려요?", "Where is it numb?"),
+        ITCHY("간지러워요", "itchy", "어디가 간지러워요?", "Where does it itch?"),
+        ;
+
+        val kind: Kind get() = when (this) {
+            PAIN -> painGeneral
+            DISCOMFORT -> discomfortKinds.first { it.label == "불편해요" }
+            NUMB -> discomfortKinds.first { it.label == "저려요" }
+            ITCHY -> itchy
+        }
+
+        companion object {
+            /** The feeling a word belongs to (null: a tube or line's own word, which says nothing about it). */
+            fun of(k: Kind?): Feeling? = when {
+                k == null || k.problem -> null
+                k.general || !k.discomfort -> PAIN
+                k.label == "저려요" -> NUMB
+                k.label == "간지러워요" || k.label == "가려워요" -> ITCHY
+                k.say != null -> DISCOMFORT
+                else -> null
+            }
+        }
+    }
 
     val kinds: List<Kind> = listOf(
         Kind("찌르는 듯이 아파요", "It's a stabbing pain.", "찌르듯이"),
@@ -221,11 +260,11 @@ object Pain {
 
     /**
      * The discomfort words step ③ offers for this place: lying in one position (누운 자세) gets only the words that
-     * make sense without saying where (not swollen, cold or hot).
+     * make sense without saying where (not swollen, cold or hot; itchy stays, so the 간지러워요 feeling is always shown).
      */
     fun discomfortKindsFor(where: Where?): List<Kind> =
         if (where is Where.Body && where.place.spot == Spot.REPOSITION) {
-            discomfortKinds.filter { it.label in setOf("불편해요", "저려요", "뻐근해요", "답답해요") }
+            discomfortKinds.filter { it.label in setOf("불편해요", "가려워요", "저려요", "뻐근해요", "답답해요") }
         } else discomfortKinds
 
     /** What a tube, line, sticker or cuff feels like (bleeding, leaking and coming out are [Kind.problem]s). */
@@ -335,10 +374,19 @@ object Pain {
             null -> {}
             is Where.Body -> {
                 val place = where.place
-                if (place.spot == Spot.REPOSITION) {
+                // A felt word other than 불편해요 (저려요, 간지러워요, 뻐근해요…) is said straight away, once:
+                // "이렇게 누워 있으니 저려요." / "Lying like this, it feels numb and tingly."
+                val feltLying = kind?.takeIf { it.discomfort && it.say != null && it.say != "불편해요" }
+                if (place.spot == Spot.REPOSITION && feltLying != null) {
+                    ko += "이렇게 누워 있으니 ${feltLying.say}."
+                    en += "Lying like this, it ${feltLying.enOne}."
+                    kindSaid = true
+                    closingKo = "자세를 바꿔 주세요."
+                    closingEn = "Please change my position."
+                } else if (place.spot == Spot.REPOSITION) {
                     ko += "누운 자세가 ${when { pain -> "아파요"; discomfort -> "불편해요"; else -> "아프거나 불편해요" }}."
                     en += "Lying like this ${when { pain -> "hurts"; discomfort -> "is uncomfortable"; else -> "hurts or is uncomfortable" }}."
-                    kindSaid = discomfort && kind?.say == "불편해요"
+                    kindSaid = (discomfort && kind?.say == "불편해요") || kind?.general == true
                     closingKo = "자세를 바꿔 주세요."
                     closingEn = "Please change my position."
                 } else {
@@ -359,6 +407,7 @@ object Pain {
                             discomfort -> if (many) "feel uncomfortable." else "feels uncomfortable."
                             else -> if (many) "hurt or are uncomfortable." else "hurts or is uncomfortable."
                         }
+                        kindSaid = kind?.general == true
                     }
                 }
             }
@@ -372,10 +421,19 @@ object Pain {
                     en += t.en
                     kindSaid = true
                 } else {
-                    ko += "${d.ko}$formal 자리가 ${when { pain -> "아파요"; discomfort -> "불편해요"; else -> "아프거나 불편해요" }}."
-                    en += when { pain -> "It hurts "; discomfort -> "It's uncomfortable "; else -> "It hurts or is uncomfortable " } +
-                        k.enWhere + (if (d.side != null) ", ${sideText(k.spot.enOn, d.side)}" else "") + "."
-                    kindSaid = discomfort && kind?.say == "불편해요"
+                    val on = if (d.side != null) ", ${sideText(k.spot.enOn, d.side)}" else ""
+                    // A body feeling (가려워요, 저려요…) at a line's place is said straight away: "…자리가 간지러워요."
+                    val felt = kind?.takeIf { it.discomfort && it.say != null && it.say != "불편해요" }
+                    if (felt != null) {
+                        val words = feltEn(felt, k.spot) ?: (felt.enOne to felt.enMany)
+                        ko += "${d.ko}$formal 자리가 ${felt.say}."
+                        en += "It ${words.first} ${k.enWhere}$on."
+                        kindSaid = true
+                    } else {
+                        ko += "${d.ko}$formal 자리가 ${when { pain -> "아파요"; discomfort -> "불편해요"; else -> "아프거나 불편해요" }}."
+                        en += when { pain -> "It hurts "; discomfort -> "It's uncomfortable "; else -> "It hurts or is uncomfortable " } + k.enWhere + on + "."
+                        kindSaid = (discomfort && kind?.say == "불편해요") || kind?.general == true
+                    }
                 }
                 closingKo = "확인해 주세요."
                 closingEn = "Please check it."

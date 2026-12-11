@@ -14,6 +14,7 @@ import com.andrewjsohn.malpan.data.MlKitTranslator
 import com.andrewjsohn.malpan.data.Pain
 import com.andrewjsohn.malpan.data.Phrase
 import com.andrewjsohn.malpan.data.Predictor
+import com.andrewjsohn.malpan.data.QuickTree
 import com.andrewjsohn.malpan.data.Settings
 import com.andrewjsohn.malpan.data.Store
 import com.andrewjsohn.malpan.data.Stroke
@@ -77,6 +78,11 @@ data class PainUi(
     val discomfort: Boolean = false,
     /** The chosen line was just saved as one of his own (the read-back says so, and where to remove it). */
     val justSaved: Boolean = false,
+    /**
+     * Big-box flow: what he feels, chosen before where (null: not chosen yet, or the usual pages). The sentence says it
+     * from the start, and step ③ opens on its words.
+     */
+    val feeling: Pain.Feeling? = null,
 )
 
 data class InkUi(val candidates: List<String> = emptyList(), val reading: Boolean = false)
@@ -203,11 +209,26 @@ class MainViewModel(
         it.show(LookPage.CONSONANTS, emptyList())
     }
 
-    /** The 자주 쓰는 말 (frequent phrases) board: the family's list split evenly into the big boxes, narrowed box by box. */
+    /**
+     * The 자주 쓰는 말 (frequent phrases) board: the family's list split evenly into the big boxes, narrowed box by box.
+     * A group opens into its own list ([quickCrumbs] says which).
+     */
     val quickNav = LookNav(settings.groupBoxes, even = true).also { it.showItems(quickItems(settings.quickPhrases)) }
 
-    /** The pain board's "where" in big boxes ([Settings.painBig]): regions, then their places. */
-    val painNav = LookNav(settings.groupBoxes, even = true).also { it.showItems(painRegions(settings)) }
+    /** One group opened on the frequent-phrases board, and the board as it was just before (◀뒤로 goes back to it). */
+    private class QuickLevel(val group: Phrase, val before: LookNav.Snapshot)
+    private var quickTrail: List<QuickLevel> = emptyList()
+        set(v) { field = v; _quickCrumbs.value = v.map { it.group } }
+    private val _quickCrumbs = MutableStateFlow<List<Phrase>>(emptyList())
+
+    /** The groups opened on the frequent-phrases board, from the top (empty at the top level). */
+    val quickCrumbs: StateFlow<List<Phrase>> = _quickCrumbs.asStateFlow()
+
+    /**
+     * The pain board in big boxes ([Settings.painBig]): first what he feels (아파요, 불편해요, 저려요, 간지러워요), then
+     * the regions, then their places.
+     */
+    val painNav = LookNav(settings.groupBoxes, even = true).also { it.showItems(PainBig.feelings()) }
 
     /** Hand-written English for the message, when it came from a phrase or the pain screen. */
     private var knownEnglish: Pair<String, String>? = null
@@ -402,79 +423,127 @@ class MainViewModel(
     /** A box on the 처음 board was chosen: each opens its board at the top. */
     fun chooseHome(c: HomeChoice) {
         when (c) {
-            HomeChoice.PHRASES -> { quickNav.top(); quickPick = null; setTab(Tab.QUICK) }
+            HomeChoice.PHRASES -> { quickTop(); quickPick = null; setTab(Tab.QUICK) }
             HomeChoice.SPELL -> { if (groupNav.deep) groupNav.top(); setTab(Tab.LETTERS) }
-            HomeChoice.PAIN -> {
-                _pain.update { it.copy(step = 0, page = PainPage.FRONT, pickDevice = null) }
-                painNav.top()
-                setTab(Tab.PAIN)
-            }
+            HomeChoice.PAIN -> { painStart(); setTab(Tab.PAIN) }
         }
+    }
+
+    /** The pain board from its start: in big boxes, the feelings screen. */
+    private fun painStart() {
+        _pain.update { it.copy(step = 0, page = PainPage.FRONT, pickDevice = null, feeling = null) }
+        painNav.top()
     }
 
     /** The 처음 board's 전체 지우기: clears the message (undo brings it back). */
     fun homeClearAll() = clear()
 
-    private class QuickPick(val before: LookNav.Snapshot, val typed: Boolean, val after: Message)
+    private class QuickPick(val before: LookNav.Snapshot, val trail: List<QuickLevel>, val typed: Boolean, val after: Message)
     private var quickPick: QuickPick? = null
         set(v) { field = v; _canTakeBackQuick.value = v != null }
     private val _canTakeBackQuick = MutableStateFlow(false)
     val canTakeBackQuick: StateFlow<Boolean> = _canTakeBackQuick.asStateFlow()
 
-    /** Frequent phrases: opens box [z]; a box with one phrase makes it the message, and the board goes to its top. */
+    /**
+     * Frequent phrases: opens box [z]. A box with one group opens the group (its own list, split evenly into the boxes
+     * again); a box with one phrase makes it the message, and the board goes back to its very top.
+     */
     fun openQuick(z: Int) {
         val before = quickNav.snapshot()
         val item = quickNav.open(z) ?: return
         val p = item.data as? Phrase ?: return
+        if (p.group) {
+            quickTrail = quickTrail + QuickLevel(p, before)
+            quickNav.showItems(quickItems(p.children, item.id + "."))
+            return
+        }
         val m = _message.value
+        val trail = quickTrail
         choosePhrase(p)
-        quickNav.top()
+        quickTop()
         // Picking the phrase that is already the message changes nothing, so ◀뒤로 must not undo an earlier edit.
-        quickPick = QuickPick(before, _message.value !== m, _message.value)
+        quickPick = QuickPick(before, trail, _message.value !== m, _message.value)
     }
 
-    /** Frequent phrases' ◀뒤로: up a level; right after a pick, takes it back; at the top, home. */
+    /**
+     * Frequent phrases' ◀뒤로, one step at a time: out of a narrowed box; out of a group (to the board as it was when the
+     * group was chosen); right after a pick, takes it back (the boxes as they were just before it); at the top, home.
+     */
     fun quickBack() {
         if (quickNav.back()) return
+        quickTrail.lastOrNull()?.let { level ->
+            quickTrail = quickTrail.dropLast(1)
+            quickNav.restore(level.before)
+            return
+        }
         val pick = quickPick ?: return goHome()
         quickPick = null
         if (pick.typed && _message.value === pick.after) undo()
+        quickTrail = pick.trail
         quickNav.restore(pick.before)
     }
 
     fun quickClearAll() {
         clear()
         quickPick = null
-        quickNav.top()
+        quickTop()
     }
 
-    // The family's list of frequent phrases (Settings).
-    fun addQuick(p: Phrase) {
+    /** The frequent phrases from the very top (out of every group). */
+    private fun quickTop() {
+        quickTrail = emptyList()
+        quickNav.showItems(quickItems(settings.quickPhrases))
+    }
+
+    // The family's list of frequent phrases (Settings). [path] is the group being edited ([] the top level; see QuickTree).
+
+    private fun updateQuick(path: List<Int>, f: (List<Phrase>) -> List<Phrase>) =
+        updateSettings { s -> s.copy(quickPhrases = QuickTree.update(s.quickPhrases, path, f)) }
+
+    /** Adds a phrase at the end of the list at [path] (not if the same phrase is already there). */
+    fun addQuick(p: Phrase, path: List<Int> = emptyList()) {
         val ko = p.ko.trim()
         if (ko.isEmpty()) return
-        updateSettings { s -> if (s.quickPhrases.any { it.ko == ko }) s else s.copy(quickPhrases = s.quickPhrases + p.copy(ko = ko, en = p.en.trim())) }
+        updateQuick(path) { l -> if (l.any { !it.group && it.ko == ko }) l else l + Phrase(ko, p.en.trim()) }
     }
 
-    fun editQuick(i: Int, p: Phrase) = updateSettings { s ->
-        if (i !in s.quickPhrases.indices || p.ko.isBlank()) s
-        else s.copy(quickPhrases = s.quickPhrases.toMutableList().also { it[i] = p.copy(ko = p.ko.trim(), en = p.en.trim()) })
+    /** Adds a new, empty group named [p] at the end of the list at [path] (not if a group of that name is there). */
+    fun addQuickGroup(p: Phrase, path: List<Int> = emptyList()) {
+        val ko = p.ko.trim()
+        if (ko.isEmpty()) return
+        updateQuick(path) { l -> if (l.any { it.group && it.ko == ko }) l else l + Phrase(ko, p.en.trim(), group = true) }
     }
 
-    fun deleteQuick(i: Int) = updateSettings { s -> s.copy(quickPhrases = s.quickPhrases.filterIndexed { j, _ -> j != i }) }
+    /** Changes the words of item [i] (a group keeps what is in it: only its name changes). */
+    fun editQuick(i: Int, p: Phrase, path: List<Int> = emptyList()) {
+        if (p.ko.isBlank()) return
+        updateQuick(path) { l ->
+            if (i !in l.indices) l else l.toMutableList().also { it[i] = it[i].copy(ko = p.ko.trim(), en = p.en.trim()) }
+        }
+    }
 
-    fun moveQuick(i: Int, by: Int) = updateSettings { s ->
-        val l = s.quickPhrases.toMutableList()
+    /** Deletes item [i] (a group with everything in it). */
+    fun deleteQuick(i: Int, path: List<Int> = emptyList()) = updateQuick(path) { l -> l.filterIndexed { j, _ -> j != i } }
+
+    fun moveQuick(i: Int, by: Int, path: List<Int> = emptyList()) = updateQuick(path) { l ->
         val j = i + by
-        if (i !in l.indices || j !in l.indices) s else s.copy(quickPhrases = l.apply { add(j, removeAt(i)) })
+        if (i !in l.indices || j !in l.indices) l else l.toMutableList().apply { add(j, removeAt(i)) }
     }
+
+    /** Moves item [i] of the list at [path] into the group at [to] (at its end), or to the top level ([to] = []). */
+    fun moveQuickTo(i: Int, path: List<Int>, to: List<Int>) =
+        updateSettings { s -> s.copy(quickPhrases = QuickTree.move(s.quickPhrases, path, i, to)) }
+
+    /** Adds the example groups (대소변, 추워요·더워요) at the end of the top level; never replaces anything. */
+    fun addExampleQuickGroups() = updateSettings { s -> s.copy(quickPhrases = QuickTree.withExamples(s.quickPhrases)) }
 
     fun resetQuick() = updateSettings { it.copy(quickPhrases = DefaultPhrases.quick) }
 
-    /** Adds the message as it is now to the frequent phrases (with its English, if translated). */
-    fun addMessageToQuick() {
+    /** Adds the message as it is now to the frequent phrases at [path] (with its English, if translated). */
+    fun addMessageToQuick(path: List<Int> = emptyList()) {
         val ko = _message.value.display.trim()
         if (ko.isEmpty()) return
-        addQuick(Phrase(ko, currentEnglish()))
+        addQuick(Phrase(ko, currentEnglish()), path)
     }
 
     private fun currentEnglish(): String =
@@ -482,10 +551,23 @@ class MainViewModel(
 
     // ---------------------------------------------------------------- pain "where" in big boxes
 
-    /** Pain, big boxes: opens box [z]. A region opens into its places; a place goes on to how much. */
+    /**
+     * Pain, big boxes: opens box [z]. A feeling opens the regions (and the sentence will say it); a region opens into
+     * its places; a place goes on to how much.
+     */
     fun openPainBox(z: Int) {
         val item = painNav.open(z) ?: return
         when (val b = item.data) {
+            is PainBig.Box.Feeling -> {
+                // A new report: what he feels now, nowhere yet.
+                _pain.update {
+                    it.copy(
+                        feeling = b.feeling, kind = b.feeling.kind, where = null, level = null, step = 0, pickDevice = null,
+                        bodyKinds = false, discomfort = b.feeling != Pain.Feeling.PAIN, justSaved = false,
+                    )
+                }
+                painNav.enter(painRegions(settings))
+            }
             is PainBig.Box.Region -> painNav.enter(b.children)
             is PainBig.Box.Place -> painWhere(b.where, toggle = false)
             PainBig.Box.AllLines -> painPage(PainPage.DEVICES)
@@ -493,8 +575,11 @@ class MainViewModel(
         }
     }
 
-    /** Pain, big boxes: ◀뒤로 goes up a level; at the top, home. */
-    fun painBoxBack() { if (!painNav.back()) goHome() }
+    /** Pain, big boxes: ◀뒤로 goes up a level (places, regions, the feelings); at the top, home. */
+    fun painBoxBack() {
+        if (!painNav.back()) return goHome()
+        if (!painNav.deep) _pain.update { it.copy(feeling = null) }
+    }
 
     /** Pain, big boxes: 전체 지우기 empties the message and starts the pain board again. */
     fun painClearAll() {
@@ -677,7 +762,8 @@ class MainViewModel(
 
     private fun refreshPhraseIndex() {
         // Hand-written English comes from the phrase boards only, never from history.
-        translator.setPhrases(_data.value.categories.flatMap { it.phrases } + settings.quickPhrases)
+        // The frequent phrases' sentences inside groups count too (the groups' own names are not sentences).
+        translator.setPhrases(_data.value.categories.flatMap { it.phrases } + QuickTree.leaves(settings.quickPhrases))
         refreshPredictor()
     }
 
@@ -708,10 +794,12 @@ class MainViewModel(
             if (toggle && Pain.same(it.where, w)) it.copy(where = null, step = 0, justSaved = false)
             else {
                 val bodyKinds = w is Pain.Where.AtDevice && it.bodyKinds
-                val kinds = if (w is Pain.Where.AtDevice && !bodyKinds) Pain.deviceKinds else Pain.kinds + Pain.discomfortKindsFor(w)
-                val kind = it.kind?.takeIf { k -> k in kinds }
+                val kinds = if (w is Pain.Where.AtDevice && !bodyKinds) Pain.deviceKinds
+                else Pain.kinds + Pain.discomfortKindsFor(w) + Pain.itchy + Pain.painGeneral
+                // With a feeling chosen first, a word that doesn't fit the new place gives way to the feeling's own.
+                val kind = it.kind?.takeIf { k -> k in kinds } ?: it.feeling?.kind
                 // Step ③ opens on the page that shows the kept word (the pain words when there is none).
-                val discomfort = kind != null && kind in Pain.discomfortKinds
+                val discomfort = kind != null && (kind in Pain.discomfortKinds || kind == Pain.itchy)
                 it.copy(where = w, step = 1, pickDevice = null, kind = kind, bodyKinds = bodyKinds, discomfort = discomfort, justSaved = false)
             }
         }
@@ -789,7 +877,19 @@ class MainViewModel(
     fun painDiscomfort(on: Boolean) = _pain.update { it.copy(discomfort = on) }
 
     fun painLevel(l: Int) { _pain.update { it.copy(level = if (it.level == l) null else l, step = 2) }; painMessage() }
-    fun painKind(k: Pain.Kind) { _pain.update { it.copy(kind = if (it.kind == k) null else k) }; painMessage() }
+    /**
+     * Step ③: a word chosen (again: taken back). With a feeling chosen first, the feeling follows the word (저려요 →
+     * 저려요, a pain word → 아파요), and taking a word back leaves the feeling's own word, never nothing.
+     */
+    fun painKind(k: Pain.Kind) {
+        _pain.update {
+            val feeling = it.feeling
+            if (feeling == null) return@update it.copy(kind = if (it.kind == k) null else k)
+            val kind = if (it.kind == k) feeling.kind else k
+            it.copy(kind = kind, feeling = Pain.Feeling.of(kind) ?: feeling)
+        }
+        painMessage()
+    }
     fun painReset() { _pain.value = PainUi(); painNav.top(); painMessage() }
 
     // His own tubes and lines.
@@ -863,7 +963,11 @@ class MainViewModel(
 
     // ---------------------------------------------------------------- navigation, settings, packs
 
-    fun setTab(t: Tab) { _tab.value = t; lastKey = null }
+    fun setTab(t: Tab) {
+        // The pain board in big boxes always starts with what he feels, however it is reached.
+        if (t == Tab.PAIN && _tab.value != Tab.PAIN && settings.painBig) painStart()
+        _tab.value = t; lastKey = null
+    }
     fun open(o: Overlay) { commitTyping(); _overlay.value = o }
     fun close() { _overlay.value = Overlay.NONE }
 
@@ -879,13 +983,17 @@ class MainViewModel(
         groupNav.setExtras(settings.groupAskSpeak, settings.groupAskSpeak)
         quickNav.resize(settings.groupBoxes)
         painNav.resize(settings.groupBoxes)
-        if (before.quickPhrases != settings.quickPhrases) {
-            quickNav.showItems(quickItems(settings.quickPhrases))
+        if (before.quickPhrases != settings.quickPhrases || before.groupBoxes != settings.groupBoxes) {
+            // Saved board states (a group's way back, a pick's undo) were split for the old list or box count:
+            // start again from the top so ◀뒤로 never brings back a split that doesn't fit.
+            quickTop()
             quickPick = null
-            refreshPhraseIndex()
+            if (before.quickPhrases != settings.quickPhrases) refreshPhraseIndex()
         }
         if (before.painDevices != settings.painDevices || before.bodyMirror != settings.bodyMirror || before.groupBoxes != settings.groupBoxes) {
-            painNav.showItems(painRegions(settings))
+            // The regions are made again; a feeling already chosen stays chosen (back at the top of the regions).
+            painNav.showItems(PainBig.feelings())
+            if (_pain.value.feeling != null) painNav.enter(painRegions(settings))
         }
         if (before.staffLanguage != settings.staffLanguage) {
             _listen.update { it.copy(language = settings.staffLanguage) }
@@ -960,9 +1068,15 @@ class MainViewModel(
     companion object {
         const val RECENT = "recent"
 
-        /** The frequent phrases as board items, in their order. */
-        fun quickItems(phrases: List<Phrase>): List<LookItem> =
-            phrases.mapIndexed { i, p -> LookItem("q$i", p.ko, p.en, LookItem.Kind.PHRASE, 1f, data = p) }
+        /**
+         * The frequent phrases as board items, in their order: sentences and groups (a group's item stands for the
+         * group, [LookItem.data] being its [Phrase]). A group with nothing to say in it is left off the board. Ids
+         * follow the place in the list ("q3", and "q3.1" inside group q3).
+         */
+        fun quickItems(phrases: List<Phrase>, prefix: String = "q"): List<LookItem> =
+            phrases.mapIndexedNotNull { i, p ->
+                if (!QuickTree.hasLeaves(p)) null else LookItem("$prefix$i", p.ko, p.en, LookItem.Kind.PHRASE, 1f, data = p)
+            }
 
         private fun painRegions(s: Settings) = PainBig.regions(s.painDevices, s.bodyMirror, s.groupBoxes)
     }

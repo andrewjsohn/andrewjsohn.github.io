@@ -1,5 +1,6 @@
 package com.andrewjsohn.malpan.ui.components
 
+import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -15,6 +16,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
@@ -146,7 +148,7 @@ private fun PhraseLines(items: List<LookItem>, color: (LookItem) -> Color, dim: 
  * largest at which every one of them fits its line on at most two lines.
  */
 @Composable
-fun SameSizeLines(labels: List<String>, color: Color, modifier: Modifier = Modifier) {
+fun SameSizeLines(labels: List<String>, color: Color, modifier: Modifier = Modifier, marked: Set<Int> = emptySet(), markColor: Color = Color.Transparent) {
     val style = TextStyle(
         color = color, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, lineHeight = 1.08.em,
         platformStyle = PlatformTextStyle(includeFontPadding = false),
@@ -175,9 +177,12 @@ fun SameSizeLines(labels: List<String>, color: Color, modifier: Modifier = Modif
             labels.forEachIndexed { i, l ->
                 // A thin rule between lines (no frames: the box's own edge must stay the clearest line on screen).
                 val rule = color.copy(alpha = 0.3f)
+                // A marked line (a group that opens) sits on its own tinted band.
+                val mark = i in marked
                 Box(
                     Modifier.weight(1f).fillMaxWidth()
                         .drawBehind { if (i > 0) drawLine(rule, Offset(size.width * 0.1f, -GAP.toPx() / 2), Offset(size.width * 0.9f, -GAP.toPx() / 2), strokeWidth = 2.dp.toPx()) }
+                        .then(if (mark) Modifier.clip(RoundedCornerShape(10.dp)).background(markColor) else Modifier)
                         .padding(horizontal = 6.dp, vertical = 3.dp),
                     contentAlignment = Alignment.Center,
                 ) {

@@ -212,24 +212,31 @@ class BigBoardsTest {
         assertEquals(Tab.HOME, vm.tab.value)
     }
 
+    /** The feeling's box: [boxTag] of the box holding it. */
+    private fun feelBox(f: Pain.Feeling) = boxTag(vm.painNav, vm.painNav.groups.indexOfFirst { g -> g.any { it.id == "feel:${f.name}" } })
+
     @Test fun painRegionsAreLetterSizedAndHisLineIsOnePress() {
         vm.updateSettings { it.copy(painDevices = listOf(neckLine)) }
         vm.chooseHome(HomeChoice.PAIN)
         start()
         val nav = vm.painNav
+        // (Measured first: coming back to the pain tab starts again with the feelings.)
+        val letter = letterBox()
+        // First what he feels, then where.
+        choose(feelBox(Pain.Feeling.PAIN))
         val regions = nav.groups.map { it.single().id }
         assertEquals(listOf("dev:CENTRAL_LINE:RIGHT", "region:head", "region:front", "region:arms", "region:legs", "region:back"), regions)
-        val letter = letterBox()
         for (i in 0 until 6) {
             val b = bounds(boxTag(nav, i))
-            assertTrue("region $i $b vs $letter", near(b.width, letter.width) && near(b.height, letter.height))
+            // As wide as a letter box; only the thin feeling line above takes a little height.
+            assertTrue("region $i $b vs $letter", near(b.width, letter.width) && b.height >= letter.height - 40f && b.height <= letter.height + 4f)
         }
         shot("tab-land-43-pain-regions")
         // His saved line: one press, straight on to how much, with his own sentence.
         choose(boxTag(nav, 0))
         assertEquals(1, vm.pain.value.step)
         assertEquals(Pain.Where.AtDevice(neckLine), vm.pain.value.where)
-        assertEquals("오른쪽 목 주사줄(중심정맥관) 자리가 아프거나 불편해요. 확인해 주세요.", vm.message.value.display)
+        assertEquals("오른쪽 목 주사줄(중심정맥관) 자리가 아파요. 확인해 주세요.", vm.message.value.display)
         // "No, go back": the regions again.
         vm.painBack()
         settle()
@@ -240,7 +247,7 @@ class BigBoardsTest {
         rule.onNodeWithTag("pain-strip").assertIsDisplayed()
         assertEquals(listOf("오른쪽 어깨", "가슴", "왼쪽 어깨", "배", "온몸"), nav.groups.map { it.single().label })
         choose(boxTag(nav, 0))
-        assertEquals("오른쪽 어깨가 아프거나 불편해요.", vm.message.value.display)
+        assertEquals("오른쪽 어깨가 아파요.", vm.message.value.display)
         assertEquals(1, vm.pain.value.step)
     }
 
@@ -248,6 +255,7 @@ class BigBoardsTest {
         vm.chooseHome(HomeChoice.PAIN)
         start()
         val nav = vm.painNav
+        choose(feelBox(Pain.Feeling.NUMB))
         // No lines of his own: the full list of lines takes their place.
         assertEquals("region:lines", nav.groups[0].single().id)
         choose(boxTag(nav, 1))
@@ -262,14 +270,19 @@ class BigBoardsTest {
         val right = bounds(boxTag(nav, 2))
         assertTrue(left.center.x < right.center.x)
         choose(boxTag(nav, 2))
-        assertEquals("왼쪽 목이 아프거나 불편해요.", vm.message.value.display)
-        // Back a step from how much, and the neck is still open; up twice more, and home.
+        assertEquals("왼쪽 목이 저려요.", vm.message.value.display)
+        // Back a step from how much, and the neck is still open; up twice more to the regions, once more to the
+        // feelings, and home.
         vm.painBack()
         settle()
-        assertTrue(nav.deep)
+        assertEquals(4, nav.depth)
         choose("key:groupBack")
+        choose("key:groupBack")
+        assertEquals(2, nav.depth)
+        assertEquals(Pain.Feeling.NUMB, vm.pain.value.feeling)
         choose("key:groupBack")
         assertFalse(nav.deep)
+        assertEquals(null, vm.pain.value.feeling)
         choose("key:groupBack")
         assertEquals(Tab.HOME, vm.tab.value)
     }
@@ -319,6 +332,8 @@ class BigBoardsTest {
         start()
         shot("72-phone-land-home")
         choose("key:home:pain")
+        shot("73a-phone-land-pain-feelings")
+        choose(feelBox(Pain.Feeling.ITCHY))
         shot("73-phone-land-pain-regions")
     }
 
@@ -333,6 +348,8 @@ class BigBoardsTest {
         assertTrue(pain.left < phrases.left)
         choose("key:home:pain")
         assertEquals(Tab.PAIN, vm.tab.value)
+        shot("tab-land-46a-pain-feelings-five-boxes")
+        choose(feelBox(Pain.Feeling.PAIN))
         // Five regions in five boxes, one to a box (arms and legs share a region), the last box under the message.
         val nav = vm.painNav
         assertEquals(listOf("dev:CENTRAL_LINE:RIGHT", "region:head", "region:front", "region:limbs", "region:back"), nav.groups.map { it.single().id })
@@ -340,7 +357,7 @@ class BigBoardsTest {
         // His saved line is still one press.
         choose(boxTag(nav, 0))
         assertEquals(Pain.Where.AtDevice(neckLine), vm.pain.value.where)
-        assertEquals("오른쪽 목 주사줄(중심정맥관) 자리가 아프거나 불편해요. 확인해 주세요.", vm.message.value.display)
+        assertEquals("오른쪽 목 주사줄(중심정맥관) 자리가 아파요. 확인해 주세요.", vm.message.value.display)
     }
 
     @Test fun regionsFitTheBoxes() {

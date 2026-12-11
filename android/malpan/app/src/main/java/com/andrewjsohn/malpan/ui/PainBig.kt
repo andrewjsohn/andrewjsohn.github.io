@@ -7,7 +7,7 @@ import com.andrewjsohn.malpan.data.Pain.Zone
 import com.andrewjsohn.malpan.gaze.LookItem
 
 /**
- * The pain board's "where" in big boxes, for a helper pointing for him: first a few regions (his own lines, head,
+ * The pain board in big boxes, for a helper pointing for him: first what he feels ([feelings]), then "where": a few regions (his own lines, head,
  * chest, arms, legs, back), each a box; a region opens into its places, split evenly into the boxes and narrowed
  * down box by box like the letters. Sides are explicit (오른쪽 목, 왼쪽 목) and, facing him, his right comes first.
  */
@@ -25,6 +25,14 @@ object PainBig {
 
         /** The full list of tubes and lines (the lines pages). */
         data object AllLines : Box
+
+        /** What he feels (아파요, 불편해요, 저려요, 간지러워요): chosen first, then where. */
+        class Feeling(val feeling: Pain.Feeling) : Box
+    }
+
+    /** The first screen of the big-box flow: the four feelings, each a box. */
+    fun feelings(): List<LookItem> = Pain.Feeling.entries.map {
+        LookItem("feel:${it.name}", it.ko, it.en, LookItem.Kind.PLACE, 1f, data = Box.Feeling(it))
     }
 
     private fun place(spot: Spot, side: Side? = null, head: Boolean = false): LookItem {
