@@ -178,7 +178,7 @@ class MainViewModel(
      * it survives switching screens and turning the phone.
      */
     val groupNav = LookNav(settings.groupBoxes, even = true).also {
-        it.setExtras(settings.groupAskSpeak, settings.groupSpeakBox)
+        it.setExtras(settings.groupAskSpeak, settings.groupAskSpeak)
         it.show(LookPage.CONSONANTS, emptyList())
     }
 
@@ -632,7 +632,7 @@ class MainViewModel(
         updateData { it.copy(settings = f(it.settings)) }
         voice.setRate(settings.speechRate)
         groupNav.resize(settings.groupBoxes)
-        groupNav.setExtras(settings.groupAskSpeak, settings.groupSpeakBox)
+        groupNav.setExtras(settings.groupAskSpeak, settings.groupAskSpeak)
         if (before.staffLanguage != settings.staffLanguage) {
             _listen.update { it.copy(language = settings.staffLanguage) }
             scheduleTranslation()

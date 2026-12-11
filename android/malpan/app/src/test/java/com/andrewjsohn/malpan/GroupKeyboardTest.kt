@@ -191,6 +191,9 @@ class GroupKeyboardTest {
         vm.updateSettings { it.copy(groupAskSpeak = true) }
         val withExtras = vm.groupNav.groups.flatten().map { it.kind }.toSet()
         assertTrue(LookItem.Kind.SPEAK in withExtras && LookItem.Kind.QUESTION in withExtras)
+        // The box under the message doesn't bring 말하기 back.
+        vm.updateSettings { it.copy(groupAskSpeak = false, groupPanelBox = true) }
+        assertFalse(LookItem.Kind.SPEAK in vm.groupNav.groups.flatten().map { it.kind })
     }
 
     @Test fun boxesHoldTheSameNumberOfLetters() {

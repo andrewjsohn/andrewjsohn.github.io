@@ -52,7 +52,7 @@ Turning the phone keeps what was typed, a half-drawn letter, and a running micro
   The letters stay in the usual order (ㄱㄴㄷ…, ㅏㅑㅓ…) and every box holds about the same number of them (box sizes
   differ by at most one; with 6 boxes, at most 5 in a box), so they are easy to find.
   Suggested words (in the first box, on their own), space and delete are in the boxes too; ? and speak are hidden
-  unless **물음표·말하기도 묶음에** is on (speak stays in the boxes when the panel box below hides the speak button). **◀뒤로 (back a step)** undoes a wrong box, and right after a
+  unless **물음표·말하기도 묶음에** is on (also when the box under the message replaces the message buttons). **◀뒤로 (back a step)** undoes a wrong box, and right after a
   letter is typed it takes that letter back and shows the same boxes again;
   **전체 지우기 (clear all)** empties the message and starts again from the consonants (되돌리기, undo, brings the
   message back). The big copy, saying the pointed box, and scanning all work on the boxes as well.

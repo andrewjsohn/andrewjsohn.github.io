@@ -157,7 +157,7 @@ fun SettingsScreen(
                     Text(
                         "With this on, the last box sits under the message instead of the English line and the buttons " +
                             "(undo, edit, speak…). 5 boxes then gives 4 big boxes beside the message and 1 under it. " +
-                            "Delete and space are in the boxes, and Speak is too while this is on; tapping the message still opens editing.",
+                            "Delete and space are in the boxes (Speak only if asked for above); tapping the message still opens editing.",
                         color = p.textDim, fontSize = 14.sp,
                     )
                 }
