@@ -99,16 +99,64 @@ class PainViewModelTest {
         assertTrue(v.settings.painDevices[0].addedAt > 0)
         assertEquals(1, v.pain.value.step)
         assertTrue(v.message.value.display.startsWith("오른쪽 목 주사줄"))
-        // Saving again doesn't add it twice; picking it from the full list now goes straight to it.
+        // The chosen line is the saved one: its shortcut shows it chosen, and the read-back says it was saved.
+        assertEquals(v.settings.painDevices[0], (v.pain.value.where as Where.AtDevice).device)
+        assertTrue(v.pain.value.justSaved)
+        // From the full list, a sided line still asks the side (both sides and the save keys stay reachable).
         v.painReset()
         v.painPickDevice(DeviceKind.CENTRAL_LINE)
-        assertEquals(1, v.pain.value.step)
+        assertEquals(PainPage.DEVICE_SIDE, v.pain.value.page)
+        assertEquals(0, v.pain.value.step)
         assertEquals(1, v.settings.painDevices.size)
         v.saveDevice(Device(DeviceKind.NG))
         v.moveDevice(1, -1)
         assertEquals(DeviceKind.NG, v.settings.painDevices[0].kind)
         v.removeDevice(0)
         assertEquals(listOf(DeviceKind.CENTRAL_LINE), v.settings.painDevices.map { it.kind })
+    }
+
+    @Test fun aLineFeelingIsDroppedForABodyPlace() = test { v ->
+        v.painWhere(neckLine)
+        v.painLevel(6)
+        v.painKind(Pain.deviceKinds[0])
+        v.painBack()
+        v.painWhere(neckLine) // toggled off
+        assertNull(v.pain.value.where)
+        v.painWhere(Where.Body(Place(Spot.SHOULDER, Side.RIGHT)))
+        assertNull(v.pain.value.kind)
+        assertEquals("오른쪽 어깨가 아파요. 통증은 10점 중 6점이에요.", v.message.value.display)
+    }
+
+    @Test fun theSameSideAgainOnTheSidePageKeepsIt() = test { v ->
+        v.painPickDevice(DeviceKind.ARTERIAL)
+        v.painDeviceSide(Side.RIGHT)
+        v.painBack()
+        v.painPickDevice(DeviceKind.ARTERIAL)
+        v.painDeviceSide(Side.RIGHT)
+        assertEquals(1, v.pain.value.step)
+        assertEquals(Where.AtDevice(Device(DeviceKind.ARTERIAL, Side.RIGHT)), v.pain.value.where)
+        assertTrue(v.message.value.display.startsWith("오른쪽 손목 줄"))
+    }
+
+    @Test fun theSidePageUsesHisOwnWord() = test { v ->
+        v.saveDevice(Device(DeviceKind.CENTRAL_LINE, Side.RIGHT, word = "센트럴"))
+        v.saveDevice(Device(DeviceKind.CENTRAL_LINE, Side.LEFT))
+        v.painPickDevice(DeviceKind.CENTRAL_LINE)
+        v.painDeviceSide(Side.RIGHT)
+        assertEquals("오른쪽 목 센트럴(중심정맥관) 자리가 아파요. 확인해 주세요.", v.message.value.display)
+        // His shortcut (with its word) counts as the same choice: pressing it takes it back.
+        v.painWhere(Where.AtDevice(v.settings.painDevices[0]))
+        assertNull(v.pain.value.where)
+    }
+
+    @Test fun theSaveKeyTakesTheSaveBack() = test { v ->
+        v.painPickDevice(DeviceKind.ARTERIAL)
+        v.painSaveDevice(Side.LEFT)
+        assertEquals(1, v.settings.painDevices.size)
+        v.painBack()
+        v.painPickDevice(DeviceKind.ARTERIAL)
+        v.painSaveDevice(Side.LEFT)
+        assertTrue(v.settings.painDevices.isEmpty())
     }
 
     @Test fun theSamePlaceTwiceTakesItBack() = test { v ->

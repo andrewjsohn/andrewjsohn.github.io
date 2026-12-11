@@ -461,7 +461,10 @@ private fun PainDeviceSettings(devices: List<Pain.Device>, onChange: (List<Pain.
             }
             if (d.kind.sided) {
                 Choice(listOf("오른쪽 · his right" to Pain.Side.RIGHT, "왼쪽 · his left" to Pain.Side.LEFT, "— · not sure" to null), d.side) { v ->
-                    onChange(devices.mapIndexed { j, x -> if (j == i) x.copy(side = v) else x })
+                    // Never two of the same line on the same side.
+                    if (devices.withIndex().none { (j, x) -> j != i && x.kind == d.kind && x.side == v }) {
+                        onChange(devices.mapIndexed { j, x -> if (j == i) x.copy(side = v) else x })
+                    }
                 }
             }
             var word by remember(i, d.kind, d.side) { mutableStateOf(d.word.orEmpty()) }

@@ -62,7 +62,16 @@ class PainTest {
         check(body(Spot.TAILBONE), null, null, "꼬리뼈가 아파요.", "My tailbone hurts.")
         check(body(Spot.MOUTH_INSIDE), null, null, "입 안이 아파요.", "The inside of my mouth hurts.")
         check(body(Spot.WHOLE), null, null, "온몸이 아파요.", "My whole body hurts.")
-        check(body(Spot.UPPER_BACK), null, null, "등 가운데가 아파요.", "My upper back hurts.")
+        check(body(Spot.UPPER_BACK), null, null, "등 가운데가 아파요.", "The middle of my upper back hurts.")
+        check(body(Spot.LOW_BACK), null, null, "허리 가운데가 아파요.", "The middle of my lower back hurts.")
+        check(body(Spot.MOUTH), null, null, "입이나 입술이 아파요.", "My mouth or lips hurt.")
+    }
+
+    @Test fun hisOwnWordAfterAShortSiteWord() {
+        assertEquals("오른쪽 팔 링거", Pain.Device(DeviceKind.PERIPHERAL_IV, Side.RIGHT, word = "링거").ko)
+        assertEquals("오른쪽 팔 주사", Pain.Device(DeviceKind.PERIPHERAL_IV, Side.RIGHT).ko)
+        assertEquals("왼쪽 손가락 손", Pain.Device(DeviceKind.FINGER_PROBE, Side.LEFT, word = "손").ko)
+        assertEquals("왼쪽 손가락 집게", Pain.Device(DeviceKind.FINGER_PROBE, Side.LEFT).ko)
     }
 
     @Test fun devices() {

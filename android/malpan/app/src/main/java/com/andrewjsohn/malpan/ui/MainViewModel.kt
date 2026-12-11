@@ -69,6 +69,8 @@ data class PainUi(
     val pickDevice: Pain.DeviceKind? = null,
     /** Step ③ for a tube or line: show the ordinary pain words instead of the tube words. */
     val bodyKinds: Boolean = false,
+    /** The chosen line was just saved as one of his own (the read-back says so, and where to remove it). */
+    val justSaved: Boolean = false,
 )
 
 data class InkUi(val candidates: List<String> = emptyList(), val reading: Boolean = false)
@@ -570,13 +572,19 @@ class MainViewModel(
 
     fun painStep(step: Int) = _pain.update { it.copy(step = step.coerceIn(0, 2)) }
 
-    /** A place (or line) was chosen: on to how much. Choosing the same one again takes it back. */
-    fun painWhere(w: Pain.Where) {
+    /**
+     * A place (or line) was chosen: on to how much. Choosing the same one again takes it back, unless [toggle] is
+     * false (a side or save key on the side page always chooses). A feeling is kept only if step ③ shows it for the
+     * new place.
+     */
+    fun painWhere(w: Pain.Where, toggle: Boolean = true) {
         _pain.update {
-            if (it.where == w) it.copy(where = null, step = 0)
+            if (toggle && Pain.same(it.where, w)) it.copy(where = null, step = 0, justSaved = false)
             else {
-                val switched = it.where != null && (it.where is Pain.Where.AtDevice) != (w is Pain.Where.AtDevice)
-                it.copy(where = w, step = 1, pickDevice = null, kind = if (switched) null else it.kind, bodyKinds = if (switched) false else it.bodyKinds)
+                val bodyKinds = w is Pain.Where.AtDevice && it.bodyKinds
+                val kinds = if (w is Pain.Where.AtDevice && !bodyKinds) Pain.deviceKinds else Pain.kinds
+                val keep = it.kind == null || it.kind in kinds
+                it.copy(where = w, step = 1, pickDevice = null, kind = if (keep) it.kind else null, bodyKinds = bodyKinds, justSaved = false)
             }
         }
         painMessage()
@@ -584,27 +592,38 @@ class MainViewModel(
 
     fun painPage(p: PainPage) = _pain.update { it.copy(page = p, step = 0) }
 
-    /** A line from the full list: sided lines first ask which side (unless only one of his own is that kind). */
+    /**
+     * A line from the full list: sided lines ask which side (his saved side marked there, so the other side and the
+     * save keys stay reachable); an unsided one of his own is chosen at once, with his own word.
+     */
     fun painPickDevice(k: Pain.DeviceKind) {
         val own = settings.painDevices.filter { it.kind == k }
         when {
-            own.size == 1 -> painWhere(Pain.Where.AtDevice(own[0]))
             k.sided -> _pain.update { it.copy(page = PainPage.DEVICE_SIDE, pickDevice = k, step = 0) }
-            else -> painWhere(Pain.Where.AtDevice(Pain.Device(k)))
+            own.isNotEmpty() -> painWhere(Pain.Where.AtDevice(own[0]), toggle = false)
+            else -> painWhere(Pain.Where.AtDevice(Pain.Device(k)), toggle = false)
         }
     }
 
-    /** The side of the line picked on the lines page (null: not sure). */
+    /** The side of the line picked on the lines page (null: not sure); his own saved line there, with his word. */
     fun painDeviceSide(s: Pain.Side?) {
         val k = _pain.value.pickDevice ?: return
-        painWhere(Pain.Where.AtDevice(Pain.Device(k, s)))
+        val d = settings.painDevices.firstOrNull { it.kind == k && it.side == s } ?: Pain.Device(k, s)
+        painWhere(Pain.Where.AtDevice(d), toggle = false)
     }
 
-    /** Saves the picked line, on [s], as one of his own, and chooses it. */
+    /**
+     * The save key on the side page: saves the picked line, on [s], as one of his own and chooses it. If it is
+     * already saved, the key takes the save back (the line stays chosen).
+     */
     fun painSaveDevice(s: Pain.Side?) {
         val k = _pain.value.pickDevice ?: return
-        val d = settings.painDevices.firstOrNull { it.kind == k && it.side == s } ?: Pain.Device(k, s).also(::saveDevice)
-        painWhere(Pain.Where.AtDevice(d))
+        val i = settings.painDevices.indexOfFirst { it.kind == k && it.side == s }
+        if (i >= 0) { removeDevice(i); return }
+        val d = Pain.Device(k, s, addedAt = System.currentTimeMillis())
+        saveDevice(d)
+        painWhere(Pain.Where.AtDevice(d), toggle = false)
+        _pain.update { it.copy(justSaved = true) }
     }
 
     /** RIGHT ↔ LEFT, for when the side was wrong. */

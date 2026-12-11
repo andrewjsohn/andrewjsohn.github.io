@@ -35,6 +35,8 @@ fun FitText(
     modifier: Modifier = Modifier,
     maxLines: Int = 1,
     stepSp: Float = 1f,
+    /** Size the text as if it were this one (to give a pair of keys the same size); [text] itself when null. */
+    measure: AnnotatedString? = null,
 ) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val measurer = rememberTextMeasurer(cacheSize = 0)
@@ -42,10 +44,10 @@ fun FitText(
         val fonts = LocalFontFamilyResolver.current
         val maxW = constraints.maxWidth
         val maxH = constraints.maxHeight
-        val size = remember(text, style, minSp, maxSp, maxLines, stepSp, maxW, maxH, density, fonts) {
+        val size = remember(text, measure, style, minSp, maxSp, maxLines, stepSp, maxW, maxH, density, fonts) {
             fitFontSize(minSp, maxSp, stepSp) { sp ->
                 measurer.measure(
-                    text, style.copy(fontSize = sp.sp), TextOverflow.Clip, softWrap = maxLines > 1, maxLines = maxLines,
+                    measure ?: text, style.copy(fontSize = sp.sp), TextOverflow.Clip, softWrap = maxLines > 1, maxLines = maxLines,
                     constraints = Constraints(maxWidth = maxW, maxHeight = maxH), density = density, fontFamilyResolver = fonts,
                 )
             }
@@ -66,7 +68,8 @@ fun FitText(
     modifier: Modifier = Modifier,
     maxLines: Int = 1,
     stepSp: Float = 1f,
-) = FitText(remember(text) { AnnotatedString(text) }, style, minSp, maxSp, modifier, maxLines, stepSp)
+    measure: String? = null,
+) = FitText(remember(text) { AnnotatedString(text) }, style, minSp, maxSp, modifier, maxLines, stepSp, remember(measure) { measure?.let(::AnnotatedString) })
 
 /**
  * The largest size from [minSp] up to [maxSp], in steps of [stepSp] from [minSp], at which [layout] shows all of

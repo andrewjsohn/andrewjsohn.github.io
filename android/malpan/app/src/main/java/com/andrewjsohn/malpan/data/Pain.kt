@@ -37,7 +37,9 @@ object Pain {
      *   its last syllable.
      * - [en]: the key's short English ("throat"); [enSay]: the English subject, `{side}` standing for "RIGHT " or "".
      * - [enOn]: for a tube or line here, where it is ("on my {side} wrist").
-     * - [mid] / [enMid]: for sided spots that also have a middle (등 가운데), its word when no side is given.
+     * - [mid] / [enMid] / [enMidSay]: for sided spots that also have a middle (등 가운데), its word, short English and
+     *   English subject when no side is given.
+     * - [site]: the short word put before a tube or line's name ("오른쪽 팔 링거"); [say] when not given.
      */
     @Serializable
     enum class Spot(
@@ -51,28 +53,30 @@ object Pain {
         val mid: String? = null,
         val enMid: String? = null,
         val plural: Boolean = false,
+        val enMidSay: String? = null,
+        val site: String? = null,
     ) {
         NECK_SIDE("목", "목", "side of neck", "the {side}side of my neck", true, Area.FRONT, "on the {side}side of my neck"),
         THROAT("목 앞·목구멍", "목구멍", "throat", "my throat", false, Area.FRONT, "at my throat"),
         SHOULDER("어깨", "어깨", "shoulder", "my {side}shoulder", true, Area.FRONT, "on my {side}shoulder"),
         CHEST("가슴", "가슴", "chest", "my chest", false, Area.FRONT, "on my chest"),
-        ARM_HAND("팔·손", "팔이나 손", "arm, hand", "my {side}arm or hand", true, Area.FRONT, "on my {side}arm"),
+        ARM_HAND("팔·손", "팔이나 손", "arm, hand", "my {side}arm or hand", true, Area.FRONT, "on my {side}arm", site = "팔"),
         BELLY("배", "배", "belly", "my stomach", false, Area.FRONT, "on my stomach"),
-        LEG_FOOT("다리·발", "다리나 발", "leg, foot", "my {side}leg or foot", true, Area.FRONT, "on my {side}leg"),
+        LEG_FOOT("다리·발", "다리나 발", "leg, foot", "my {side}leg or foot", true, Area.FRONT, "on my {side}leg", site = "다리"),
         WHOLE("온몸", "온몸", "whole body", "my whole body", false, Area.FRONT),
 
         EYE("눈", "눈", "eye", "my {side}eye", true, Area.HEAD, "at my {side}eye"),
         EAR("귀", "귀", "ear", "my {side}ear", true, Area.HEAD, "at my {side}ear"),
         FOREHEAD("이마·머리", "머리", "forehead, head", "my head", false, Area.HEAD),
         NOSE("코·콧등", "코", "nose", "my nose", false, Area.HEAD, "in my nose"),
-        MOUTH("입·입술", "입이나 입술", "mouth, lips", "my mouth or lips", false, Area.HEAD, "at my mouth"),
+        MOUTH("입·입술", "입이나 입술", "mouth, lips", "my mouth or lips", false, Area.HEAD, "at my mouth", plural = true),
         MOUTH_INSIDE("입 안", "입 안", "teeth, gums, tongue", "the inside of my mouth", false, Area.HEAD),
         HEAD_WHOLE("머리 전체", "머리 전체", "whole head", "my whole head", false, Area.HEAD),
 
         OCCIPUT("뒤통수", "뒤통수", "back of head", "the back of my head", false, Area.BACK),
         NAPE("뒷목", "뒷목", "back of neck", "the back of my neck", false, Area.BACK),
-        UPPER_BACK("등", "등", "upper back", "my {side}upper back", true, Area.BACK, mid = "등 가운데", enMid = "mid back"),
-        LOW_BACK("허리", "허리", "low back", "my {side}lower back", true, Area.BACK, mid = "허리 가운데", enMid = "low back"),
+        UPPER_BACK("등", "등", "upper back", "my {side}upper back", true, Area.BACK, mid = "등 가운데", enMid = "mid back", enMidSay = "the middle of my upper back"),
+        LOW_BACK("허리", "허리", "low back", "my {side}lower back", true, Area.BACK, mid = "허리 가운데", enMid = "low back", enMidSay = "the middle of my lower back"),
         BUTTOCK("엉덩이", "엉덩이", "buttock", "my {side}buttock", true, Area.BACK),
         TAILBONE("엉치·꼬리뼈", "꼬리뼈", "tailbone", "my tailbone", false, Area.BACK),
         HEEL("뒤꿈치", "뒤꿈치", "heel", "my {side}heel", true, Area.BACK),
@@ -90,6 +94,9 @@ object Pain {
         ;
 
         val view: BodyView get() = if (area == Area.BACK) BodyView.BACK else BodyView.FRONT
+
+        /** The word before a tube or line's name. */
+        val siteWord: String get() = site ?: say
     }
 
     /** A place on the body: a spot, and for a sided spot which of his sides (null: the middle, or not known). */
@@ -148,7 +155,7 @@ object Pain {
 
         /** Side and site words before the name, the site left out when the name already starts with it: "오른쪽 목 주사줄". */
         val ko: String get() {
-            val site = if (side != null && !startsWithSite(name, kind.spot)) "${kind.spot.say} " else ""
+            val site = if (side != null && !name.startsWith(kind.spot.siteWord)) "${kind.spot.siteWord} " else ""
             return (if (side != null) "${side.ko} " else "") + site + name
         }
 
@@ -202,10 +209,13 @@ object Pain {
 
     private val neckSpots = setOf(Spot.NECK_SIDE, Spot.THROAT, Spot.NAPE)
 
-    /** True when [name] already starts with the site's word ("목 주사줄" at 목, "팔 주사" at 팔이나 손). */
-    private fun startsWithSite(name: String, spot: Spot): Boolean {
-        val first = name.substringBefore(" ")
-        return name.startsWith(spot.say) || spot.say.startsWith(first)
+    /**
+     * True when [a] and [b] are the same choice: the same place, or the same tube or line (kind and side; his own word
+     * and when it was saved don't matter).
+     */
+    fun same(a: Where?, b: Where?): Boolean = when {
+        a is Where.AtDevice && b is Where.AtDevice -> a.device.kind == b.device.kind && a.device.side == b.device.side
+        else -> a == b
     }
 
     private fun sideText(template: String, side: Side?) = template.replace("{side}", side?.let { "${it.en} " } ?: "")
@@ -249,7 +259,8 @@ object Pain {
                     closingEn = "Please change my position."
                 } else {
                     ko += "${place.say}${subjectParticle(place.say)} 아파요."
-                    val subject = sideText(place.spot.enSay, place.side).replaceFirstChar { it.uppercase() }
+                    val say = if (place.side == null && place.spot.enMidSay != null) place.spot.enMidSay else place.spot.enSay
+                    val subject = sideText(say, place.side).replaceFirstChar { it.uppercase() }
                     en += "$subject ${if (place.spot.plural) "hurt" else "hurts"}."
                 }
             }

@@ -8,8 +8,6 @@ import androidx.compose.ui.test.assertIsDisplayed
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.onRoot
-import androidx.compose.ui.test.performClick
-import androidx.compose.ui.test.performScrollTo
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
 import androidx.test.ext.junit.runners.AndroidJUnit4
@@ -23,7 +21,6 @@ import com.andrewjsohn.malpan.data.ScreenOrientation
 import com.andrewjsohn.malpan.data.Store
 import com.andrewjsohn.malpan.ui.MainViewModel
 import com.andrewjsohn.malpan.ui.MalpanApp
-import com.andrewjsohn.malpan.ui.Overlay
 import com.andrewjsohn.malpan.ui.PainPage
 import com.andrewjsohn.malpan.ui.Tab
 import com.github.takahirom.roborazzi.captureRoboImage
@@ -191,15 +188,6 @@ class PainBoardTest {
         assertEquals(PainPage.DEVICES, vm.pain.value.page)
     }
 
-    @Test fun settingsSectionForHisLines() {
-        start(devices = emptyList())
-        vm.open(Overlay.SETTINGS)
-        settle()
-        rule.onNodeWithTag("add-neck-line").performScrollTo().performClick()
-        settle()
-        assertEquals(listOf(DeviceKind.CENTRAL_LINE to Side.RIGHT), vm.settings.painDevices.map { it.kind to it.side })
-    }
-
     /** Helper mode on a phone sideways: slide from 오른쪽 목 up to his line and lift; then across the neck row. */
     @Config(qualifiers = "w891dp-h411dp-land-xxxhdpi")
     @Test fun pointingForHimOnAPhone() {
@@ -234,6 +222,9 @@ class PainBoardTest {
         start()
         for (k in bodyKeys) assertTrue("$k ${dp("key:$k")}", dp("key:$k").second >= 60f)
         shot("63-pain-phone-front")
+        vm.painPage(PainPage.DEVICES)
+        shot("65-pain-phone-lines")
+        vm.painPage(PainPage.FRONT)
         vm.painWhere(Where.AtDevice(neckLine))
         shot("64-pain-phone-howmuch")
     }
