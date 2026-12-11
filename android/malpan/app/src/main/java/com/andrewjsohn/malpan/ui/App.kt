@@ -48,7 +48,6 @@ import androidx.compose.foundation.layout.imePadding
 import androidx.compose.ui.input.pointer.pointerInput
 import android.app.Activity
 import android.content.res.Configuration
-import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.WindowInsets
 import androidx.compose.foundation.layout.safeDrawing
 import androidx.compose.foundation.layout.exclude
@@ -63,8 +62,11 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.layout.boundsInRoot
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.unit.IntSize
 import androidx.compose.ui.layout.onGloballyPositioned
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
@@ -115,6 +117,9 @@ import com.andrewjsohn.malpan.ui.screens.EditScreen
 import com.andrewjsohn.malpan.ui.screens.GroupActions
 import com.andrewjsohn.malpan.ui.screens.GroupKeyboard
 import com.andrewjsohn.malpan.ui.screens.groupBoxKey
+import com.andrewjsohn.malpan.ui.screens.groupGrid
+import com.andrewjsohn.malpan.ui.screens.keepParts
+import com.andrewjsohn.malpan.ui.screens.reweighted
 import com.andrewjsohn.malpan.ui.screens.groupPanelWidth
 import com.andrewjsohn.malpan.ui.screens.PANEL_SLOT_PAD
 import com.andrewjsohn.malpan.ui.components.KeyGrid
@@ -259,7 +264,15 @@ private fun MainScreen(vm: MainViewModel) {
     }
 
     CompositionLocalProvider(LocalScanNav provides nav, LocalKeyPreview provides (if (previewOn) previewState else null)) {
-        BoxWithConstraints(Modifier.fillMaxSize()) {
+        // The screen's size is measured here and read in the main composition, not with BoxWithConstraints: the tab's
+        // content is moved between the two layouts when the phone turns, and Compose crashes moving it inside a
+        // subcomposition (as BoxWithConstraints is).
+        val config = LocalConfiguration.current
+        val density = LocalDensity.current
+        var measured by remember { mutableStateOf(IntSize.Zero) }
+        val maxWidth = if (measured.width > 0) with(density) { measured.width.toDp() } else config.screenWidthDp.dp
+        val maxHeight = if (measured.height > 0) with(density) { measured.height.toDp() } else config.screenHeightDp.dp
+        Box(Modifier.fillMaxSize().onSizeChanged { measured = it }) {
             // Sideways: tabs down the left edge, then the message, and the keys get the rest (most) of the screen.
             val wide = maxWidth > maxHeight
             if (wide) {
@@ -367,6 +380,8 @@ fun nextScanTab(t: Tab): Tab = when (t) {
     else -> Tab.LETTERS
 }
 
+private const val QUICK_EMPTY = "quick:empty"
+
 /** Whether the pain board shows "where" as big boxes now (step ①, not on the full lines pages). */
 private fun painBigShown(s: com.andrewjsohn.malpan.data.Settings, pain: PainUi) =
     s.painBig && pain.step == 0 && pain.page != PainPage.DEVICES && pain.page != PainPage.DEVICES2 && pain.page != PainPage.DEVICE_SIDE
@@ -378,7 +393,11 @@ private fun bigBoardKeys(vm: MainViewModel, tab: Tab): List<Key>? {
     val s = data.settings
     return when (tab) {
         Tab.HOME -> homeKeys(vm::chooseHome, s.bodyMirror)
-        Tab.QUICK -> vm.quickNav.groups.let { g -> List(g.size) { quickBoxKey(g, it, vm::openQuick) } }
+        Tab.QUICK -> vm.quickNav.groups.let { g ->
+            // Every phrase deleted in Settings: one box that says so, instead of a board of nothing.
+            if (g.isEmpty()) listOf(Key(QUICK_EMPTY, keepParts("목록이 비어 있어요"), "설정 › 자주 쓰는 말에서 추가 · Add phrases in Settings", enabled = false) {})
+            else List(g.size) { quickBoxKey(g, it, vm::openQuick) }
+        }
         Tab.PAIN -> {
             val pain by vm.pain.collectAsState()
             if (!painBigShown(s, pain)) null else vm.painNav.groups.let { g -> List(g.size) { painBoxKey(g, it, s.bodyMirror, vm::openPainBox) } }
@@ -395,9 +414,10 @@ private fun BigTab(vm: MainViewModel, tab: Tab, access: Access, wide: Boolean) {
     val message by vm.message.collectAsState()
     val keys = bigBoardKeys(vm, tab) ?: return
     val panel = groupPanelBox(s, wide)
-    val grid = panelSplit(keys, panel).first
     val boxes = s.groupBoxes
     val shown = if (panel) boxes - 1 else boxes
+    // The empty-list note spans the boxes' columns, so ◀뒤로 and 전체 지우기 keep their usual width.
+    val grid = panelSplit(keys, panel).first.map { if (it.id == QUICK_EMPTY) it.reweighted(groupGrid(shown, wide).second.toFloat()) else it }
     val hasMessage = message.display.isNotEmpty()
     val m = Modifier.fillMaxSize()
     when (tab) {
@@ -558,8 +578,10 @@ private fun TabItem(icon: ImageVector, label: String, on: Boolean, access: Acces
         verticalArrangement = Arrangement.Center,
     ) {
         val c = if (on) p.selectedText else p.text
-        Icon(icon, null, tint = c, modifier = Modifier.size(26.dp))
-        Text(label, color = c, fontSize = 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        // A phone sideways is short: with eight tabs down the side, each gets a little smaller.
+        val short = LocalConfiguration.current.screenHeightDp < 500
+        Icon(icon, null, tint = c, modifier = Modifier.size(if (short) 22.dp else 26.dp))
+        Text(label, color = c, fontSize = if (short) 13.sp else 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
     }
 }
 

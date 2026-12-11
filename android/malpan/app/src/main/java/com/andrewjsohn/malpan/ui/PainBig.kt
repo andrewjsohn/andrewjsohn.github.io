@@ -90,18 +90,30 @@ object PainBig {
                 place(Spot.HEEL, l), place(Spot.HEEL, r),
             ),
         )
-        val body = listOf(head, front, arms, legs, back)
-        return when {
-            devices.isEmpty() -> listOf(allLines) + body
-            else -> {
-                val own = if (devices.size == 1) line(devices[0]) else region(
-                    "own", "내 관·줄", "his tubes & lines", Pain.BodyView.FRONT, devices.flatMap { it.zones() }.toSet(),
-                    devices.map(::line) + allLines, device = devices[0],
-                )
-                listOf(own) + body + (if (body.size + 2 <= boxes) listOf(allLines) else emptyList())
-            }
+        // Every region is a box of its own (never two in one box, so his own line stays one press): with fewer boxes,
+        // arms and legs share a region (5 boxes), then the chest and the back too (4 boxes).
+        val limbs = region(
+            "limbs", "팔·다리", "arms, legs", Pain.BodyView.FRONT, arms.zones() + legs.zones(),
+            regionOf(arms)!!.children + regionOf(legs)!!.children,
+        )
+        val trunk = region(
+            "trunk", "몸통 (앞·뒤)", "chest, belly, back", Pain.BodyView.FRONT, front.zones() + back.zones(),
+            listOf(front, back),
+        )
+        val first = if (devices.isEmpty()) allLines else if (devices.size == 1) line(devices[0]) else region(
+            "own", "내 관·줄", "his tubes & lines", Pain.BodyView.FRONT, devices.flatMap { it.zones() }.toSet(),
+            devices.map(::line) + allLines, device = devices[0],
+        )
+        val body = when {
+            boxes >= 6 -> listOf(head, front, arms, legs, back)
+            boxes == 5 -> listOf(head, front, limbs, back)
+            else -> listOf(head, trunk, limbs)
         }
+        val extra = if (devices.isNotEmpty() && body.size + 2 <= boxes) listOf(allLines) else emptyList()
+        return listOf(first) + body + extra
     }
+
+    private fun LookItem.zones(): Set<Zone> = regionOf(this)!!.zones
 
     /** The region an item belongs to, if it is a region. */
     fun regionOf(item: LookItem): Box.Region? = item.data as? Box.Region

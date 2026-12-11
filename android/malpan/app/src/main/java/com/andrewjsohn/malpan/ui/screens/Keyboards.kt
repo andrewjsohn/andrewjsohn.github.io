@@ -78,7 +78,7 @@ internal fun arrange(letters: List<List<Key>>, actions: List<Key>, wide: Boolean
     }
 }
 
-private fun Key.reweighted(w: Float) = Key(id, label, sub, w, style, color, enabled, maxSp, align, description, corner, preview, content, onSelect)
+internal fun Key.reweighted(w: Float) = Key(id, label, sub, w, style, color, enabled, maxSp, align, description, corner, preview, content, onSelect)
 
 /**
  * The 천지인 keypad: three vowel strokes and seven consonant keys, twelve keys in all, so each is huge.
@@ -295,7 +295,8 @@ fun GroupKeyboard(
  * single press).
  */
 fun groupBackKey(canBack: Boolean, home: Boolean, access: Access, onBack: () -> Unit) = Key(
-    "groupBack", "◀뒤로", if (home) "처음으로 · home" else "한 단계 · back a step", style = KeyStyle.ACTION,
+    // Disabled (on 처음 itself) it promises no step to go back to.
+    "groupBack", "◀뒤로", when { home -> "처음으로 · home"; canBack -> "한 단계 · back a step"; else -> null }, style = KeyStyle.ACTION,
     enabled = canBack || access.scan != ScanMode.OFF, maxSp = 40,
     description = if (home) "처음으로 · Home" else "한 단계 뒤로 · Back a step", onSelect = onBack,
 )
@@ -337,12 +338,12 @@ fun GroupBoxes(
     if (wide) {
         val side = listOf(back, clear).map { it.reweighted(GROUP_SIDE_WEIGHT) }
         if (fill && rows == 2 && n in 1..cols) {
-            // One tall box per column, the buttons stacked in the last column.
+            // One tall box per column, the buttons stacked in the last column (a box's weight: how many columns it spans).
             val columns = boxes.map { listOf(it) } + listOf(listOf(back.reweighted(1f), clear.reweighted(1f)))
-            KeyGrid(columns, access, modifier, rowWeights = List(n) { 1f } + GROUP_SIDE_WEIGHT, signals = signals, transpose = true)
+            KeyGrid(columns, access, modifier, rowWeights = boxes.map { it.weight } + GROUP_SIDE_WEIGHT, signals = signals, transpose = true)
             return
         }
-        val c = if (fill) (if (rows == 1) n.coerceAtLeast(1) else (n + rows - 1) / rows) else cols
+        val c = if (fill) (if (rows == 1) n.coerceAtLeast(1) else (n.coerceAtLeast(1) + rows - 1) / rows) else cols
         val boxRows = grid(rows, c)
         val all = if (rows == 1) listOf(boxRows[0] + side) else boxRows.mapIndexed { r, row -> if (r < 2) row + side[r] else row }
         KeyGrid(all, access, modifier, rowWeights = List(all.size) { 1f }, signals = signals)

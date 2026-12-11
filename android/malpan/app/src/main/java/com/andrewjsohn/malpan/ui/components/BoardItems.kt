@@ -15,6 +15,8 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.platform.LocalDensity
@@ -140,8 +142,8 @@ private fun PhraseLines(items: List<LookItem>, color: (LookItem) -> Color, dim: 
 }
 
 /**
- * Several short lines (sentences, places) one under another, each in a thin frame, all at one size: the largest at
- * which every one of them fits its frame on at most two lines.
+ * Several short lines (sentences, places) one under another, a thin rule between them, all at one size: the
+ * largest at which every one of them fits its line on at most two lines.
  */
 @Composable
 fun SameSizeLines(labels: List<String>, color: Color, modifier: Modifier = Modifier) {
@@ -154,12 +156,12 @@ fun SameSizeLines(labels: List<String>, color: Color, modifier: Modifier = Modif
         val measurer = rememberTextMeasurer(cacheSize = 0)
         val fonts = LocalFontFamilyResolver.current
         val n = labels.size.coerceAtLeast(1)
-        val padH = with(density) { 12.dp.roundToPx() }
+        val padH = with(density) { 12.dp.roundToPx() }  // the line's own padding
         val padV = with(density) { 6.dp.roundToPx() }
         val gapPx = with(density) { GAP.roundToPx() }
         val cellW = (constraints.maxWidth - padH).coerceAtLeast(1)
         val cellH = ((constraints.maxHeight - gapPx * (n - 1)) / n - padV).coerceAtLeast(1)
-        val size = remember(labels, cellW, cellH, density, fonts) {
+        val fontSp = remember(labels, cellW, cellH, density, fonts) {
             labels.minOfOrNull { l ->
                 fitFontSize(12f, 120f, 2f) { sp ->
                     measurer.measure(
@@ -170,12 +172,16 @@ fun SameSizeLines(labels: List<String>, color: Color, modifier: Modifier = Modif
             } ?: 12f
         }
         Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(GAP)) {
-            labels.forEach { l ->
+            labels.forEachIndexed { i, l ->
+                // A thin rule between lines (no frames: the box's own edge must stay the clearest line on screen).
+                val rule = color.copy(alpha = 0.3f)
                 Box(
-                    Modifier.weight(1f).fillMaxWidth().border(2.dp, color.copy(alpha = 0.45f), RoundedCornerShape(10.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
+                    Modifier.weight(1f).fillMaxWidth()
+                        .drawBehind { if (i > 0) drawLine(rule, Offset(size.width * 0.1f, -GAP.toPx() / 2), Offset(size.width * 0.9f, -GAP.toPx() / 2), strokeWidth = 2.dp.toPx()) }
+                        .padding(horizontal = 6.dp, vertical = 3.dp),
                     contentAlignment = Alignment.Center,
                 ) {
-                    BasicText(l, Modifier.fillMaxWidth(), style = style.copy(fontSize = size.sp), maxLines = 2, softWrap = true, overflow = TextOverflow.Clip)
+                    BasicText(l, Modifier.fillMaxWidth(), style = style.copy(fontSize = fontSp.sp), maxLines = 2, softWrap = true, overflow = TextOverflow.Clip)
                 }
             }
         }

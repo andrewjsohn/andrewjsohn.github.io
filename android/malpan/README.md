@@ -12,6 +12,7 @@ and speech all run on the device once the language packs are downloaded.
 
 | Tab | For | What it does |
 | --- | --- | --- |
+| **처음** (home) | patient + helper | The landing board the app opens on: three big boxes, **자주 쓰는 말** (a frequent phrase), **글자로 쓰기** (spell it) and **아픈 곳** (where it hurts). See [The 처음 (home) board](#the-처음-home-board). |
 | **글자** (letters) | patient | Two Hangul keyboards. **천지인**: the 12-key Korean phone keypad (ㅣ ㆍ ㅡ make every vowel; press a consonant key again for ㅋ ㄲ…), so each key is about 2.8 × 2 cm. **큰 글자** (big letters): one key per letter, with consonant and vowel pages that flip automatically. Word suggestions appear as big keys after a letter or two (갑 → 가방), learning his own words. |
 | **쓰기** (write) | patient | Draw Korean letters with a finger; the phone reads them (Google ML Kit, on the device) and shows its best guesses as big keys. 한 획 지우기 takes back the last stroke. |
 | **문장** (phrases) | patient | Huge **네 / 아니요** (yes / no) keys, a yellow **도와주세요! (Help!)** key that sounds an alarm and says "Please help me!" in English and Korean, and topics: needs, symptoms, feelings, questions, family, my phrases, recent. Five phrases a page with no scrolling. A tapped phrase is spoken in English straight away, using English written by hand (not machine-translated). |
@@ -27,6 +28,31 @@ freely with the phone's own keyboard, with undo and redo. **여기에 쓰기** (
 word, so the next letters he types go in the middle of the message; **끝으로 가기** (go to end) returns to the end.
 If a translation pack is missing for part of the message, 말하기 says the English it has, then "The rest is in
 Korean" and reads the rest in Korean.
+
+## The 처음 (home) board
+
+When the tablet is first shown to him, the helper asks one question with three big boxes: is it **자주 쓰는 말** (one of
+his frequent phrases), **글자로 쓰기** (spelling something), or **아픈 곳** (a place that hurts)? The boxes are laid
+out exactly like the group keyboard (same grid, same ◀뒤로 / 전체 지우기 column on the right): sideways each is as wide
+as a letter box and the full height; upright each is a full-width row; with the box under the message on, the third
+sits there. They are chosen like any key (slide and lift, the big preview, scanning, TalkBack).
+
+- The app opens on 처음 (Settings → 처음 화면 → 앱을 열면 처음 화면, on by default), and the 처음 tab is first in the tabs.
+- **◀뒤로 at the top of a board goes home**: on the group keyboard (when nothing is left to take back), on the frequent
+  phrases and on the pain board's regions its small line then says "처음으로 · home". Inside a box it still goes back a
+  step, and right after a pick it still takes the pick back. The phone's back gesture also comes home.
+
+**자주 쓰는 말 (frequent phrases).** The family's own short list (18 to start: 물 주세요, 입이 말라요, 가래 빼 주세요,
+숨쉬기가 힘들어요, 자세 바꿔 주세요, 화장실 가고 싶어요, 추워요, 더워요, 간호사 불러 주세요, 잠깐 기다려 주세요, 다시
+말해 주세요, 잘 모르겠어요, 불 꺼 주세요, 텔레비전 꺼 주세요, 자고 싶어요, 가족 보고 싶어요, 사랑해요, 고마워요, each
+with hand-written English). They are split evenly, in order, into the same big boxes as the letters (with 6 boxes, three
+to a box; a box lists its sentences in big lines), and narrowed down box by box. A box with one sentence makes it the
+message (replacing what was there; undo or ◀뒤로 right after brings the old message back), and the board goes back to
+its top. Pain is left to the pain board. Curate the list in Settings → 자주 쓰는 말: ▲▼ to reorder, 고치기 to change
+the Korean or English, 삭제, **+ 추가** to type a new one, **+ 지금 메시지 넣기** to add the message on screen, and 기본
+목록으로 to start again (삭제 and 기본 목록으로 ask first, so a stray tap does not lose the list). The message
+panel's ☆ 저장 saves to 내 문장 only, so this list changes only when you change it here.
+Keep sentences that belong together next to each other, since they share a box.
 
 ## The pain board
 
@@ -58,6 +84,17 @@ In Settings each line can be given its side, the family's own word (for example 
 sentence), moved up or down, or removed; each shows how many days ago it was added, so the list can be checked when
 staff change lines. The usual words (목 주사줄, 콧줄, 소변줄…) are plain ward words: check them with the nurses.
 그림 보이기 turns the small pictures off.
+
+**Where, in big boxes.** In helper mode, or with the group keyboard, step ① starts with regions in boxes as big as
+the letter boxes, each with a body picture and its name huge: his own line (one box, so his only line is one press;
+several share a **내 관·줄** box), **머리·얼굴·목**, **가슴·배·어깨**, **팔·손**, **다리·발**, **등·허리·엉덩이**, and
+**관·줄 전체** (the full list of lines) when he has no line of his own. Every region keeps a box of its own, so with
+5 boxes 팔·손 and 다리·발 share one **팔·다리** region (its four places: 오른쪽/왼쪽 팔·손, 오른쪽/왼쪽 다리·발), and with 4
+boxes the chest and the back also share a **몸통 (앞·뒤)** region that opens into the two. A region opens into its places, sides spelled out
+(오른쪽 목 · 목 앞·목구멍 · 왼쪽 목 · 뒷목 …, his right first when facing him), split evenly into the boxes and narrowed
+down like the letters, with the side strip shown above them. Then ② how much and ③ what kind as before; ◀ 아니요, 다시
+in step ② comes back to the same boxes. The sentences are the same as on the usual pages. Turn it off in Settings →
+통증 판 (짚어 주기·묶음: 큰 칸으로 고르기) to keep the body-shaped pages; without helper mode or groups they are always used.
 
 ## Pointing for him (helper mode, Settings → 짚어 주기)
 

@@ -324,7 +324,7 @@ class BigBoardsTest {
 
     /** Five boxes with one under the message: the last home box goes there, the same size as the letters' one. */
     @Test fun fiveBoxesWithOneUnderTheMessage() {
-        vm.updateSettings { it.copy(groupBoxes = 5, groupPanelBox = true) }
+        vm.updateSettings { it.copy(groupBoxes = 5, groupPanelBox = true, painDevices = listOf(neckLine)) }
         start()
         shot("tab-land-45-home-five-boxes")
         rule.onNodeWithTag("panel-box").assertIsDisplayed()
@@ -333,9 +333,66 @@ class BigBoardsTest {
         assertTrue(pain.left < phrases.left)
         choose("key:home:pain")
         assertEquals(Tab.PAIN, vm.tab.value)
-        // Six regions in five boxes (the first box holds two), the last box under the message.
-        assertEquals(5, vm.painNav.groups.size)
+        // Five regions in five boxes, one to a box (arms and legs share a region), the last box under the message.
+        val nav = vm.painNav
+        assertEquals(listOf("dev:CENTRAL_LINE:RIGHT", "region:head", "region:front", "region:limbs", "region:back"), nav.groups.map { it.single().id })
         shot("tab-land-46-pain-five-boxes")
+        // His saved line is still one press.
+        choose(boxTag(nav, 0))
+        assertEquals(Pain.Where.AtDevice(neckLine), vm.pain.value.where)
+        assertEquals("오른쪽 목 주사줄(중심정맥관) 자리가 아파요. 확인해 주세요.", vm.message.value.display)
+    }
+
+    @Test fun regionsFitTheBoxes() {
+        for (boxes in listOf(4, 5, 6, 8)) for (devices in listOf(emptyList(), listOf(neckLine), listOf(neckLine, Device(DeviceKind.PERIPHERAL_IV, Side.LEFT)))) {
+            val regions = PainBig.regions(devices, mirror = false, boxes = boxes)
+            assertTrue("$boxes boxes, ${devices.size} lines: ${regions.map { it.id }}", regions.size <= boxes)
+            if (devices.size == 1) assertEquals("dev:CENTRAL_LINE:RIGHT", regions[0].id)
+            if (devices.isEmpty()) assertEquals("region:lines", regions[0].id)
+            // Every place is still reachable (through nested regions too).
+            fun places(items: List<com.andrewjsohn.malpan.gaze.LookItem>): List<String> = items.flatMap { i ->
+                PainBig.regionOf(i)?.let { places(it.children) } ?: listOf(i.id)
+            }
+            // (관·줄 전체 joins his own line only when there is a spare box, as before.)
+            assertEquals(places(PainBig.regions(devices, false, 6)).toSet() - "region:lines", places(regions).toSet() - "region:lines")
+        }
+        // Five boxes: arms and legs in one region, both sides of each.
+        val limbs = PainBig.regions(emptyList(), false, 5).first { it.id == "region:limbs" }
+        assertEquals(listOf("spot:ARM_HAND:RIGHT", "spot:ARM_HAND:LEFT", "spot:LEG_FOOT:RIGHT", "spot:LEG_FOOT:LEFT"), PainBig.regionOf(limbs)!!.children.map { it.id })
+        // Four boxes: the chest and the back share one region, which opens into the two.
+        val trunk = PainBig.regions(listOf(neckLine), false, 4).first { it.id == "region:trunk" }
+        assertEquals(listOf("region:front", "region:back"), PainBig.regionOf(trunk)!!.children.map { it.id })
+    }
+
+    @Test fun pickingThePhraseThatIsAlreadyTheMessageTakesNothingBack() {
+        vm.chooseHome(HomeChoice.PHRASES)
+        start()
+        val nav = vm.quickNav
+        val first = DefaultPhrases.quick[0].ko
+        vm.type("물")
+        vm.setText(first) // e.g. from the 문장 tab: "물", then the phrase
+        val box = nav.groups.indexOfFirst { g -> g.any { it.label == first } }
+        choose(boxTag(nav, box))
+        choose(boxTag(nav, nav.groups.indexOfFirst { it.single().label == first }))
+        assertEquals(first, vm.message.value.display)
+        // ◀뒤로 brings back the boxes, but leaves the message alone (the pick changed nothing).
+        choose("key:groupBack")
+        assertEquals(first, vm.message.value.display)
+        assertTrue(nav.deep)
+    }
+
+    @Test fun emptyFrequentPhrasesSaySo() {
+        vm.updateSettings { it.copy(quickPhrases = emptyList()) }
+        vm.chooseHome(HomeChoice.PHRASES)
+        start()
+        rule.onNodeWithTag("key:quick:empty").assertIsDisplayed().assertIsNotEnabled()
+        val box = bounds("key:quick:empty")
+        val back = bounds("key:groupBack")
+        // The note fills the grid; the side column keeps its usual narrow width.
+        assertTrue("$box vs $back", box.width > back.width * 3)
+        shot("tab-land-47-phrases-empty")
+        choose("key:groupBack")
+        assertEquals(Tab.HOME, vm.tab.value)
     }
 
     @Test fun curatingTheFrequentPhrases() {
@@ -357,10 +414,10 @@ class BigBoardsTest {
         vm.setText("휠체어 타고 싶어요")
         vm.addMessageToQuick()
         assertEquals("휠체어 타고 싶어요", vm.data.value.settings.quickPhrases.last().ko)
-        // ☆ 저장 also puts it here.
+        // ☆ 저장 saves to 내 문장 only; the frequent phrases stay as the family curated them.
         vm.setText("창문 열어 주세요")
         vm.saveMessage()
-        assertEquals("창문 열어 주세요", vm.data.value.settings.quickPhrases.last().ko)
+        assertEquals("휠체어 타고 싶어요", vm.data.value.settings.quickPhrases.last().ko)
         // The board follows the list, from its top.
         assertEquals(vm.data.value.settings.quickPhrases.map { it.ko }, vm.quickNav.items.map { it.label })
         vm.resetQuick()

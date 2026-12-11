@@ -90,9 +90,10 @@ fun BigBoard(
 
 /** The 처음 board's three boxes: frequent phrases, spell it, where it hurts. */
 fun homeKeys(choose: (HomeChoice) -> Unit, mirror: Boolean): List<Key> = listOf(
+    // A no-break space keeps "쓰는 말" together: 자주 / 쓰는 말 on two lines, never 자주 쓰는 / 말.
     Key(
         "home:phrases", "자주 쓰는 말", "frequent phrases", description = "자주 쓰는 말 · Frequent phrases",
-        content = { c -> HomeBoxContent("자주 쓰는 말", "frequent phrases", c) { m -> Icon(Icons.Filled.ChatBubble, null, m, tint = c.copy(alpha = 0.85f)) } },
+        content = { c -> HomeBoxContent("자주 쓰는\u00A0말", "frequent phrases", c) { m -> Icon(Icons.Filled.ChatBubble, null, m, tint = c.copy(alpha = 0.85f)) } },
     ) { choose(HomeChoice.PHRASES) },
     Key(
         "home:spell", "글자로 쓰기", "spell it", style = KeyStyle.CONSONANT, description = "글자로 쓰기 · Spell it",
@@ -121,7 +122,7 @@ private fun HomeBoxContent(label: String, sub: String, color: Color, picture: @C
     BoxWithConstraints(Modifier.fillMaxSize()) {
         val words: @Composable (Modifier) -> Unit = { m ->
             Column(m, verticalArrangement = Arrangement.Center) {
-                FitText(keepWords(label), style, 16f, 140f, Modifier.fillMaxWidth().weight(1f), maxLines = 2, stepSp = 2f)
+                FitText(keepParts(label), style, 16f, 140f, Modifier.fillMaxWidth().weight(1f), maxLines = 2, stepSp = 2f)
                 if (shownSub != null) FitText(shownSub, TextStyle(color = color.copy(alpha = 0.85f), textAlign = TextAlign.Center), 10f, 30f, Modifier.fillMaxWidth().weight(0.22f))
             }
         }
@@ -150,7 +151,7 @@ fun quickBoxKey(groups: List<List<LookItem>>, i: Int, open: (Int) -> Unit): Key 
         id = "g$i:" + items.joinToString(",") { it.id },
         label = items.joinToString(" · ") { it.label },
         sub = one?.sub?.ifEmpty { null },
-        style = if (one != null) KeyStyle.SELECTED else KeyStyle.PLAIN,
+        style = KeyStyle.PLAIN,
         description = (if (one == null) "묶음 ${i + 1}: " else "") + items.joinToString(" · ") { it.label },
         content = { c -> BoardItems(items, { c }, c.copy(alpha = 0.8f)) },
     ) { open(i) }
@@ -206,11 +207,11 @@ private fun PainBoxContent(items: List<LookItem>, color: Color, mirror: Boolean)
         val words: @Composable (Modifier) -> Unit = { m ->
             if (items.size == 1) {
                 Column(m, verticalArrangement = Arrangement.Center) {
-                    FitText(keepWords(items[0].label), style, 14f, 120f, Modifier.fillMaxWidth().weight(1f), maxLines = 2, stepSp = 2f)
+                    FitText(keepParts(items[0].label), style, 14f, 120f, Modifier.fillMaxWidth().weight(1f), maxLines = 2, stepSp = 2f)
                     if (sub != null) FitText(sub, TextStyle(color = color.copy(alpha = 0.85f), textAlign = TextAlign.Center), 10f, 26f, Modifier.fillMaxWidth().weight(0.22f), maxLines = 2)
                 }
             } else {
-                SameSizeLines(items.map { keepWords(it.label) }, color, m)
+                SameSizeLines(items.map { keepParts(it.label) }, color, m)
             }
         }
         val figure: @Composable (Modifier) -> Unit = { m ->
@@ -255,7 +256,8 @@ fun PainBigBoard(
     val tablet = LocalConfiguration.current.smallestScreenWidthDp >= TABLET_DP
     // Sided places shown: which of his sides is on which side of the screen.
     val sided = places.mapNotNull { (it.data as? PainBig.Box.Place)?.where }
-    val back = sided.any { it.view == Pain.BodyView.BACK }
+    // Only places with a side count: 뒷목 (a back-view place) beside 오른쪽 목 is still the front, facing him.
+    val back = sided.filter { it.sided }.any { it.view == Pain.BodyView.BACK }
     val strip = deep && sided.any { it.sided }
     Column(modifier.testTag("pain-big")) {
         if (strip) {
@@ -269,3 +271,10 @@ fun PainBigBoard(
         )
     }
 }
+
+/**
+ * Lines break only between words or after a "·" ("머리·얼굴·/목", never "머리·얼/굴·목"): a word joiner between the
+ * letters of each part, and a zero-width space after each "·".
+ */
+internal fun keepParts(label: String): String =
+    label.split(" ").joinToString(" ") { w -> w.split("·").joinToString("·\u200B") { part -> part.toList().joinToString("\u2060") } }

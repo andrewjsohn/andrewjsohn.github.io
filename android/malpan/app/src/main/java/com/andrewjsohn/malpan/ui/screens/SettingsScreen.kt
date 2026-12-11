@@ -543,6 +543,9 @@ private fun QuickPhraseSettings(phrases: List<Phrase>, message: String, actions:
     val p = LocalPalette.current
     var editing by remember { mutableStateOf<Int?>(null) }
     var adding by remember { mutableStateOf(false) }
+    // Delete and reset ask first: the list is the family's own work and one stray tap must not lose it.
+    var confirmDelete by remember { mutableStateOf<Int?>(null) }
+    var confirmReset by remember { mutableStateOf(false) }
     Text(
         "His most-used sentences, in big boxes (자주 쓰는 말 on the home board). Keep it short: about 12–18, in the order " +
             "you want them. With 6 boxes, each box holds three in a row, so put sentences that belong together next to each other.",
@@ -577,10 +580,10 @@ private fun QuickPhraseSettings(phrases: List<Phrase>, message: String, actions:
                     Text(ph.ko, color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                     if (ph.en.isNotBlank()) Text(ph.en, color = p.textDim, fontSize = 14.sp)
                 }
-                BigButton("▲", p.key, p.keyText, Modifier.width(56.dp).heightIn(min = 52.dp), enabled = i > 0) { actions.moveQuick(i, -1) }
-                BigButton("▼", p.key, p.keyText, Modifier.padding(start = 6.dp).width(56.dp).heightIn(min = 52.dp), enabled = i < phrases.lastIndex) { actions.moveQuick(i, 1) }
+                BigButton("▲", p.key, p.keyText, Modifier.width(56.dp).heightIn(min = 52.dp), enabled = i > 0) { actions.moveQuick(i, -1); editing = null }
+                BigButton("▼", p.key, p.keyText, Modifier.padding(start = 6.dp).width(56.dp).heightIn(min = 52.dp), enabled = i < phrases.lastIndex) { actions.moveQuick(i, 1); editing = null }
                 BigButton("고치기", p.action, p.actionText, Modifier.padding(start = 6.dp).width(84.dp).heightIn(min = 52.dp)) { editing = i; adding = false }
-                BigButton("삭제", p.danger, p.dangerText, Modifier.padding(start = 6.dp).width(72.dp).heightIn(min = 52.dp)) { actions.deleteQuick(i); editing = null }
+                BigButton("삭제", p.danger, p.dangerText, Modifier.padding(start = 6.dp).width(72.dp).heightIn(min = 52.dp).testTag("quick-delete-$i")) { confirmDelete = i; editing = null }
             }
         }
     }
@@ -597,9 +600,26 @@ private fun QuickPhraseSettings(phrases: List<Phrase>, message: String, actions:
             )
         }
     }
-    BigButton("기본 목록으로 · Reset to the default list", p.action, p.actionText, Modifier.fillMaxWidth().heightIn(min = 52.dp), onClick = actions.resetQuick)
+    BigButton("기본 목록으로 · Reset to the default list", p.action, p.actionText, Modifier.fillMaxWidth().heightIn(min = 52.dp).testTag("quick-reset")) { confirmReset = true; editing = null; adding = false }
     Text(
-        "The ☆ 저장 button beside the message also adds the message here (and to 내 문장).",
+        "The ☆ 저장 button beside the message saves to 내 문장 only; use + 지금 메시지 넣기 above to put the message here.",
         color = p.textDim, fontSize = 14.sp,
+    )
+    confirmDelete?.let { i ->
+        val ph = phrases.getOrNull(i)
+        if (ph != null) AlertDialog(
+            onDismissRequest = { confirmDelete = null },
+            title = { Text("이 말을 지울까요? · Delete this phrase?") },
+            text = { Text("\u201c${ph.ko}\u201d", fontSize = 20.sp) },
+            confirmButton = { TextButton(onClick = { actions.deleteQuick(i); confirmDelete = null }, Modifier.testTag("quick-delete-ok")) { Text("지우기 · Delete", fontSize = 18.sp) } },
+            dismissButton = { TextButton(onClick = { confirmDelete = null }) { Text("취소 · Cancel", fontSize = 18.sp) } },
+        )
+    }
+    if (confirmReset) AlertDialog(
+        onDismissRequest = { confirmReset = false },
+        title = { Text("기본 목록으로 바꿀까요? · Reset the list?") },
+        text = { Text("지금 목록은 지워져요. · Your own list (added, changed and reordered phrases) will be replaced by the default list.") },
+        confirmButton = { TextButton(onClick = { actions.resetQuick(); confirmReset = false }, Modifier.testTag("quick-reset-ok")) { Text("바꾸기 · Reset", fontSize = 18.sp) } },
+        dismissButton = { TextButton(onClick = { confirmReset = false }) { Text("취소 · Cancel", fontSize = 18.sp) } },
     )
 }

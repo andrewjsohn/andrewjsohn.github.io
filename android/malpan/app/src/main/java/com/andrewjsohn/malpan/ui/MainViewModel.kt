@@ -413,7 +413,7 @@ class MainViewModel(
     /** The 처음 board's 전체 지우기: clears the message (undo brings it back). */
     fun homeClearAll() = clear()
 
-    private class QuickPick(val before: LookNav.Snapshot, val after: Message)
+    private class QuickPick(val before: LookNav.Snapshot, val typed: Boolean, val after: Message)
     private var quickPick: QuickPick? = null
         set(v) { field = v; _canTakeBackQuick.value = v != null }
     private val _canTakeBackQuick = MutableStateFlow(false)
@@ -424,9 +424,11 @@ class MainViewModel(
         val before = quickNav.snapshot()
         val item = quickNav.open(z) ?: return
         val p = item.data as? Phrase ?: return
+        val m = _message.value
         choosePhrase(p)
         quickNav.top()
-        quickPick = QuickPick(before, _message.value)
+        // Picking the phrase that is already the message changes nothing, so ◀뒤로 must not undo an earlier edit.
+        quickPick = QuickPick(before, _message.value !== m, _message.value)
     }
 
     /** Frequent phrases' ◀뒤로: up a level; right after a pick, takes it back; at the top, home. */
@@ -434,7 +436,7 @@ class MainViewModel(
         if (quickNav.back()) return
         val pick = quickPick ?: return goHome()
         quickPick = null
-        if (_message.value === pick.after) undo()
+        if (pick.typed && _message.value === pick.after) undo()
         quickNav.restore(pick.before)
     }
 
@@ -618,7 +620,7 @@ class MainViewModel(
         if (settings.phraseSpeaksNow) speak()
     }
 
-    /** Saves the message into 내 문장 (my phrases), and onto the end of 자주 쓰는 말 (the frequent phrases). */
+    /** Saves the message into 내 문장 (my phrases). The frequent phrases are curated separately, in Settings. */
     fun saveMessage() {
         val ko = _message.value.display.trim()
         if (ko.isEmpty()) return
@@ -628,7 +630,6 @@ class MainViewModel(
                 if (c.id == DefaultPhrases.SAVED && c.phrases.none { it.ko == ko }) c.copy(phrases = c.phrases + Phrase(ko, en)) else c
             }
         }
-        addQuick(Phrase(ko, en))
     }
 
     fun addPhrase(categoryId: String, p: Phrase) = updateCategories { cats ->
