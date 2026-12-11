@@ -24,66 +24,182 @@ class LookItem(
 enum class LookPage { CONSONANTS, VOWELS }
 
 /**
- * The look board: everything on a page split into a few big groups (one per box on screen). Looking at a box and
- * confirming opens that group, split again into the boxes, until one thing is left; that is chosen.
+ * The look board: everything on a page split into a few big groups (one per box on screen). Looking at a box (or
+ * pressing it) opens that group, split again into the boxes, until one thing is left; that is chosen.
  *
- * Groups keep the usual ㄱㄴㄷ order (so they are easy to scan), and are cut where the total use is about equal, so
- * common letters like ㅇ and ㅏ need fewer looks than rare ones like ㅃ.
+ * Letters always stay in the usual order (ㄱㄴㄷ… and ㅏㅑㅓ…), so they are easy to find. Within that order the cuts
+ * between boxes are placed to need the fewest presses on average, given how often each thing is used in Korean: a
+ * common letter like ㅇ or ㅏ gets a box of its own (one press), while rare ones like ㅃ share a box and take more.
  */
 object LookBoard {
-    // Rough share of each letter in everyday Korean (first and final consonants together).
+    /*
+     * How often each thing is picked on each page, in percent of the picks on that page. Measured by simulating
+     * typing everyday Korean with this board: conversational question-and-answer sets (songys Chatbot_data,
+     * question_pair), and this app's own phrases and vocabulary. The consonant page is used for first consonants
+     * and for final ones (받침); it is also where a message is spoken. The vowel page is where the page is turned
+     * to the consonants again after a 받침 (먹어 = ㅁ ㅓ ㄱ, turn, ㅇ ㅓ), about one pick in five there.
+     * These agree with published counts of Korean letters (ㅇ by far the commonest consonant, then ㄴ ㄱ ㄹ;
+     * ㅏ then ㅣ ㅓ the commonest vowels); polite -요 makes ㅛ commoner in short messages than in written text.
+     * Nothing is set below 0.1 so that even a very rare letter stays within a few presses.
+     */
     private val consonants = listOf(
-        'ㄱ' to 13f, 'ㄴ' to 13f, 'ㄷ' to 7f, 'ㄹ' to 10f, 'ㅁ' to 6f, 'ㅂ' to 4f, 'ㅅ' to 7f, 'ㅇ' to 20f, 'ㅈ' to 6f,
-        'ㅊ' to 2f, 'ㅋ' to 1f, 'ㅌ' to 2f, 'ㅍ' to 1.5f, 'ㅎ' to 6f, 'ㄲ' to 1f, 'ㄸ' to 0.6f, 'ㅃ' to 0.3f, 'ㅆ' to 2f, 'ㅉ' to 0.3f,
+        'ㄱ' to 8.4f, 'ㄴ' to 10.4f, 'ㄷ' to 3.5f, 'ㄹ' to 7.9f, 'ㅁ' to 5.2f, 'ㅂ' to 3.5f, 'ㅅ' to 6.0f, 'ㅇ' to 18.7f,
+        'ㅈ' to 5.3f, 'ㅊ' to 1.1f, 'ㅋ' to 0.3f, 'ㅌ' to 1.0f, 'ㅍ' to 1.7f, 'ㅎ' to 4.5f,
+        'ㄲ' to 0.9f, 'ㄸ' to 0.4f, 'ㅃ' to 0.3f, 'ㅆ' to 1.4f, 'ㅉ' to 0.3f,
     )
     private val vowels = listOf(
-        'ㅏ' to 23f, 'ㅑ' to 1f, 'ㅓ' to 10f, 'ㅕ' to 4f, 'ㅗ' to 9f, 'ㅛ' to 1.5f, 'ㅜ' to 7f, 'ㅠ' to 1f, 'ㅡ' to 12f,
-        'ㅣ' to 15f, 'ㅐ' to 4f, 'ㅔ' to 4f, 'ㅒ' to 0.2f, 'ㅖ' to 0.5f, 'ㅘ' to 2f, 'ㅙ' to 0.2f, 'ㅚ' to 1f, 'ㅝ' to 1f,
-        'ㅞ' to 0.2f, 'ㅟ' to 0.6f, 'ㅢ' to 1f,
+        'ㅏ' to 17.2f, 'ㅑ' to 0.4f, 'ㅓ' to 6.9f, 'ㅕ' to 3.0f, 'ㅗ' to 5.7f, 'ㅛ' to 5.3f, 'ㅜ' to 4.3f, 'ㅠ' to 0.2f,
+        'ㅡ' to 5.8f, 'ㅣ' to 9.7f, 'ㅐ' to 3.0f, 'ㅔ' to 4.6f, 'ㅒ' to 0.1f, 'ㅖ' to 0.3f, 'ㅘ' to 0.8f, 'ㅙ' to 0.3f,
+        'ㅚ' to 0.4f, 'ㅝ' to 0.8f, 'ㅞ' to 0.1f, 'ㅟ' to 0.3f, 'ㅢ' to 0.2f,
     )
 
+    /** How often the actions are picked on each page (same units): ?, ⌫, space, speak, turn the page. */
+    private class Actions(val ask: Float, val back: Float, val space: Float, val speak: Float, val flip: Float)
+    private val consonantActions = Actions(ask = 0.8f, back = 3.8f, space = 7.3f, speak = 7.4f, flip = 0.2f)
+    private val vowelActions = Actions(ask = 0.1f, back = 3.8f, space = 6.0f, speak = 1.7f, flip = 19.0f)
+
+    /** A suggested word: when there is one, it is often what is wanted, so it should be quick to reach. */
+    private const val WORD_WEIGHT = 10f
+
     fun items(page: LookPage, suggestions: List<String>): List<LookItem> = buildList {
-        suggestions.take(2).forEachIndexed { i, w -> add(LookItem("w$i", w, "단어", LookItem.Kind.WORD, 14f)) }
+        suggestions.take(2).forEachIndexed { i, w -> add(LookItem("w$i", w, "단어", LookItem.Kind.WORD, WORD_WEIGHT)) }
         val letters = if (page == LookPage.CONSONANTS) consonants else vowels
         val kind = if (page == LookPage.CONSONANTS) LookItem.Kind.CONSONANT else LookItem.Kind.VOWEL
         letters.forEach { (c, w) -> add(LookItem("j$c", c.toString(), "", kind, w)) }
-        add(LookItem("space", "띄어쓰기", "space", LookItem.Kind.SPACE, 9f, " "))
-        add(LookItem("back", "⌫", "지우기", LookItem.Kind.BACKSPACE, 6f))
+        // The actions come after the letters, always in the same order on both pages, with turning the page last.
+        val a = if (page == LookPage.CONSONANTS) consonantActions else vowelActions
+        add(LookItem("ask", "?", "물음표", LookItem.Kind.QUESTION, a.ask))
+        add(LookItem("back", "⌫", "지우기", LookItem.Kind.BACKSPACE, a.back))
+        add(LookItem("space", "띄어쓰기", "space", LookItem.Kind.SPACE, a.space, " "))
+        add(LookItem("speak", "말하기", "Speak", LookItem.Kind.SPEAK, a.speak))
         add(
-            if (page == LookPage.CONSONANTS) LookItem("flip", "ㅏ", "모음", LookItem.Kind.FLIP, 4f)
-            else LookItem("flip", "ㄱ", "자음", LookItem.Kind.FLIP, 4f),
+            if (page == LookPage.CONSONANTS) LookItem("flip", "ㅏ", "모음", LookItem.Kind.FLIP, a.flip)
+            else LookItem("flip", "ㄱ", "자음", LookItem.Kind.FLIP, a.flip),
         )
-        add(LookItem("ask", "?", "물음표", LookItem.Kind.QUESTION, 1.5f))
-        add(LookItem("speak", "말하기", "Speak", LookItem.Kind.SPEAK, 4f))
+    }
+
+    /** The most presses anything may take with this many boxes, so that no rare letter is buried too deep. */
+    fun maxDepth(boxes: Int): Int = when {
+        boxes <= 2 -> 7
+        boxes == 3 -> 5
+        else -> 4
     }
 
     /**
-     * Splits [items] into at most [boxes] groups, in order, each holding about the same total weight. Every group
-     * gets at least one item; with fewer items than boxes, each item gets its own box.
+     * Splits [items] into min([boxes], items) groups, in order, every group non-empty: the top of [tree].
      */
     fun split(items: List<LookItem>, boxes: Int): List<List<LookItem>> {
-        val n = items.size
-        val m = minOf(boxes, n)
-        if (m <= 1) return if (n == 0) emptyList() else listOf(items)
-        // Every item also gets an average item's weight, so rare letters don't sink too many looks deep.
-        val even = items.sumOf { it.weight.toDouble() } / n
-        val w = DoubleArray(n) { items[it].weight + even }
-        val total = w.sum()
-        val out = ArrayList<List<LookItem>>(m)
-        var i = 0
-        var sum = 0.0
-        for (g in 0 until m) {
-            val left = m - g
-            if (left == 1) { out += items.subList(i, n); break }
-            val target = total * (g + 1) / m
-            val start = i
-            sum += w[i]; i++
-            // Take the next item while it sits mostly before this group's share ends, leaving one item for every later group.
-            while (i < n - (left - 1) && sum + w[i] / 2 <= target) { sum += w[i]; i++ }
-            out += items.subList(start, i)
-        }
-        return out
+        if (items.size <= 1) return if (items.isEmpty()) emptyList() else listOf(items)
+        return tree(items, boxes).children.map { items.subList(it.start, it.end) }
     }
+
+    /**
+     * What [group] (a group opened from the page [root]) is split into: the same tree as the whole page, so the
+     * boxes inside a box are always the same.
+     */
+    fun splitWithin(root: List<LookItem>, group: List<LookItem>, boxes: Int): List<List<LookItem>> {
+        if (group === root || group.size == root.size) return split(root, boxes)
+        if (group.size <= 1) return if (group.isEmpty()) emptyList() else listOf(group)
+        val start = root.indexOfFirst { it === group[0] }
+        val node = if (start < 0) null else tree(root, boxes).find(start, start + group.size)
+        return node?.children?.map { root.subList(it.start, it.end) } ?: split(group, boxes)
+    }
+
+    /**
+     * The tree of boxes for [items]: the cuts between boxes at every level that make the average number of presses
+     * (weighted by how often each item is used) the smallest, keeping the items' order, with nothing more than
+     * [maxDepth] presses down.
+     */
+    fun tree(items: List<LookItem>, boxes: Int): Node {
+        val key = SplitKey(items.map { it.id to it.weight }, boxes)
+        synchronized(cache) { cache[key] }?.let { return it }
+        val t = OptimalSplit(items.map { it.weight.toDouble() }, boxes, maxDepth(boxes)).build()
+        synchronized(cache) { cache[key] = t }
+        return t
+    }
+
+    /** One box: items [start] until [end] of the page; [children] are the boxes it opens into (none for one item). */
+    class Node(val start: Int, val end: Int, val children: List<Node>) {
+        fun find(s: Int, e: Int): Node? =
+            if (s == start && e == end) this else children.firstOrNull { s >= it.start && e <= it.end }?.find(s, e)
+
+        /** Presses to reach item [i]: 1 for each box opened, counting the last (choosing) press. */
+        fun depthOf(i: Int): Int {
+            val c = children.firstOrNull { i >= it.start && i < it.end } ?: return 0
+            return 1 + c.depthOf(i)
+        }
+    }
+
+    private data class SplitKey(val items: List<Pair<String, Float>>, val boxes: Int)
+    private val cache = object : LinkedHashMap<SplitKey, Node>(64, 0.75f, true) {
+        override fun removeEldestEntry(eldest: MutableMap.MutableEntry<SplitKey, Node>?) = size > 64
+    }
+}
+
+/**
+ * The best "alphabetic" tree over weights [w] (kept in their order) where every node has up to [boxes] children
+ * (exactly min(boxes, size) of them) and no leaf is deeper than [maxDepth]: minimises Σ weight × depth.
+ *
+ * cost(i, j, d) is the cost of showing items i until j on screen with at most d levels left (one press for each
+ * of them now, plus whatever opening their box costs after). part(i, j, k, d) is the best way to cut items i
+ * until j into k boxes. A box with one item is chosen by its press, so costs nothing more.
+ */
+internal class OptimalSplit(private val w: List<Double>, private val boxes: Int, private val maxDepth: Int) {
+    private val n = w.size
+    private val prefix = DoubleArray(n + 1).also { p -> for (i in 0 until n) p[i + 1] = p[i] + w[i] }
+    private val costMemo = HashMap<Long, Double>()
+    private val partMemo = HashMap<Long, Pair<Double, Int>>()
+
+    private fun cap(d: Int): Long = if (d <= 0) 1 else (1..d).fold(1L) { acc, _ -> (acc * boxes).coerceAtMost(1L shl 40) }
+
+    /** Cost of a box holding items i until j that is opened with d levels left; infinite if they can't fit. */
+    private fun box(i: Int, j: Int, d: Int): Double = if (j - i == 1) 0.0 else if (d <= 0 || j - i > cap(d)) INF else cost(i, j, d)
+
+    private fun cost(i: Int, j: Int, d: Int): Double = costMemo.getOrPut(key(i, j, 0, d)) {
+        val k = minOf(boxes, j - i)
+        val p = part(i, j, k, d - 1).first
+        if (p == INF) INF else prefix[j] - prefix[i] + p
+    }
+
+    /** Best cut of items i until j into k boxes, each opened with d levels left: (cost, end of the first box). */
+    private fun part(i: Int, j: Int, k: Int, d: Int): Pair<Double, Int> = partMemo.getOrPut(key(i, j, k, d)) {
+        if (k == 1) return@getOrPut box(i, j, d) to j
+        var best = INF
+        var at = i + 1
+        for (l in i + 1..j - k + 1) {
+            val first = box(i, l, d)
+            if (first == INF) continue
+            val rest = part(l, j, k - 1, d).first
+            if (rest == INF) continue
+            if (first + rest < best - 1e-9) { best = first + rest; at = l }
+        }
+        best to at
+    }
+
+    /** The whole tree. If the items can't fit in [maxDepth] levels at all, more are allowed rather than fail. */
+    fun build(): LookBoard.Node {
+        var depth = maxDepth
+        while (box(0, n, depth) == INF && depth < 64) depth++
+        return node(0, n, depth)
+    }
+
+    /** Items i until j shown on screen with d levels left. */
+    private fun node(i: Int, j: Int, d: Int): LookBoard.Node {
+        if (j - i == 1) return LookBoard.Node(i, j, emptyList())
+        val k = minOf(boxes, j - i)
+        val kids = ArrayList<LookBoard.Node>(k)
+        var s = i
+        for (b in 0 until k) {
+            val e = part(s, j, k - b, d - 1).second
+            kids += if (e - s == 1) LookBoard.Node(s, e, emptyList()) else node(s, e, d - 1)
+            s = e
+        }
+        return LookBoard.Node(i, j, kids)
+    }
+
+    private fun key(i: Int, j: Int, k: Int, d: Int): Long = ((i.toLong() * 64 + j) * 16 + k) * 128 + d
+
+    private companion object { const val INF = Double.POSITIVE_INFINITY }
 }
 
 /**
@@ -100,7 +216,7 @@ class LookNav(boxes: Int) {
     private var stack by mutableStateOf<List<List<LookItem>>>(emptyList())
 
     /** What is in each box now. */
-    val groups: List<List<LookItem>> get() = LookBoard.split(stack.lastOrNull() ?: root, boxes)
+    val groups: List<List<LookItem>> get() = LookBoard.splitWithin(root, stack.lastOrNull() ?: root, boxes)
 
     /** True when a group has been opened (so "back" goes somewhere). */
     val deep: Boolean get() = stack.size > 1

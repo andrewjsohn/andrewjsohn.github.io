@@ -51,6 +51,55 @@ class GazeTest {
         }
     }
 
+    /** Average presses per pick on a page, weighted by how often each thing is used. */
+    private fun averagePresses(page: LookPage, boxes: Int): Double {
+        val items = LookBoard.items(page, emptyList())
+        val tree = LookBoard.tree(items, boxes)
+        return items.indices.sumOf { items[it].weight.toDouble() * tree.depthOf(it) } / items.sumOf { it.weight.toDouble() }
+    }
+
+    @Test fun commonThingsTakeOnePressAndTheAverageIsLow() {
+        // With the usual 6 boxes, the commonest letters (and turning the page, after a 받침) have a box of their own.
+        val c = LookBoard.split(LookBoard.items(LookPage.CONSONANTS, emptyList()), 6)
+        val v = LookBoard.split(LookBoard.items(LookPage.VOWELS, emptyList()), 6)
+        for (l in listOf("ㄱ", "ㄴ", "ㅇ")) assertTrue("$l: $c", c.any { it.size == 1 && it[0].label == l })
+        for (id in listOf("jㅏ", "jㅡ", "jㅣ", "flip")) assertTrue("$id: $v", v.any { it.size == 1 && it[0].id == id })
+        // Before, every letter took 2 presses at 6 boxes; now common ones take 1.
+        assertTrue(averagePresses(LookPage.CONSONANTS, 6) < 1.7)
+        assertTrue(averagePresses(LookPage.VOWELS, 6) < 1.6)
+    }
+
+    /** Every way of cutting [w] (in order) into trees with up to [boxes] boxes: the least Σ weight × presses. */
+    private fun bruteForce(w: List<Double>, boxes: Int): Double {
+        fun shown(lo: Int, hi: Int): Double {
+            val k = minOf(boxes, hi - lo)
+            fun cut(s: Int, parts: Int): Double {
+                if (parts == 1) return if (hi - s == 1) 0.0 else shown(s, hi)
+                var best = Double.MAX_VALUE
+                for (e in s + 1..hi - parts + 1) {
+                    val first = if (e - s == 1) 0.0 else shown(s, e)
+                    best = minOf(best, first + cut(e, parts - 1))
+                }
+                return best
+            }
+            return (lo until hi).sumOf { w[it] } + cut(lo, k)
+        }
+        return shown(0, w.size)
+    }
+
+    @Test fun theCutsAreTheBestPossible() {
+        val rnd = java.util.Random(7)
+        repeat(40) {
+            val n = 3 + rnd.nextInt(6)
+            val boxes = 2 + rnd.nextInt(3)
+            val w = List(n) { 0.1 + rnd.nextInt(30).toDouble() }
+            val items = w.mapIndexed { i, x -> LookItem("i$i", "$i", "", LookItem.Kind.CONSONANT, x.toFloat()) }
+            val tree = LookBoard.tree(items, boxes)
+            val got = items.indices.sumOf { w[it] * tree.depthOf(it) }
+            assertEquals("$w in $boxes boxes", bruteForce(w, boxes), got, 1e-3)
+        }
+    }
+
     /** Looks needed to reach [target]: open the group holding it until it is chosen. */
     private fun looksFor(boxes: Int, page: LookPage, target: String, suggestions: List<String> = emptyList()): Int {
         val nav = LookNav(boxes)

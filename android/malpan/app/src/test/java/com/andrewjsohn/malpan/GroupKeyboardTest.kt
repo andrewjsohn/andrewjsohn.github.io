@@ -62,6 +62,9 @@ class GroupKeyboardTest {
     /** The test tag of box [i] as it is now (its id names what is in it). */
     private fun boxTag(i: Int) = "key:g$i:" + vm.groupNav.groups[i].joinToString(",") { it.id }
 
+    /** The first box holding more than one thing (common letters have a box to themselves, chosen at once). */
+    private fun groupBox() = boxTag(vm.groupNav.groups.indexOfFirst { it.size > 1 })
+
     private fun boxWith(id: String) = vm.groupNav.groups.indexOfFirst { g -> g.any { it.id == id } }
 
     /** Points at a key and lifts, as the helper does, then waits out the repeat guard. */
@@ -103,8 +106,8 @@ class GroupKeyboardTest {
         assertEquals(LookPage.VOWELS, vm.groupNav.page)
         pick("jㅜ"); pick("jㄹ")
         assertEquals("물", vm.message.value.display)
-        // One step into the vowels, for the picture.
-        choose(boxTag(0))
+        // One step into the consonants, for the picture.
+        choose(groupBox())
         shot("51-groups-opened")
     }
 
@@ -112,7 +115,7 @@ class GroupKeyboardTest {
         start()
         rule.onNodeWithTag("key:groupBack").assertIsNotEnabled()
         val top = vm.groupNav.groups.map { g -> g.map { it.id } }
-        choose(boxTag(0))
+        choose(groupBox())
         assertTrue(vm.groupNav.deep)
         rule.onNodeWithTag("key:groupBack").assertIsEnabled()
         choose("key:groupBack")
@@ -150,7 +153,7 @@ class GroupKeyboardTest {
 
     @Test fun anOpenedGroupSurvivesSwitchingScreens() {
         start()
-        choose(boxTag(1))
+        choose(groupBox())
         val opened = vm.groupNav.groups.map { g -> g.map { it.id } }
         vm.setTab(com.andrewjsohn.malpan.ui.Tab.PHRASES)
         rule.mainClock.advanceTimeBy(300)
@@ -164,7 +167,7 @@ class GroupKeyboardTest {
         "ㅁㅜㄹ".forEach(vm::typeJamo)
         start()
         // Partway into a group when it is cleared.
-        choose(boxTag(0))
+        choose(groupBox())
         choose("key:groupClear")
         assertEquals("", vm.message.value.display)
         assertFalse(vm.groupNav.deep)
