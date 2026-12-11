@@ -96,6 +96,13 @@ and 도와주세요, so he can move around the whole app with one switch.
 Phrases can be added, edited, reordered and deleted in Settings → 문장 관리, including "My phrases" saved from the panel.
 Staff language defaults to English and can be any of ML Kit's 50+ languages.
 
+## Tablets (Pixel Tablet)
+
+The same app fits a tablet, sideways in its dock or upright. On a tablet the message, the English under it and the
+buttons beside it are bigger (read from the bed or across the room), and settings keep to a readable column in the
+middle. Android 16 and later decide which way round a tablet's screen is, not the app, so the screen setting has no
+effect there and look mode starts whichever way the tablet is.
+
 ## First run
 
 1. Open **설정 (Settings) → 언어팩 받기 (Download)** once on Wi-Fi or mobile data: Korean↔English translation

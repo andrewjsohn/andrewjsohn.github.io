@@ -1,0 +1,87 @@
+package com.andrewjsohn.malpan
+
+import android.app.Application
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.test.junit4.createComposeRule
+import androidx.compose.ui.test.onRoot
+import androidx.test.core.app.ApplicationProvider
+import androidx.test.ext.junit.runners.AndroidJUnit4
+import com.andrewjsohn.malpan.data.KeyPreview
+import com.andrewjsohn.malpan.data.KeyboardKind
+import com.andrewjsohn.malpan.data.Store
+import com.andrewjsohn.malpan.gaze.LocalGazeSource
+import com.andrewjsohn.malpan.ui.JamoPage
+import com.andrewjsohn.malpan.ui.MainViewModel
+import com.andrewjsohn.malpan.ui.MalpanApp
+import com.andrewjsohn.malpan.ui.Overlay
+import com.andrewjsohn.malpan.ui.Tab
+import com.github.takahirom.roborazzi.captureRoboImage
+import kotlinx.coroutines.Dispatchers
+import org.junit.After
+import org.junit.Before
+import org.junit.Rule
+import org.junit.Test
+import org.junit.runner.RunWith
+import org.robolectric.annotation.Config
+import org.robolectric.annotation.GraphicsMode
+import java.io.File
+
+/**
+ * Every screen on a Pixel Tablet (2560 × 1600 px at 320 dpi = 1280 × 800 dp), sideways (as it sits in its dock)
+ * and upright. Screens go to build/shots/ for a visual check.
+ */
+@RunWith(AndroidJUnit4::class)
+@GraphicsMode(GraphicsMode.Mode.NATIVE)
+@Config(sdk = [35], qualifiers = "w1280dp-h800dp-land-xhdpi")
+class TabletTest {
+    @get:Rule val rule = createComposeRule()
+    private lateinit var dir: File
+    private lateinit var vm: MainViewModel
+    private val gaze = FakeGaze()
+
+    @Before fun setUp() {
+        dir = File.createTempFile("malpan", "").also { it.delete(); it.mkdirs() }
+        vm = MainViewModel(ApplicationProvider.getApplicationContext<Application>(), Store(File(dir, "d.json"), Dispatchers.Unconfined), FakeVoice(), FakeMachine(), FakeInk())
+    }
+
+    @After fun tearDown() { dir.deleteRecursively() }
+
+    private fun start() {
+        "ㅁㅜㄹ ㅈㅜ".forEach { if (it == ' ') vm.space() else vm.typeJamo(it) }
+        rule.mainClock.autoAdvance = false
+        rule.setContent { CompositionLocalProvider(LocalGazeSource provides { gaze }) { MalpanApp(vm) } }
+        rule.mainClock.advanceTimeBy(600)
+    }
+
+    private fun shot(name: String) {
+        rule.mainClock.advanceTimeBy(400)
+        rule.onRoot().captureRoboImage("build/shots/$name.png")
+    }
+
+    private fun everything(prefix: String) {
+        start()
+        shot("$prefix-01-cheonjiin")
+        vm.updateSettings { it.copy(keyboard = KeyboardKind.BIG_JAMO) }
+        vm.setJamoPage(JamoPage.VOWELS)
+        shot("$prefix-02-big-letters")
+        vm.updateSettings { it.copy(keyboard = KeyboardKind.GROUPS, keyPreview = KeyPreview.NEAR_FINGER) }
+        shot("$prefix-03-groups")
+        for ((tab, name) in listOf(Tab.DRAW to "04-draw", Tab.PHRASES to "05-phrases", Tab.PAIN to "06-pain", Tab.LISTEN to "07-listen")) {
+            vm.setTab(tab)
+            shot("$prefix-$name")
+        }
+        vm.setTab(Tab.PHRASES)
+        vm.openCategory(vm.data.value.categories.first().id)
+        shot("$prefix-08-phrase-page")
+        vm.setTab(Tab.LETTERS)
+        for ((o, name) in listOf(Overlay.EDIT to "09-edit", Overlay.SHOW to "10-show", Overlay.SETTINGS to "11-settings", Overlay.PHRASES_MANAGER to "12-phrase-manager", Overlay.LOOK to "13-look")) {
+            vm.open(o)
+            shot("$prefix-$name")
+        }
+    }
+
+    @Test fun sideways() = everything("tab-land")
+
+    @Config(qualifiers = "w800dp-h1280dp-port-xhdpi")
+    @Test fun upright() = everything("tab-port")
+}

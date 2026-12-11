@@ -12,6 +12,9 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.safeDrawingPadding
@@ -71,7 +74,8 @@ fun SettingsScreen(
     var pickLanguage by remember { mutableStateOf(false) }
     val staffName = languages.firstOrNull { it.first == s.staffLanguage }?.second ?: s.staffLanguage
 
-    Column(modifier.fillMaxSize().background(p.bg).safeDrawingPadding()) {
+    // On a tablet, lines this long would be hard to read: the settings keep to a column in the middle.
+    Column(modifier.fillMaxSize().background(p.bg).safeDrawingPadding().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 960.dp)) {
         Row(Modifier.fillMaxWidth().padding(12.dp), verticalAlignment = Alignment.CenterVertically) {
             Text("설정 · Settings", color = p.text, fontSize = 26.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             BigButton("닫기 · Close", p.selected, p.selectedText, Modifier.width(HEADER_BUTTON_WIDTH).heightIn(min = 56.dp), onClick = actions.close)
@@ -161,6 +165,13 @@ fun SettingsScreen(
                     listOf("세로 · upright" to ScreenOrientation.PORTRAIT, "가로 · sideways" to ScreenOrientation.LANDSCAPE, "자동 · turn with phone (if auto-rotate is on)" to ScreenOrientation.AUTO),
                     s.orientation,
                 ) { v -> set { it.copy(orientation = v) } }
+                if (LocalConfiguration.current.smallestScreenWidthDp >= TABLET_DP) {
+                    Text(
+                        "On a tablet, Android (16 and later) doesn't let apps turn the screen: it follows how the tablet " +
+                            "is held or docked, and the letters fit either way.",
+                        color = p.textDim, fontSize = 15.sp,
+                    )
+                }
                 Label("짚은 글자 크게 보기 · Big copy of the key under your finger")
                 Choice(
                     listOf("끔 · off" to KeyPreview.OFF, "손가락 위 · above finger" to KeyPreview.NEAR_FINGER, "글 칸에 · over the message" to KeyPreview.MESSAGE_AREA),

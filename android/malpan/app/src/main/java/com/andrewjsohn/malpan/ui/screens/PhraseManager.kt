@@ -1,5 +1,7 @@
 package com.andrewjsohn.malpan.ui.screens
 
+import androidx.compose.foundation.layout.wrapContentWidth
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.horizontalScroll
@@ -64,7 +66,7 @@ fun PhraseManager(categories: List<Category>, actions: PhraseManagerActions, mod
     var editing by remember { mutableStateOf<Pair<Int, Phrase>?>(null) } // index −1 = new
     var confirmReset by remember { mutableStateOf(false) }
 
-    Column(modifier.fillMaxSize().background(p.bg).safeDrawingPadding().padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
+    Column(modifier.fillMaxSize().background(p.bg).safeDrawingPadding().wrapContentWidth(Alignment.CenterHorizontally).widthIn(max = 960.dp).padding(12.dp), verticalArrangement = Arrangement.spacedBy(10.dp)) {
         Row(verticalAlignment = Alignment.CenterVertically) {
             Text("문장 관리 · Phrases", color = p.text, fontSize = 24.sp, fontWeight = FontWeight.Bold, modifier = Modifier.weight(1f))
             BigButton("완료 · Done", p.selected, p.selectedText, Modifier.width(HEADER_BUTTON_WIDTH).heightIn(min = 56.dp), onClick = actions.close)

@@ -19,6 +19,7 @@ import com.andrewjsohn.malpan.ui.MainViewModel
 import com.andrewjsohn.malpan.ui.MalpanApp
 import com.andrewjsohn.malpan.ui.Overlay
 import com.andrewjsohn.malpan.ui.Tab
+import com.andrewjsohn.malpan.ui.screens.TABLET_DP
 
 class MainActivity : ComponentActivity() {
     private val vm: MainViewModel by viewModels()
@@ -32,13 +33,16 @@ class MainActivity : ComponentActivity() {
             val data by vm.data.collectAsState()
             val orientation = data.settings.orientation
             val overlay by vm.overlay.collectAsState()
-            val landscape = LocalConfiguration.current.orientation == Configuration.ORIENTATION_LANDSCAPE
-            LaunchedEffect(orientation, overlay, landscape) {
+            val config = LocalConfiguration.current
+            val landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE
+            val tablet = config.smallestScreenWidthDp >= TABLET_DP
+            LaunchedEffect(orientation, overlay, landscape, tablet) {
                 requestedOrientation = when {
                     overlay != Overlay.LOOK -> orientation.forActivity()
                     // Look mode is sideways, and once sideways it stays that way round: the calibration belongs to
                     // how the camera sees him.
-                    landscape -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
+                    // (A tablet may not be turned by the app at all: it stays the way it is.)
+                    landscape || tablet -> ActivityInfo.SCREEN_ORIENTATION_LOCKED
                     else -> ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
                 }
             }

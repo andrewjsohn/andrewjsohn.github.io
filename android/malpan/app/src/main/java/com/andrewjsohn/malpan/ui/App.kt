@@ -110,6 +110,7 @@ import com.andrewjsohn.malpan.ui.screens.KeyboardActions
 import com.andrewjsohn.malpan.ui.screens.ListenActions
 import com.andrewjsohn.malpan.ui.screens.ListenScreen
 import com.andrewjsohn.malpan.ui.screens.MessagePanel
+import com.andrewjsohn.malpan.ui.screens.TABLET_DP
 import com.andrewjsohn.malpan.ui.screens.PainActions
 import com.andrewjsohn.malpan.ui.screens.PainBoard
 import com.andrewjsohn.malpan.ui.screens.PanelActions
@@ -238,7 +239,8 @@ private fun MainScreen(vm: MainViewModel) {
             val wide = maxWidth > maxHeight
             if (wide) {
                 // Narrow enough that the keys come out bigger than when upright.
-                val panelWidth = (maxWidth * 0.24f).coerceIn(190.dp, 300.dp)
+                val tablet = LocalConfiguration.current.smallestScreenWidthDp >= TABLET_DP
+                val panelWidth = if (tablet) (maxWidth * 0.27f).coerceIn(240.dp, 420.dp) else (maxWidth * 0.24f).coerceIn(190.dp, 300.dp)
                 // The on-screen keyboard (typing on the Listen screen) only squeezes the tab's content, not the
                 // tabs and the message beside it.
                 Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))) {
@@ -526,7 +528,9 @@ private fun SettingsOverlay(vm: MainViewModel) {
 private fun LookOverlay(vm: MainViewModel) {
     val config = LocalConfiguration.current
     val view = LocalView.current
-    if (config.orientation != Configuration.ORIENTATION_LANDSCAPE) {
+    // On a tablet Android (16 and later) decides which way round the screen is, not the app, so look mode works
+    // whichever way it is.
+    if (config.orientation != Configuration.ORIENTATION_LANDSCAPE && config.smallestScreenWidthDp < TABLET_DP) {
         // Look mode first turns the screen sideways (MainActivity); the camera and calibration start once it has,
         // so both are set up for the way round the phone will stay.
         Box(Modifier.fillMaxSize().background(LocalPalette.current.bg), contentAlignment = Alignment.Center) {

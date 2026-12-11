@@ -1,6 +1,8 @@
 package com.andrewjsohn.malpan.ui.screens
 
 import com.andrewjsohn.malpan.ui.components.FitText
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.unit.em
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -89,6 +91,10 @@ fun MessagePanel(
     side: Boolean = false,
 ) {
     val p = LocalPalette.current
+    // On a tablet the message is read from further away (from the bed, by staff across the room), and there is room:
+    // everything in the panel is bigger.
+    val tablet = LocalConfiguration.current.smallestScreenWidthDp >= TABLET_DP
+    val big = if (tablet) 1.6f else 1f
     Column(
         modifier
             .then(if (side) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
@@ -103,7 +109,7 @@ fun MessagePanel(
         Box(
             Modifier
                 .fillMaxWidth()
-                .then(if (side) Modifier.weight(1f) else Modifier.heightIn(min = (86 * scale).dp, max = (150 * scale).dp))
+                .then(if (side) Modifier.weight(1f) else Modifier.heightIn(min = (86 * scale * big).dp, max = (150 * scale * big).dp))
                 .clip(RoundedCornerShape(14.dp))
                 .accessibleClick(access, label = "고치기 · Edit") { actions.edit() }
                 .testTag("message")
@@ -114,7 +120,7 @@ fun MessagePanel(
                 Text(
                     "여기에 글이 나와요",
                     color = p.textDim,
-                    fontSize = (34 * scale).sp,
+                    fontSize = (34 * scale * big).sp,
                     fontWeight = FontWeight.Medium,
                 )
             } else {
@@ -128,9 +134,9 @@ fun MessagePanel(
                 }
                 FitText(
                     shown,
-                    style = TextStyle(color = p.text, fontWeight = FontWeight.Bold, lineHeight = (48 * scale).sp),
-                    minSp = 26 * scale,
-                    maxSp = 46 * scale,
+                    style = TextStyle(color = p.text, fontWeight = FontWeight.Bold, lineHeight = 1.05.em),
+                    minSp = 26 * scale * (if (tablet) 1.3f else 1f),
+                    maxSp = 46 * scale * big,
                     modifier = Modifier.fillMaxWidth().testTag("message-text"),
                     stepSp = 2f,
                 )
@@ -145,7 +151,7 @@ fun MessagePanel(
             Text(
                 staffLanguageName,
                 color = p.panel,
-                fontSize = 13.sp,
+                fontSize = (13 * big).sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier.background(p.textDim, RoundedCornerShape(6.dp)).padding(horizontal = 6.dp, vertical = 2.dp),
             )
@@ -160,8 +166,8 @@ fun MessagePanel(
             Text(
                 text,
                 color = if (dim) p.textDim else p.text,
-                fontSize = ((if (side) 19 else 22) * scale).sp,
-                lineHeight = ((if (side) 23 else 26) * scale).sp,
+                fontSize = ((if (side) 19 else 22) * scale * (if (tablet) 1.3f else 1f)).sp,
+                lineHeight = ((if (side) 23 else 26) * scale * (if (tablet) 1.3f else 1f)).sp,
                 fontWeight = if (dim) FontWeight.Normal else FontWeight.SemiBold,
                 maxLines = 3,
                 overflow = TextOverflow.Ellipsis,
@@ -196,15 +202,15 @@ fun MessagePanel(
         )
         if (side) {
             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                Row(Modifier.fillMaxWidth().height(58.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().height(if (tablet) 76.dp else 58.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Undo(Modifier.weight(1f)); Edit(Modifier.weight(1f)); Clear(Modifier.weight(1f))
                 }
-                Row(Modifier.fillMaxWidth().height(58.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                Row(Modifier.fillMaxWidth().height(if (tablet) 76.dp else 58.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                     Save(Modifier.weight(1f)); Show(Modifier.weight(1f)); Speak(Modifier.weight(1.4f))
                 }
             }
         } else {
-            Row(Modifier.fillMaxWidth().height(64.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            Row(Modifier.fillMaxWidth().height(if (tablet) 80.dp else 64.dp), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
                 Undo(Modifier.weight(1f)); Edit(Modifier.weight(1f)); Clear(Modifier.weight(1f))
                 Save(Modifier.weight(1f)); Show(Modifier.weight(1f)); Speak(Modifier.weight(1.7f))
             }
@@ -241,16 +247,20 @@ fun PanelButton(
         verticalArrangement = Arrangement.Center,
     ) {
         val c = if (enabled) front else front.copy(alpha = 0.45f)
-        Icon(icon, null, tint = c, modifier = Modifier.size(28.dp))
+        val tablet = LocalConfiguration.current.smallestScreenWidthDp >= TABLET_DP
+        Icon(icon, null, tint = c, modifier = Modifier.size(if (tablet) 34.dp else 28.dp))
         // Shrinks rather than cutting the word off (large system font sizes made "되돌리기" read "되돌…").
         FitText(
             label,
             style = TextStyle(color = c, fontWeight = FontWeight.Bold, textAlign = androidx.compose.ui.text.style.TextAlign.Center),
             minSp = 8f,
-            maxSp = 13f,
+            maxSp = if (tablet) 17f else 13f,
             modifier = Modifier.padding(horizontal = 2.dp),
             maxLines = 1,
             stepSp = 0.5f,
         )
     }
 }
+
+/** Screens at least this wide in both directions (smallest width, dp) are tablets: Pixel Tablet is 800. */
+const val TABLET_DP = 600
