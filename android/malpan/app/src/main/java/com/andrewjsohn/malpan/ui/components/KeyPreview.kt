@@ -198,9 +198,9 @@ fun KeyPreviewLayer(state: KeyPreviewState, mode: KeyPreview, messageArea: Rect?
                         maxLines = 1,
                         stepSp = 2f,
                     )
-                } else if (key.sub != null) {
+                } else if (subText(key.sub, LocalShowEnglish.current) != null) {
                     FitText(
-                        key.sub,
+                        subText(key.sub, LocalShowEnglish.current)!!,
                         style = TextStyle(color = p.textDim, fontWeight = FontWeight.SemiBold, textAlign = TextAlign.Center),
                         minSp = 10f,
                         maxSp = 34f,

@@ -125,6 +125,13 @@ data class Settings(
     val lookSpeak: Boolean = false,
     /** Group keyboard ([KeyboardKind.GROUPS]): how many big boxes the letters are split into. */
     val groupBoxes: Int = 6,
+    /** Show the small English under the keys and phrases (Yes, space, head…). Off: Korean only. */
+    val showEnglish: Boolean = true,
+    /**
+     * Group keyboard, sideways: the panel's lower part (the English for staff and the message buttons) is given to
+     * one more box, the last group, so there is room for one more box (5 boxes: 4 beside it and 1 under the message).
+     */
+    val groupPanelBox: Boolean = false,
 ) {
     /** Helper mode, all at once: sideways, big letters (or the groups, if chosen), big preview, chosen on lift with no hold time, no scanning. */
     fun withHelperMode(): Settings = copy(

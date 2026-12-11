@@ -72,6 +72,7 @@ import com.andrewjsohn.malpan.ui.screens.LookScreen
 import com.andrewjsohn.malpan.ui.components.KeyPreviewLayer
 import com.andrewjsohn.malpan.ui.components.KeyPreviewState
 import com.andrewjsohn.malpan.ui.components.LocalKeyPreview
+import com.andrewjsohn.malpan.ui.components.LocalShowEnglish
 import com.andrewjsohn.malpan.ui.components.spokenLabel
 import kotlinx.coroutines.delay
 import com.andrewjsohn.malpan.data.ScanMode
@@ -105,6 +106,8 @@ import com.andrewjsohn.malpan.ui.screens.EditActions
 import com.andrewjsohn.malpan.ui.screens.EditScreen
 import com.andrewjsohn.malpan.ui.screens.GroupActions
 import com.andrewjsohn.malpan.ui.screens.GroupKeyboard
+import com.andrewjsohn.malpan.ui.screens.groupBoxKey
+import com.andrewjsohn.malpan.ui.components.KeyGrid
 import com.andrewjsohn.malpan.ui.screens.JamoKeyboard
 import com.andrewjsohn.malpan.ui.screens.KeyboardActions
 import com.andrewjsohn.malpan.ui.screens.ListenActions
@@ -133,7 +136,7 @@ fun languageName(code: String): String =
 fun MalpanApp(vm: MainViewModel) {
     val data by vm.data.collectAsState()
     val s = data.settings
-    MalpanTheme(dark = s.dark) {
+    MalpanTheme(dark = s.dark) { CompositionLocalProvider(LocalShowEnglish provides s.showEnglish) {
         val view = LocalView.current
         DisposableEffect(s.keepScreenOn) {
             view.keepScreenOn = s.keepScreenOn
@@ -185,7 +188,7 @@ fun MalpanApp(vm: MainViewModel) {
                 )
             }
         }
-    }
+    } }
 }
 
 @Composable
@@ -213,6 +216,11 @@ private fun MainScreen(vm: MainViewModel) {
         show = { vm.open(Overlay.SHOW) }, speak = vm::speak, openSettings = { vm.open(Overlay.SETTINGS) },
         cursorToEnd = vm::cursorToEnd,
     )
+    // Group keyboard sideways, if chosen: the last box goes under the message instead of the panel's buttons.
+    val groupNav = vm.groupNav
+    val panelSlot: (@Composable (Modifier) -> Unit)? = if (tab == Tab.LETTERS && groupPanelBox(s, wide = true)) {
+        { m -> KeyGrid(listOf(listOf(groupBoxKey(groupNav.groups, groupNav.boxes - 1, groupNav.page, message, vm::openGroup))), access, m.testTag("panel-box")) }
+    } else null
     @Composable
     fun Panel(modifier: Modifier, side: Boolean) = MessagePanel(
         message = message,
@@ -224,6 +232,7 @@ private fun MainScreen(vm: MainViewModel) {
         modifier = modifier.onGloballyPositioned { panelRect = it.boundsInRoot() },
         access = access,
         side = side,
+        slot = panelSlot,
     )
     if (s.speakPointed) PointedSpeech(previewState, vm::speakPointed)
     // The tab's content is moved, not rebuilt, when the phone turns: half-written handwriting, text typed on the
@@ -259,6 +268,10 @@ private fun MainScreen(vm: MainViewModel) {
         }
     }
 }
+
+/** Whether the group keyboard puts its last box in the side panel (sideways, chosen in settings, not scanning). */
+private fun groupPanelBox(s: com.andrewjsohn.malpan.data.Settings, wide: Boolean) =
+    wide && s.keyboard == KeyboardKind.GROUPS && s.groupPanelBox && s.scan == ScanMode.OFF
 
 /** Says the key under the finger, once the finger has rested on it briefly (so a quick slide across doesn't chatter). */
 @Composable
@@ -343,8 +356,10 @@ private fun LettersTab(vm: MainViewModel, access: Access, wide: Boolean) {
         val canTakeBack by vm.canTakeBackPick.collectAsState()
         val groupActions = remember(vm) { GroupActions(open = vm::openGroup, back = vm::groupBack, clearAll = vm::groupClearAll) }
         GroupKeyboard(
-            nav.groups, nav.boxes, nav.page, canBack = nav.deep || canTakeBack, canClear = message.display.isNotEmpty() || nav.deep,
-            access, groupActions, Modifier.fillMaxSize(), vm.signals, wide, message,
+            groups = nav.groups, boxes = nav.boxes, page = nav.page, canBack = nav.deep || canTakeBack,
+            canClear = message.display.isNotEmpty() || nav.deep, access = access, actions = groupActions,
+            modifier = Modifier.fillMaxSize(), signals = vm.signals, wide = wide, message = message,
+            shown = if (groupPanelBox(data.settings, wide)) nav.boxes - 1 else nav.boxes,
         )
     } else if (data.settings.keyboard == KeyboardKind.CHEONJIIN) {
         val numbers by vm.cjNumbers.collectAsState()

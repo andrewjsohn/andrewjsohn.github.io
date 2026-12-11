@@ -218,6 +218,35 @@ internal fun groupGrid(n: Int, wide: Boolean): Pair<Int, Int> =
  * Built on [KeyGrid], so pointing works exactly as on the other keyboards: slide, and lift to choose; the big preview
  * and saying the pointed box work too, and so does scanning.
  */
+/** Box [i] of the group keyboard as a key: what is in it, drawn in its own small grid. */
+internal fun groupBoxKey(groups: List<List<LookItem>>, i: Int, page: LookPage, message: Message?, open: (Int) -> Unit): Key {
+    val items = groups.getOrNull(i).orEmpty()
+    if (items.isEmpty()) return Key("g$i:empty", "", enabled = false) {}
+    val one = items.singleOrNull()
+    val style = when (one?.kind) {
+        null -> if (page == LookPage.CONSONANTS) KeyStyle.CONSONANT else KeyStyle.VOWEL
+        LookItem.Kind.CONSONANT -> KeyStyle.CONSONANT
+        LookItem.Kind.VOWEL -> KeyStyle.VOWEL
+        LookItem.Kind.WORD -> KeyStyle.SELECTED
+        LookItem.Kind.SPEAK -> KeyStyle.SPEAK
+        LookItem.Kind.BACKSPACE -> KeyStyle.DANGER
+        else -> KeyStyle.ACTION
+    }
+    val letter = one?.takeIf { it.kind == LookItem.Kind.CONSONANT || it.kind == LookItem.Kind.VOWEL }
+    return Key(
+        // The id names what is inside, so a new set of groups counts as new keys (scanning starts over).
+        id = "g$i:" + items.joinToString(",") { it.id },
+        // What the preview shows and "say the pointed key" reads: the page switch is named (모음/자음), not
+        // shown as a letter, since choosing it types nothing.
+        label = items.joinToString(" ") { if (it.kind == LookItem.Kind.FLIP) it.sub else it.label },
+        sub = one?.sub?.ifEmpty { null },
+        style = style,
+        description = (if (one == null) "묶음 ${i + 1}: " else "") + items.joinToString(" ") { if (it.sub.isEmpty()) it.label else "${it.label} ${it.sub}" },
+        preview = letter?.let { l -> previewOf(message) { it.typeJamo(l.value[0]) } },
+        content = { color -> BoardItems(items, { color }, color.copy(alpha = 0.8f)) },
+    ) { open(i) }
+}
+
 @Composable
 fun GroupKeyboard(
     groups: List<List<LookItem>>,
@@ -232,42 +261,19 @@ fun GroupKeyboard(
     signals: Flow<Unit> = emptyFlow(),
     wide: Boolean = false,
     message: Message? = null,
+    /** How many of the boxes are laid out here; the rest (the last box) is drawn elsewhere (the side panel). */
+    shown: Int = boxes,
 ) {
-    fun box(i: Int): Key {
-        val items = groups.getOrNull(i).orEmpty()
-        if (items.isEmpty()) return Key("g$i:empty", "", enabled = false) {}
-        val one = items.singleOrNull()
-        val style = when (one?.kind) {
-            null -> if (page == LookPage.CONSONANTS) KeyStyle.CONSONANT else KeyStyle.VOWEL
-            LookItem.Kind.CONSONANT -> KeyStyle.CONSONANT
-            LookItem.Kind.VOWEL -> KeyStyle.VOWEL
-            LookItem.Kind.WORD -> KeyStyle.SELECTED
-            LookItem.Kind.SPEAK -> KeyStyle.SPEAK
-            LookItem.Kind.BACKSPACE -> KeyStyle.DANGER
-            else -> KeyStyle.ACTION
-        }
-        val letter = one?.takeIf { it.kind == LookItem.Kind.CONSONANT || it.kind == LookItem.Kind.VOWEL }
-        return Key(
-            // The id names what is inside, so a new set of groups counts as new keys (scanning starts over).
-            id = "g$i:" + items.joinToString(",") { it.id },
-            // What the preview shows and "say the pointed key" reads: the page switch is named (모음/자음), not
-            // shown as a letter, since choosing it types nothing.
-            label = items.joinToString(" ") { if (it.kind == LookItem.Kind.FLIP) it.sub else it.label },
-            sub = one?.sub?.ifEmpty { null },
-            style = style,
-            description = (if (one == null) "묶음 ${i + 1}: " else "") + items.joinToString(" ") { if (it.sub.isEmpty()) it.label else "${it.label} ${it.sub}" },
-            preview = letter?.let { l -> previewOf(message) { it.typeJamo(l.value[0]) } },
-            content = { color -> BoardItems(items, { color }, color.copy(alpha = 0.8f)) },
-        ) { actions.open(i) }
-    }
+    fun box(i: Int) = groupBoxKey(groups, i, page, message, actions.open)
+
     // Sideways the buttons are narrow: "◀뒤로" stays on one line and "전체 지우기" breaks between its words.
     val back = Key("groupBack", "◀뒤로", "한 단계 · back a step", style = KeyStyle.ACTION,
         // While scanning it always counts as a key, so the row with "clear all" never holds one key alone (a row
         // with one key is chosen by a single press).
         enabled = canBack || access.scan != ScanMode.OFF, maxSp = 40, description = "한 단계 뒤로 · Back a step", onSelect = actions.back)
     val clear = Key("groupClear", if (wide) "전체\n지우기" else "전체 지우기", "clear all", style = KeyStyle.DANGER, enabled = canClear, maxSp = 34, description = "전체 지우기 · Clear all", onSelect = actions.clearAll)
-    val (rows, cols) = groupGrid(boxes, wide)
-    val boxRows = List(rows) { r -> List(cols) { c -> r * cols + c }.filter { it < boxes }.map(::box) }
+    val (rows, cols) = groupGrid(shown, wide)
+    val boxRows = List(rows) { r -> List(cols) { c -> r * cols + c }.filter { it < shown }.map(::box) }
     val all: List<List<Key>>
     val weights: List<Float>
     if (wide) {

@@ -18,6 +18,15 @@ import com.andrewjsohn.malpan.ui.Tab
 import com.github.takahirom.roborazzi.captureRoboImage
 import kotlinx.coroutines.Dispatchers
 import org.junit.After
+import androidx.compose.ui.semantics.SemanticsActions
+import androidx.compose.ui.test.assertIsDisplayed
+import androidx.compose.ui.test.onAllNodesWithTag
+import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.performSemanticsAction
+import org.junit.Assert.assertEquals
+import androidx.compose.ui.test.assertCountEquals
+import androidx.compose.ui.test.onAllNodesWithText
+import com.andrewjsohn.malpan.ui.components.subText
 import org.junit.Before
 import org.junit.Rule
 import org.junit.Test
@@ -81,6 +90,49 @@ class TabletTest {
     }
 
     @Test fun sideways() = everything("tab-land")
+
+    /** The empty message's two big lines must not overlap, and with English off only Korean is under the keys. */
+    @Test fun emptyMessageAndNoEnglish() {
+        vm.updateSettings { it.copy(showEnglish = false, keyboard = KeyboardKind.BIG_JAMO) }
+        rule.mainClock.autoAdvance = false
+        rule.setContent { MalpanApp(vm) }
+        shot("tab-land-20-empty-no-english")
+        vm.setTab(Tab.PHRASES)
+        shot("tab-land-21-phrases-no-english")
+        rule.onAllNodesWithText("Answers").assertCountEquals(0)
+        rule.onAllNodesWithText("대답").assertCountEquals(1)
+        vm.updateSettings { it.copy(showEnglish = true) }
+        rule.mainClock.advanceTimeBy(300)
+        rule.onAllNodesWithText("Answers").assertCountEquals(1)
+    }
+
+    /** Five boxes sideways, the fifth in place of the panel's English and buttons; choosing it works like any box. */
+    @Test fun fiveBoxesWithOneUnderTheMessage() {
+        vm.updateSettings { it.copy(keyboard = KeyboardKind.GROUPS, groupBoxes = 5, groupPanelBox = true, showEnglish = false) }
+        rule.mainClock.autoAdvance = false
+        rule.setContent { MalpanApp(vm) }
+        shot("tab-land-22-five-boxes")
+        assertEquals(5, vm.groupNav.groups.size)
+        rule.onNodeWithTag("panel-box").assertIsDisplayed()
+        rule.onAllNodesWithTag("panel:말하기").assertCountEquals(0)
+        val last = vm.groupNav.groups[4].map { it.id }
+        rule.onNodeWithTag("key:g4:" + last.joinToString(",")).performSemanticsAction(SemanticsActions.OnClick)
+        rule.mainClock.autoAdvance = true
+        rule.waitForIdle()
+        rule.mainClock.autoAdvance = false
+        assertEquals(last, vm.groupNav.groups.flatten().map { it.id })
+        shot("tab-land-23-five-boxes-opened")
+        // Four boxes in the grid beside the message.
+        for (i in 0 until 4) rule.onNodeWithTag("key:g$i:" + vm.groupNav.groups[i].joinToString(",") { it.id }).assertIsDisplayed()
+    }
+
+    @Test fun subTextKeepsOnlyKorean() {
+        assertEquals("한 단계", subText("한 단계 · back a step", english = false))
+        assertEquals(null, subText("Speak", english = false))
+        assertEquals("지우기", subText("지우기", english = false))
+        assertEquals("1 / 3", subText("1 / 3", english = false))
+        assertEquals("Speak", subText("Speak", english = true))
+    }
 
     @Config(qualifiers = "w800dp-h1280dp-port-xhdpi")
     @Test fun upright() = everything("tab-port")

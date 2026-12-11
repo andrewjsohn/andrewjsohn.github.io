@@ -54,6 +54,9 @@ Turning the phone keeps what was typed, a half-drawn letter, and a running micro
   letter is typed it takes that letter back and shows the same boxes again;
   **전체 지우기 (clear all)** empties the message and starts again from the consonants (되돌리기, undo, brings the
   message back). The big copy, saying the pointed box, and scanning all work on the boxes as well.
+  Boxes can be 4, 5, 6 or 8. Sideways, **왼쪽 아래도 묶음 칸으로** gives the panel's lower part (the English line
+  and the message buttons) to the last box, so 5 boxes are 4 beside the message and 1 under it.
+- **No English** (optional, Settings → 화면): hides the small English under keys and phrases, keeping only Korean.
 
 Letters keep their size when the app is left and opened again: key labels are sized once for each key's size and
 font, instead of being re-measured every time the app comes back.

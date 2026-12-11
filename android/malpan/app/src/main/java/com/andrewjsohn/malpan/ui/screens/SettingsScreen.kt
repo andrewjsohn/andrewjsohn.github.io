@@ -151,7 +151,14 @@ fun SettingsScreen(
                         color = p.textDim, fontSize = 15.sp,
                     )
                     Label("묶음 수 · Number of boxes")
-                    Choice(listOf("4칸 · 4" to 4, "6칸 · 6" to 6, "8칸 · 8" to 8), s.groupBoxes) { v -> set { it.copy(groupBoxes = v) } }
+                    Choice(listOf("4칸 · 4" to 4, "5칸 · 5" to 5, "6칸 · 6" to 6, "8칸 · 8" to 8), s.groupBoxes) { v -> set { it.copy(groupBoxes = v) } }
+                    Toggle("왼쪽 아래도 묶음 칸으로 · Sideways: use the bottom-left (English and message buttons) for one more box", s.groupPanelBox) { v -> set { it.copy(groupPanelBox = v) } }
+                    Text(
+                        "With this on, the last box sits under the message instead of the English line and the buttons " +
+                            "(undo, edit, speak…). 5 boxes then gives 4 big boxes beside the message and 1 under it. " +
+                            "Speak, delete and space are in the boxes; tapping the message still opens editing.",
+                        color = p.textDim, fontSize = 14.sp,
+                    )
                 }
                 Text(
                     "Try it: turns the screen sideways (the keys get most of the screen), uses the big-letter keyboard " +
@@ -247,6 +254,7 @@ fun SettingsScreen(
             Section("화면 · Display") {
                 Label("글 크기 · Message text size")
                 Choice(listOf("작게" to 0.85f, "보통" to 1f, "크게" to 1.2f, "아주 크게" to 1.45f), s.messageScale) { v -> set { it.copy(messageScale = v) } }
+                Toggle("영어 작은 글씨 · Small English under keys and phrases", s.showEnglish) { v -> set { it.copy(showEnglish = v) } }
                 Toggle("어두운 화면 · Dark screen", s.dark) { v -> set { it.copy(dark = v) } }
                 Toggle("화면 켜 두기 · Keep screen on", s.keepScreenOn) { v -> set { it.copy(keepScreenOn = v) } }
             }

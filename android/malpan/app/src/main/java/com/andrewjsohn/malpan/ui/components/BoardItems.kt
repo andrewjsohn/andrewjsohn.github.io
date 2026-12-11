@@ -37,9 +37,10 @@ fun BoardItems(items: List<LookItem>, color: (LookItem) -> Color, dim: Color, mo
         0 -> {}
         1 -> {
             val it = items[0]
+            val sub = subText(it.sub, LocalShowEnglish.current).orEmpty()
             Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
                 FitText(it.label, TextStyle(color = color(it), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center), 20f, 300f, Modifier.fillMaxWidth().weight(1f))
-                if (it.sub.isNotEmpty()) FitText(it.sub, TextStyle(color = dim, textAlign = TextAlign.Center), 12f, 34f, Modifier.fillMaxWidth().weight(0.25f))
+                if (sub.isNotEmpty()) FitText(sub, TextStyle(color = dim, textAlign = TextAlign.Center), 12f, 34f, Modifier.fillMaxWidth().weight(0.25f))
             }
         }
         else -> BoxWithConstraints(modifier.fillMaxSize()) {
@@ -64,8 +65,9 @@ fun BoardItems(items: List<LookItem>, color: (LookItem) -> Color, dim: Color, mo
                                             TextStyle(color = color(it), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
                                             10f, 120f, Modifier.fillMaxWidth().weight(1f),
                                         )
-                                        if (framed && it.sub.isNotEmpty() && it.sub != it.label) {
-                                            FitText(it.sub, TextStyle(color = dim, textAlign = TextAlign.Center), 8f, 18f, Modifier.fillMaxWidth().weight(0.35f))
+                                        val sub = subText(it.sub, LocalShowEnglish.current).orEmpty()
+                                        if (framed && sub.isNotEmpty() && sub != it.label) {
+                                            FitText(sub, TextStyle(color = dim, textAlign = TextAlign.Center), 8f, 18f, Modifier.fillMaxWidth().weight(0.35f))
                                         }
                                     }
                                 }

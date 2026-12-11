@@ -71,6 +71,20 @@ import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.emptyFlow
 import kotlin.math.hypot
 
+/** False when the small English under keys is turned off (settings): see [subText]. */
+val LocalShowEnglish = staticCompositionLocalOf { true }
+
+/**
+ * A key's small second line as it should be shown: whole when English is on; otherwise only its Korean parts
+ * ("한 단계 · back a step" → "한 단계"), and nothing when it is only English ("Speak", "head").
+ */
+fun subText(sub: String?, english: Boolean): String? {
+    if (sub == null || english) return sub
+    return sub.split("·").map { it.trim() }
+        .filter { part -> part.isNotEmpty() && !(part.any { it in 'a'..'z' || it in 'A'..'Z' } && part.none { it in '가'..'힣' || it in 'ㄱ'..'ㆎ' }) }
+        .joinToString(" · ").ifEmpty { null }
+}
+
 /** The extra row every grid shows while scanning: switch screen, undo, clear, help. Empty when not provided. */
 val LocalScanNav = staticCompositionLocalOf<List<Key>> { emptyList() }
 
@@ -449,9 +463,10 @@ private fun KeyCell(key: Key, pressed: Boolean, lit: Boolean, dwell: Float, p: P
                 maxLines = if (' ' in key.label || '\n' in key.label) 3 else 1,
                 stepSp = 2f,
             )
-            if (key.sub != null) {
+            val sub = subText(key.sub, LocalShowEnglish.current)
+            if (sub != null) {
                 FitText(
-                    key.sub,
+                    sub,
                     style = TextStyle(color = color.copy(alpha = 0.85f), fontWeight = FontWeight.Medium, textAlign = key.align),
                     minSp = 10f,
                     maxSp = 18f,

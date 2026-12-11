@@ -1,6 +1,7 @@
 package com.andrewjsohn.malpan.ui.screens
 
 import com.andrewjsohn.malpan.ui.components.FitText
+import com.andrewjsohn.malpan.ui.components.LocalShowEnglish
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.unit.em
 import androidx.compose.foundation.background
@@ -89,7 +90,10 @@ fun MessagePanel(
     access: Access = Access(),
     /** Sideways screen: the panel is a column down the left, with the buttons in two rows at its foot. */
     side: Boolean = false,
+    /** Sideways only: drawn in place of the English and the buttons, under the message (one more group box). */
+    slot: (@Composable (Modifier) -> Unit)? = null,
 ) {
+    val slotted = side && slot != null
     val p = LocalPalette.current
     // On a tablet the message is read from further away (from the bed, by staff across the room), and there is room:
     // everything in the panel is bigger.
@@ -109,7 +113,7 @@ fun MessagePanel(
         Box(
             Modifier
                 .fillMaxWidth()
-                .then(if (side) Modifier.weight(1f) else Modifier.heightIn(min = (86 * scale * big).dp, max = (150 * scale * big).dp))
+                .then(if (side) Modifier.weight(if (slotted) 0.7f else 1f) else Modifier.heightIn(min = (86 * scale * big).dp, max = (150 * scale * big).dp))
                 .clip(RoundedCornerShape(14.dp))
                 .accessibleClick(access, label = "고치기 · Edit") { actions.edit() }
                 .testTag("message")
@@ -121,6 +125,8 @@ fun MessagePanel(
                     "여기에 글이 나와요",
                     color = p.textDim,
                     fontSize = (34 * scale * big).sp,
+                    // Spaced for its own size: the theme's fixed line height made two big lines overlap.
+                    lineHeight = 1.15.em,
                     fontWeight = FontWeight.Medium,
                 )
             } else {
@@ -143,8 +149,12 @@ fun MessagePanel(
             }
         }
 
-        // What staff will hear
-        Row(
+        if (slotted) {
+            slot!!(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp))
+            return@Column
+        }
+        // What staff will hear (with English turned off, only once there is something to hear)
+        if (translation.state != TranslationUi.State.EMPTY || LocalShowEnglish.current) Row(
             Modifier.fillMaxWidth().padding(top = 2.dp, bottom = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
