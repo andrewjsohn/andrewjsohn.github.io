@@ -24,6 +24,7 @@ import androidx.compose.ui.test.onAllNodesWithTag
 import androidx.compose.ui.test.onNodeWithTag
 import androidx.compose.ui.test.performSemanticsAction
 import org.junit.Assert.assertEquals
+import org.junit.Assert.assertTrue
 import androidx.compose.ui.test.assertCountEquals
 import androidx.compose.ui.test.onAllNodesWithText
 import com.andrewjsohn.malpan.ui.components.subText
@@ -115,6 +116,11 @@ class TabletTest {
         assertEquals(5, vm.groupNav.groups.size)
         rule.onNodeWithTag("panel-box").assertIsDisplayed()
         rule.onAllNodesWithTag("panel:말하기").assertCountEquals(0)
+        // The box under the message is the same size as the boxes beside it.
+        fun size(tag: String) = rule.onNodeWithTag(tag).fetchSemanticsNode().size
+        val panelBox = size("key:g4:" + vm.groupNav.groups[4].joinToString(",") { it.id })
+        val gridBox = size("key:g2:" + vm.groupNav.groups[2].joinToString(",") { it.id })
+        assertTrue("panel box $panelBox vs grid box $gridBox", kotlin.math.abs(panelBox.width - gridBox.width) <= 4 && kotlin.math.abs(panelBox.height - gridBox.height) <= 4)
         val last = vm.groupNav.groups[4].map { it.id }
         rule.onNodeWithTag("key:g4:" + last.joinToString(",")).performSemanticsAction(SemanticsActions.OnClick)
         rule.mainClock.autoAdvance = true

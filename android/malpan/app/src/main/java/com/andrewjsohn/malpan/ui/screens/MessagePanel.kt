@@ -103,8 +103,9 @@ fun MessagePanel(
         modifier
             .then(if (side) Modifier.fillMaxHeight() else Modifier.fillMaxWidth())
             .background(p.panel, if (side) RoundedCornerShape(topEnd = 22.dp, bottomEnd = 22.dp) else RoundedCornerShape(bottomStart = 22.dp, bottomEnd = 22.dp))
-            .padding(horizontal = if (side) 10.dp else 12.dp)
-            .padding(top = 6.dp, bottom = 8.dp),
+            .padding(horizontal = if (slotted) PANEL_SLOT_PAD else if (side) 10.dp else 12.dp)
+            // With a box under the message, its edges line up with the keys' rows beside it (6 dp around and between).
+            .padding(top = 6.dp, bottom = if (slotted) 6.dp else 8.dp),
     ) {
         // Korean message
         val scroll = rememberScrollState()
@@ -113,7 +114,7 @@ fun MessagePanel(
         Box(
             Modifier
                 .fillMaxWidth()
-                .then(if (side) Modifier.weight(if (slotted) 0.7f else 1f) else Modifier.heightIn(min = (86 * scale * big).dp, max = (150 * scale * big).dp))
+                .then(if (side) Modifier.weight(1f).padding(bottom = if (slotted) 3.dp else 0.dp) else Modifier.heightIn(min = (86 * scale * big).dp, max = (150 * scale * big).dp))
                 .clip(RoundedCornerShape(14.dp))
                 .accessibleClick(access, label = "고치기 · Edit") { actions.edit() }
                 .testTag("message")
@@ -150,7 +151,8 @@ fun MessagePanel(
         }
 
         if (slotted) {
-            slot!!(Modifier.fillMaxWidth().weight(1f).padding(top = 8.dp))
+            // The same height as one row of keys beside it: the message and the box share the height equally.
+            slot!!(Modifier.fillMaxWidth().weight(1f).padding(top = 3.dp))
             return@Column
         }
         // What staff will hear (with English turned off, only once there is something to hear)
@@ -274,3 +276,6 @@ fun PanelButton(
 
 /** Screens at least this wide in both directions (smallest width, dp) are tablets: Pixel Tablet is 800. */
 const val TABLET_DP = 600
+
+/** Side padding of the panel when it holds a group box (so the panel's width works out the box's width). */
+val PANEL_SLOT_PAD = 6.dp

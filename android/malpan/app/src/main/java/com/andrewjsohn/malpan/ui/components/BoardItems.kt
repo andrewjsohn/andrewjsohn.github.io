@@ -16,6 +16,10 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.style.LineHeightStyle
+import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
@@ -24,7 +28,17 @@ import kotlin.math.ceil
 import kotlin.math.roundToInt
 import kotlin.math.sqrt
 
+/** Lines exactly as tall as the letters' size (no space above or below), so a letter can fill its cell. */
+private val TIGHT = LineHeightStyle(LineHeightStyle.Alignment.Center, LineHeightStyle.Trim.Both)
+
 /** True for a plain letter; words and actions get a frame (and their small name) so they stand apart from letters. */
+private val GAP = 6.dp
+
+private fun letterStyle(color: Color) = TextStyle(
+    color = color, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center,
+    lineHeight = 1.em, lineHeightStyle = TIGHT, platformStyle = PlatformTextStyle(includeFontPadding = false),
+)
+
 private val LookItem.isLetter get() = kind == LookItem.Kind.CONSONANT || kind == LookItem.Kind.VOWEL
 
 /**
@@ -39,7 +53,15 @@ fun BoardItems(items: List<LookItem>, color: (LookItem) -> Color, dim: Color, mo
             val it = items[0]
             val sub = subText(it.sub, LocalShowEnglish.current).orEmpty()
             Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
-                FitText(it.label, TextStyle(color = color(it), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center), 20f, 300f, Modifier.fillMaxWidth().weight(1f))
+                val style = letterStyle(color(it))
+                if (it.isLetter) {
+                    BoxWithConstraints(Modifier.fillMaxWidth().weight(1f)) {
+                        val px = with(LocalDensity.current) { maxWidth.toPx() to maxHeight.toPx() }
+                        InkText(it.label, style, rememberInkSize(listOf(it.label), style, px.first, px.second), Modifier.fillMaxSize())
+                    }
+                } else {
+                    FitText(it.label, style, 20f, 300f, Modifier.fillMaxWidth().weight(1f))
+                }
                 if (sub.isNotEmpty()) FitText(sub, TextStyle(color = dim, textAlign = TextAlign.Center), 12f, 34f, Modifier.fillMaxWidth().weight(0.25f))
             }
         }
@@ -47,9 +69,14 @@ fun BoardItems(items: List<LookItem>, color: (LookItem) -> Color, dim: Color, mo
             val n = items.size
             val cols = ceil(sqrt(n * maxWidth.value / maxHeight.value.coerceAtLeast(1f))).roundToInt().coerceIn(1, n)
             val rows = ceil(n / cols.toFloat()).roundToInt()
-            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+            // All letters in the box share one size: the largest at which each fits its cell.
+            val gapPx = with(LocalDensity.current) { GAP.toPx() }
+            val cellW = (constraints.maxWidth - gapPx * (cols - 1)) / cols
+            val cellH = (constraints.maxHeight - gapPx * (rows - 1)) / rows
+            val letterSp = rememberInkSize(items.filter { it.isLetter }.map { it.label }, letterStyle(dim), cellW, cellH)
+            Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(GAP)) {
                 for (r in 0 until rows) {
-                    Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(Modifier.fillMaxWidth().weight(1f), horizontalArrangement = Arrangement.spacedBy(GAP)) {
                         for (col in 0 until cols) {
                             val it = items.getOrNull(r * cols + col)
                             val framed = it != null && !it.isLetter
@@ -59,12 +86,10 @@ fun BoardItems(items: List<LookItem>, color: (LookItem) -> Color, dim: Color, mo
                                 contentAlignment = Alignment.Center,
                             ) {
                                 if (it != null) {
-                                    Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
-                                        FitText(
-                                            it.label,
-                                            TextStyle(color = color(it), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center),
-                                            10f, 120f, Modifier.fillMaxWidth().weight(1f),
-                                        )
+                                    if (!framed) {
+                                        InkText(it.label, letterStyle(color(it)), letterSp, Modifier.fillMaxSize())
+                                    } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.Center) {
+                                        FitText(it.label, letterStyle(color(it)), 10f, 400f, Modifier.fillMaxWidth().weight(1f))
                                         val sub = subText(it.sub, LocalShowEnglish.current).orEmpty()
                                         if (framed && sub.isNotEmpty() && sub != it.label) {
                                             FitText(sub, TextStyle(color = dim, textAlign = TextAlign.Center), 8f, 18f, Modifier.fillMaxWidth().weight(0.35f))

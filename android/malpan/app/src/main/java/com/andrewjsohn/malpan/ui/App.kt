@@ -107,6 +107,8 @@ import com.andrewjsohn.malpan.ui.screens.EditScreen
 import com.andrewjsohn.malpan.ui.screens.GroupActions
 import com.andrewjsohn.malpan.ui.screens.GroupKeyboard
 import com.andrewjsohn.malpan.ui.screens.groupBoxKey
+import com.andrewjsohn.malpan.ui.screens.groupPanelWidth
+import com.andrewjsohn.malpan.ui.screens.PANEL_SLOT_PAD
 import com.andrewjsohn.malpan.ui.components.KeyGrid
 import com.andrewjsohn.malpan.ui.screens.JamoKeyboard
 import com.andrewjsohn.malpan.ui.screens.KeyboardActions
@@ -249,7 +251,12 @@ private fun MainScreen(vm: MainViewModel) {
             if (wide) {
                 // Narrow enough that the keys come out bigger than when upright.
                 val tablet = LocalConfiguration.current.smallestScreenWidthDp >= TABLET_DP
-                val panelWidth = if (tablet) (maxWidth * 0.27f).coerceIn(240.dp, 420.dp) else (maxWidth * 0.24f).coerceIn(190.dp, 300.dp)
+                val panelWidth = when {
+                    // The box under the message is as wide as the boxes beside it.
+                    panelSlot != null -> groupPanelWidth(maxWidth, groupNav.boxes - 1, rail = TAB_RAIL_WIDTH, gap = 6.dp, pad = PANEL_SLOT_PAD)
+                    tablet -> (maxWidth * 0.27f).coerceIn(240.dp, 420.dp)
+                    else -> (maxWidth * 0.24f).coerceIn(190.dp, 300.dp)
+                }
                 // The on-screen keyboard (typing on the Listen screen) only squeezes the tab's content, not the
                 // tabs and the message beside it.
                 Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))) {
@@ -268,6 +275,8 @@ private fun MainScreen(vm: MainViewModel) {
         }
     }
 }
+
+private val TAB_RAIL_WIDTH = 70.dp
 
 /** Whether the group keyboard puts its last box in the side panel (sideways, chosen in settings, not scanning). */
 private fun groupPanelBox(s: com.andrewjsohn.malpan.data.Settings, wide: Boolean) =
@@ -439,7 +448,7 @@ private fun TabBar(tab: Tab, access: Access, onTab: (Tab) -> Unit, onLook: (() -
 private fun TabRail(tab: Tab, access: Access, onTab: (Tab) -> Unit, onLook: (() -> Unit)?, onSettings: () -> Unit) {
     val p = LocalPalette.current
     Column(
-        Modifier.fillMaxHeight().width(70.dp).background(p.panel).padding(horizontal = 4.dp, vertical = 5.dp),
+        Modifier.fillMaxHeight().width(TAB_RAIL_WIDTH).background(p.panel).padding(horizontal = 4.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
         TabItem(Icons.Filled.Keyboard, "글자", tab == Tab.LETTERS, access, Modifier.weight(1f)) { onTab(Tab.LETTERS) }

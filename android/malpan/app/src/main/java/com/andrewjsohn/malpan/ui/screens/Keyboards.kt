@@ -2,6 +2,7 @@ package com.andrewjsohn.malpan.ui.screens
 
 import androidx.compose.runtime.Composable
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.unit.Dp
 import com.andrewjsohn.malpan.hangul.Cheonjiin
 import com.andrewjsohn.malpan.hangul.Message
 import com.andrewjsohn.malpan.ui.JamoPage
@@ -199,6 +200,21 @@ fun JamoKeyboard(
     KeyGrid(rows, access, modifier, rowWeights = weights, signals = signals)
 }
 
+/** Width of the back / clear-all column sideways, as a share of one box: narrow, so the boxes get the room. */
+const val GROUP_SIDE_WEIGHT = 0.45f
+
+/**
+ * Sideways with a box under the message: the panel width that makes that box exactly as wide as the boxes in the
+ * grid. [width] is the whole screen's; [rail] is the tabs' strip, [gap] the keys' gap (also the grid's padding).
+ */
+fun groupPanelWidth(width: Dp, shownInGrid: Int, rail: Dp, gap: Dp, pad: Dp): Dp {
+    val cols = groupGrid(shownInGrid, wide = true).second
+    // Grid: width - rail - panel - 2·gap padding, holding cols boxes + the side column with cols gaps between them;
+    // panel = box + 2·pad.
+    val box = (width - rail - pad * 2 - gap * 2 - gap * cols) / (cols + GROUP_SIDE_WEIGHT + 1)
+    return box + pad * 2
+}
+
 /** What the group keyboard's keys do. */
 class GroupActions(
     val open: (Int) -> Unit = {},
@@ -278,7 +294,7 @@ fun GroupKeyboard(
     val weights: List<Float>
     if (wide) {
         // The two buttons stack in a narrower column on the right.
-        val side = listOf(back, clear).map { it.reweighted(0.75f) }
+        val side = listOf(back, clear).map { it.reweighted(GROUP_SIDE_WEIGHT) }
         all = if (rows == 1) listOf(boxRows[0] + side) else boxRows.mapIndexed { r, row -> if (r < 2) row + side[r] else row }
         weights = List(all.size) { 1f }
     } else {
