@@ -40,6 +40,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.andrewjsohn.malpan.data.KeyPreview
 import com.andrewjsohn.malpan.data.Pain
+import com.andrewjsohn.malpan.data.Phrase
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.TextStyle
@@ -59,6 +60,13 @@ class SettingsActions(
     val startLook: () -> Unit = {},
     val clearHistory: () -> Unit = {},
     val close: () -> Unit = {},
+    // 자주 쓰는 말 (frequent phrases).
+    val addQuick: (Phrase) -> Unit = {},
+    val editQuick: (Int, Phrase) -> Unit = { _, _ -> },
+    val deleteQuick: (Int) -> Unit = {},
+    val moveQuick: (Int, Int) -> Unit = { _, _ -> },
+    val addMessageToQuick: () -> Unit = {},
+    val resetQuick: () -> Unit = {},
 )
 
 /** Settings, for the family or carer. Every choice is a row of big buttons. */
@@ -72,6 +80,8 @@ fun SettingsScreen(
     languages: List<Pair<String, String>>,
     actions: SettingsActions,
     modifier: Modifier = Modifier,
+    /** The message now, for "add the message" to the frequent phrases. */
+    message: String = "",
 ) {
     val p = LocalPalette.current
     val set = actions.update
@@ -106,6 +116,20 @@ fun SettingsScreen(
                     BigButton("목소리 설정 · Voices", p.action, p.actionText, Modifier.weight(1f).heightIn(min = 60.dp), onClick = actions.openVoiceSettings)
                 }
                 if (packs.failed) Text("받지 못했어요. 인터넷 연결을 확인하세요 · Download failed, check the connection.", color = p.danger, fontSize = 16.sp)
+            }
+
+            Section("처음 화면 · Home board") {
+                Text(
+                    "처음 (home) asks first what he wants to say: 자주 쓰는 말 (a frequent phrase from your list below), " +
+                        "글자로 쓰기 (spell it), or 아픈 곳 (where it hurts). Its boxes are the same size as the group " +
+                        "keyboard's. ◀뒤로 at the top of a board comes back here.",
+                    color = p.textDim, fontSize = 15.sp,
+                )
+                Toggle("앱을 열면 처음 화면 · Open the app on the home board", s.startOnHome) { v -> set { it.copy(startOnHome = v) } }
+            }
+
+            Section("자주 쓰는 말 · Frequent phrases") {
+                QuickPhraseSettings(s.quickPhrases, message, actions)
             }
 
             Section("직원 언어 · Staff language") {
@@ -281,6 +305,7 @@ fun SettingsScreen(
             Section("통증 판 · Pain board") {
                 PainDeviceSettings(s.painDevices) { list -> set { it.copy(painDevices = list) } }
                 Toggle("그림 보이기 · Small body pictures on the keys", s.painPictures) { v -> set { it.copy(painPictures = v) } }
+                Toggle("짚어 주기·묶음: 큰 칸으로 고르기 · Helper mode or groups: choose where in big boxes (region, then place)", s.painBigBoxes) { v -> set { it.copy(painBigBoxes = v) } }
                 Label("그림 좌우 · Which way the body faces")
                 Choice(
                     listOf("마주 보기 · facing him (his right on the left)" to false, "거울 · mirror (his right on the right)" to true),
@@ -505,6 +530,76 @@ private fun PainDeviceSettings(devices: List<Pain.Device>, onChange: (List<Pain.
     Text(
         "The usual words (목 주사줄, 콧줄, 소변줄…) are plain ward words: 간호사에게 확인하세요 (check with the nurses) and " +
             "type the word they use as the own word. When staff take a line out or put a new one in, update this list.",
+        color = p.textDim, fontSize = 14.sp,
+    )
+}
+
+/**
+ * 자주 쓰는 말: the family's own list, shown in big boxes from the home board in this order. Reorder, change, delete,
+ * add a typed phrase, or add the message as it is now.
+ */
+@Composable
+private fun QuickPhraseSettings(phrases: List<Phrase>, message: String, actions: SettingsActions) {
+    val p = LocalPalette.current
+    var editing by remember { mutableStateOf<Int?>(null) }
+    var adding by remember { mutableStateOf(false) }
+    Text(
+        "His most-used sentences, in big boxes (자주 쓰는 말 on the home board). Keep it short: about 12–18, in the order " +
+            "you want them. With 6 boxes, each box holds three in a row, so put sentences that belong together next to each other.",
+        color = p.textDim, fontSize = 15.sp,
+    )
+    @Composable
+    fun PhraseFields(start: Phrase, done: String, onDone: (Phrase) -> Unit, onCancel: () -> Unit) {
+        var ko by remember(start) { mutableStateOf(start.ko) }
+        var en by remember(start) { mutableStateOf(start.en) }
+        OutlinedTextField(
+            value = ko, onValueChange = { ko = it }, label = { Text("한국어 · Korean") }, singleLine = true,
+            textStyle = TextStyle(fontSize = 20.sp, color = p.text), modifier = Modifier.fillMaxWidth().testTag("quick-ko"),
+        )
+        OutlinedTextField(
+            value = en, onValueChange = { en = it }, label = { Text("English (for staff; optional)") }, singleLine = true,
+            textStyle = TextStyle(fontSize = 18.sp, color = p.text), modifier = Modifier.fillMaxWidth(),
+        )
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BigButton(done, p.speak, p.speakText, Modifier.weight(1f).heightIn(min = 56.dp).testTag("quick-done"), enabled = ko.isNotBlank()) { onDone(Phrase(ko.trim(), en.trim())) }
+            BigButton("취소 · Cancel", p.action, p.actionText, Modifier.weight(1f).heightIn(min = 56.dp), onClick = onCancel)
+        }
+    }
+    phrases.forEachIndexed { i, ph ->
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.bg).padding(10.dp).testTag("quick-row-$i"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            if (editing == i) {
+                PhraseFields(ph, "저장 · Save", { actions.editQuick(i, it); editing = null }) { editing = null }
+            } else Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(ph.ko, color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    if (ph.en.isNotBlank()) Text(ph.en, color = p.textDim, fontSize = 14.sp)
+                }
+                BigButton("▲", p.key, p.keyText, Modifier.width(56.dp).heightIn(min = 52.dp), enabled = i > 0) { actions.moveQuick(i, -1) }
+                BigButton("▼", p.key, p.keyText, Modifier.padding(start = 6.dp).width(56.dp).heightIn(min = 52.dp), enabled = i < phrases.lastIndex) { actions.moveQuick(i, 1) }
+                BigButton("고치기", p.action, p.actionText, Modifier.padding(start = 6.dp).width(84.dp).heightIn(min = 52.dp)) { editing = i; adding = false }
+                BigButton("삭제", p.danger, p.dangerText, Modifier.padding(start = 6.dp).width(72.dp).heightIn(min = 52.dp)) { actions.deleteQuick(i); editing = null }
+            }
+        }
+    }
+    if (phrases.isEmpty()) Text("비어 있어요 · The list is empty.", color = p.text, fontSize = 16.sp)
+    if (adding) {
+        PhraseFields(Phrase(""), "추가 · Add", { actions.addQuick(it); adding = false }) { adding = false }
+    } else {
+        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            BigButton("+ 추가 · Add a phrase", p.key, p.keyText, Modifier.weight(1f).heightIn(min = 56.dp).testTag("quick-add")) { adding = true; editing = null }
+            BigButton(
+                "+ 지금 메시지 넣기 · Add the message" + if (message.isNotBlank()) ": \u201c${message.trim().take(20)}\u201d" else "",
+                p.key, p.keyText, Modifier.weight(1f).heightIn(min = 56.dp).testTag("quick-add-message"),
+                enabled = message.isNotBlank() && phrases.none { it.ko == message.trim() }, onClick = actions.addMessageToQuick,
+            )
+        }
+    }
+    BigButton("기본 목록으로 · Reset to the default list", p.action, p.actionText, Modifier.fillMaxWidth().heightIn(min = 52.dp), onClick = actions.resetQuick)
+    Text(
+        "The ☆ 저장 button beside the message also adds the message here (and to 내 문장).",
         color = p.textDim, fontSize = 14.sp,
     )
 }

@@ -140,6 +140,15 @@ data class Settings(
     val bodyMirror: Boolean = false,
     /** Pain board: small body pictures on the keys. */
     val painPictures: Boolean = true,
+    /**
+     * Pain board, in helper mode or with the group keyboard: "where" starts with a few big boxes (his lines, head,
+     * chest, arms, legs, back), each opening into its places, in boxes as big as the letter boxes.
+     */
+    val painBigBoxes: Boolean = true,
+    /** The app opens on the 처음 (home) board: frequent phrases, spelling, or where it hurts. */
+    val startOnHome: Boolean = true,
+    /** 자주 쓰는 말: the family's own short list of frequent phrases, in big boxes. Edited in Settings. */
+    val quickPhrases: List<Phrase> = DefaultPhrases.quick,
 ) {
 
     /** Helper mode, all at once: sideways, big letters (or the groups, if chosen), big preview, chosen on lift with no hold time, no scanning. */
@@ -149,6 +158,9 @@ data class Settings(
         keyPreview = if (keyPreview == KeyPreview.OFF) KeyPreview.NEAR_FINGER else keyPreview,
         selectOn = SelectOn.RELEASE, holdMs = 0, scan = ScanMode.OFF,
     )
+
+    /** The pain board's "where" as big boxes (see [painBigBoxes]). */
+    val painBig: Boolean get() = painBigBoxes && (helperModeOn || keyboard == KeyboardKind.GROUPS)
 
     val helperModeOn: Boolean
         get() = orientation == ScreenOrientation.LANDSCAPE && keyboard != KeyboardKind.CHEONJIIN && keyPreview != KeyPreview.OFF &&

@@ -11,6 +11,32 @@ object DefaultPhrases {
     const val ANSWERS = "answers"
     const val SAVED = "saved"
 
+    /**
+     * 자주 쓰는 말 (frequent phrases): the first board choice on the 처음 (home) board, in big boxes. Short, the
+     * everyday needs of a patient in intensive care who can't speak, in threes that belong together (with 6 boxes each
+     * box holds one three). Pain is left to the pain board. The family changes this list in Settings.
+     */
+    val quick: List<Phrase> = listOf(
+        Phrase("물 주세요", "Water, please."),
+        Phrase("입이 말라요", "My mouth is dry."),
+        Phrase("가래 빼 주세요", "Please suction my phlegm."),
+        Phrase("숨쉬기가 힘들어요", "It's hard to breathe."),
+        Phrase("자세 바꿔 주세요", "Please change my position."),
+        Phrase("화장실 가고 싶어요", "I need to use the toilet."),
+        Phrase("추워요", "I'm cold."),
+        Phrase("더워요", "I'm hot."),
+        Phrase("간호사 불러 주세요", "Please call the nurse."),
+        Phrase("잠깐 기다려 주세요", "Please wait a moment."),
+        Phrase("다시 말해 주세요", "Please say that again."),
+        Phrase("잘 모르겠어요", "I'm not sure."),
+        Phrase("불 꺼 주세요", "Please turn off the light."),
+        Phrase("텔레비전 꺼 주세요", "Please turn off the TV."),
+        Phrase("자고 싶어요", "I want to sleep."),
+        Phrase("가족 보고 싶어요", "I want to see my family."),
+        Phrase("사랑해요", "I love you."),
+        Phrase("고마워요", "Thank you."),
+    )
+
     val categories: List<Category> = listOf(
         Category(
             ANSWERS, "대답", "Answers",

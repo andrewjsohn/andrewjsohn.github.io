@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
@@ -23,6 +24,13 @@ import androidx.compose.ui.unit.em
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
+import androidx.compose.foundation.text.BasicText
+import androidx.compose.ui.platform.LocalFontFamilyResolver
+import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.rememberTextMeasurer
+import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import com.andrewjsohn.malpan.gaze.LookItem
 import kotlin.math.ceil
 import kotlin.math.roundToInt
@@ -47,6 +55,7 @@ private val LookItem.isLetter get() = kind == LookItem.Kind.CONSONANT || kind ==
  */
 @Composable
 fun BoardItems(items: List<LookItem>, color: (LookItem) -> Color, dim: Color, modifier: Modifier = Modifier) {
+    if (items.isNotEmpty() && items.all { it.kind == LookItem.Kind.PHRASE }) return PhraseLines(items, color, dim, modifier)
     when (items.size) {
         0 -> {}
         1 -> {
@@ -99,6 +108,74 @@ fun BoardItems(items: List<LookItem>, color: (LookItem) -> Color, dim: Color, mo
                             }
                         }
                     }
+                }
+            }
+        }
+    }
+}
+
+/** Breaks only between words, never inside one: a word joiner between the letters of each word. */
+private fun wordsOnly(s: String) = s.split(" ").joinToString(" ") { w -> w.toList().joinToString("\u2060") }
+
+/**
+ * Sentences in a box: one sentence as big as fits (on up to three lines, its English under it); several as a list,
+ * one framed line each, all at the same (largest fitting) size, in their order.
+ */
+@Composable
+private fun PhraseLines(items: List<LookItem>, color: (LookItem) -> Color, dim: Color, modifier: Modifier) {
+    if (items.size == 1) {
+        val style = TextStyle(
+            fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, lineHeight = 1.08.em,
+            platformStyle = PlatformTextStyle(includeFontPadding = false),
+        )
+        val it = items[0]
+        val sub = subText(it.sub, LocalShowEnglish.current).orEmpty()
+        Column(modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally, verticalArrangement = Arrangement.Center) {
+            FitText(wordsOnly(it.label), style.copy(color = color(it)), 16f, 160f, Modifier.fillMaxWidth().weight(1f), maxLines = 3, stepSp = 2f)
+            if (sub.isNotEmpty()) FitText(sub, TextStyle(color = dim, textAlign = TextAlign.Center), 12f, 30f, Modifier.fillMaxWidth().weight(0.2f), maxLines = 2)
+        }
+        return
+    }
+    SameSizeLines(items.map { wordsOnly(it.label) }, color(items[0]), modifier)
+}
+
+/**
+ * Several short lines (sentences, places) one under another, each in a thin frame, all at one size: the largest at
+ * which every one of them fits its frame on at most two lines.
+ */
+@Composable
+fun SameSizeLines(labels: List<String>, color: Color, modifier: Modifier = Modifier) {
+    val style = TextStyle(
+        color = color, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, lineHeight = 1.08.em,
+        platformStyle = PlatformTextStyle(includeFontPadding = false),
+    )
+    BoxWithConstraints(modifier.fillMaxSize()) {
+        val density = LocalDensity.current
+        val measurer = rememberTextMeasurer(cacheSize = 0)
+        val fonts = LocalFontFamilyResolver.current
+        val n = labels.size.coerceAtLeast(1)
+        val padH = with(density) { 12.dp.roundToPx() }
+        val padV = with(density) { 6.dp.roundToPx() }
+        val gapPx = with(density) { GAP.roundToPx() }
+        val cellW = (constraints.maxWidth - padH).coerceAtLeast(1)
+        val cellH = ((constraints.maxHeight - gapPx * (n - 1)) / n - padV).coerceAtLeast(1)
+        val size = remember(labels, cellW, cellH, density, fonts) {
+            labels.minOfOrNull { l ->
+                fitFontSize(12f, 120f, 2f) { sp ->
+                    measurer.measure(
+                        AnnotatedString(l), style.copy(fontSize = sp.sp), TextOverflow.Clip, softWrap = true, maxLines = 2,
+                        constraints = Constraints(maxWidth = cellW, maxHeight = cellH), density = density, fontFamilyResolver = fonts,
+                    )
+                }
+            } ?: 12f
+        }
+        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(GAP)) {
+            labels.forEach { l ->
+                Box(
+                    Modifier.weight(1f).fillMaxWidth().border(2.dp, color.copy(alpha = 0.45f), RoundedCornerShape(10.dp)).padding(horizontal = 6.dp, vertical = 3.dp),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    BasicText(l, Modifier.fillMaxWidth(), style = style.copy(fontSize = size.sp), maxLines = 2, softWrap = true, overflow = TextOverflow.Clip)
                 }
             }
         }

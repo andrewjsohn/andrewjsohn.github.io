@@ -154,7 +154,7 @@ class PainBoardTest {
         shot("tab-land-34-pain-side")
         assertEquals(PainPage.DEVICE_SIDE, vm.pain.value.page)
         vm.painReset()
-        vm.updateSettings { it.withHelperMode() }
+        vm.updateSettings { it.withHelperMode().copy(painBigBoxes = false) }
         vm.setTab(Tab.PAIN)
         vm.painWhere(Where.AtDevice(neckLine))
         shot("tab-land-35-pain-howmuch")
@@ -191,7 +191,8 @@ class PainBoardTest {
     /** Helper mode on a phone sideways: slide from 오른쪽 목 up to his line and lift; then across the neck row. */
     @Config(qualifiers = "w891dp-h411dp-land-xxxhdpi")
     @Test fun pointingForHimOnAPhone() {
-        vm.updateSettings { it.withHelperMode() }
+        // The usual pages (the big boxes are tested in BigBoardsTest).
+        vm.updateSettings { it.withHelperMode().copy(painBigBoxes = false) }
         start()
         slide("key:spot:NECK_SIDE:RIGHT", "key:dev:CENTRAL_LINE:RIGHT")
         assertEquals(1, vm.pain.value.step)

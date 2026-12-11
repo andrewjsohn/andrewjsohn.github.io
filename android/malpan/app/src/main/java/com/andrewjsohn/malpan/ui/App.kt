@@ -25,6 +25,14 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Hearing
+import androidx.compose.material.icons.filled.Home
+import com.andrewjsohn.malpan.ui.screens.BigBoard
+import com.andrewjsohn.malpan.ui.screens.BigBoardActions
+import com.andrewjsohn.malpan.ui.screens.PainBigBoard
+import com.andrewjsohn.malpan.ui.screens.homeKeys
+import com.andrewjsohn.malpan.ui.screens.painBoxKey
+import com.andrewjsohn.malpan.ui.screens.panelSplit
+import com.andrewjsohn.malpan.ui.screens.quickBoxKey
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.Settings
@@ -160,7 +168,7 @@ fun MalpanApp(vm: MainViewModel) {
         val tab by vm.tab.collectAsState()
         BackHandler {
             // The back gesture never closes the app by accident: it only steps back inside it.
-            if (overlay != Overlay.NONE) vm.close() else if (tab != Tab.LETTERS) vm.setTab(Tab.LETTERS)
+            if (overlay != Overlay.NONE) vm.close() else if (tab != Tab.HOME) vm.goHome()
         }
         Box(Modifier.fillMaxSize().background(LocalPalette.current.bg)) {
             MainScreen(vm)
@@ -220,8 +228,14 @@ private fun MainScreen(vm: MainViewModel) {
     )
     // Group keyboard sideways, if chosen: the last box goes under the message instead of the panel's buttons.
     val groupNav = vm.groupNav
+    // The 처음, phrase and pain boards do the same with their last box.
+    val bigKeys = bigBoardKeys(vm, tab)
     val panelSlot: (@Composable (Modifier) -> Unit)? = if (tab == Tab.LETTERS && groupPanelBox(s, wide = true)) {
         { m -> KeyGrid(listOf(listOf(groupBoxKey(groupNav.groups, groupNav.boxes - 1, groupNav.page, message, vm::openGroup))), access, m.testTag("panel-box")) }
+    } else if (bigKeys != null && groupPanelBox(s, wide = true)) {
+        val last = panelSplit(bigKeys, panel = true).second!!
+        val slot: @Composable (Modifier) -> Unit = { m -> KeyGrid(listOf(listOf(last)), access, m.testTag("panel-box")) }
+        slot
     } else null
     @Composable
     fun Panel(modifier: Modifier, side: Boolean) = MessagePanel(
@@ -299,6 +313,7 @@ private fun TabContent(vm: MainViewModel, tab: Tab, access: Access, wide: Boolea
     val data by vm.data.collectAsState()
     val s = data.settings
     when (tab) {
+        Tab.HOME, Tab.QUICK -> BigTab(vm, tab, access, wide)
         Tab.LETTERS -> LettersTab(vm, access, wide)
         Tab.DRAW -> {
             val ink by vm.ink.collectAsState()
@@ -327,7 +342,7 @@ private fun TabContent(vm: MainViewModel, tab: Tab, access: Access, wide: Boolea
         }
         Tab.PAIN -> {
             val pain by vm.pain.collectAsState()
-            PainBoard(
+            if (painBigShown(s, pain)) BigTab(vm, tab, access, wide) else PainBoard(
                 pain, access,
                 PainActions(
                     where = vm::painWhere, page = vm::painPage, pickDevice = vm::painPickDevice, deviceSide = vm::painDeviceSide,
@@ -348,7 +363,66 @@ fun nextScanTab(t: Tab): Tab = when (t) {
     Tab.LETTERS -> Tab.PHRASES
     Tab.PHRASES -> Tab.PAIN
     Tab.PAIN -> Tab.LISTEN
+    Tab.LISTEN -> Tab.HOME
     else -> Tab.LETTERS
+}
+
+/** Whether the pain board shows "where" as big boxes now (step ①, not on the full lines pages). */
+private fun painBigShown(s: com.andrewjsohn.malpan.data.Settings, pain: PainUi) =
+    s.painBig && pain.step == 0 && pain.page != PainPage.DEVICES && pain.page != PainPage.DEVICES2 && pain.page != PainPage.DEVICE_SIDE
+
+/** The boxes of the big-box board on [tab] (처음, frequent phrases, or the pain board's big "where"); null if none. */
+@Composable
+private fun bigBoardKeys(vm: MainViewModel, tab: Tab): List<Key>? {
+    val data by vm.data.collectAsState()
+    val s = data.settings
+    return when (tab) {
+        Tab.HOME -> homeKeys(vm::chooseHome, s.bodyMirror)
+        Tab.QUICK -> vm.quickNav.groups.let { g -> List(g.size) { quickBoxKey(g, it, vm::openQuick) } }
+        Tab.PAIN -> {
+            val pain by vm.pain.collectAsState()
+            if (!painBigShown(s, pain)) null else vm.painNav.groups.let { g -> List(g.size) { painBoxKey(g, it, s.bodyMirror, vm::openPainBox) } }
+        }
+        else -> null
+    }
+}
+
+/** 처음, 자주 쓰는 말, and the pain board's big "where": big boxes laid out like the group keyboard's. */
+@Composable
+private fun BigTab(vm: MainViewModel, tab: Tab, access: Access, wide: Boolean) {
+    val data by vm.data.collectAsState()
+    val s = data.settings
+    val message by vm.message.collectAsState()
+    val keys = bigBoardKeys(vm, tab) ?: return
+    val panel = groupPanelBox(s, wide)
+    val grid = panelSplit(keys, panel).first
+    val boxes = s.groupBoxes
+    val shown = if (panel) boxes - 1 else boxes
+    val hasMessage = message.display.isNotEmpty()
+    val m = Modifier.fillMaxSize()
+    when (tab) {
+        Tab.HOME -> BigBoard(
+            grid, boxes, shown, canBack = false, backHome = false, canClear = hasMessage, access = access,
+            actions = BigBoardActions(clearAll = vm::homeClearAll), modifier = m.testTag("home-board"), signals = vm.signals, wide = wide,
+        )
+        Tab.QUICK -> {
+            val nav = vm.quickNav
+            val canTakeBack by vm.canTakeBackQuick.collectAsState()
+            BigBoard(
+                grid, boxes, shown, canBack = true, backHome = !nav.deep && !canTakeBack, canClear = hasMessage || nav.deep, access = access,
+                actions = BigBoardActions(open = vm::openQuick, back = vm::quickBack, clearAll = vm::quickClearAll),
+                modifier = m.testTag("quick-board"), signals = vm.signals, wide = wide,
+            )
+        }
+        else -> {
+            val nav = vm.painNav
+            PainBigBoard(
+                grid, nav.groups.flatten(), nav.deep, boxes, shown, canClear = hasMessage || nav.deep, access = access,
+                actions = BigBoardActions(open = vm::openPainBox, back = vm::painBoxBack, clearAll = vm::painClearAll),
+                mirror = s.bodyMirror, modifier = m, signals = vm.signals, wide = wide,
+            )
+        }
+    }
 }
 
 @Composable
@@ -371,7 +445,7 @@ private fun LettersTab(vm: MainViewModel, access: Access, wide: Boolean) {
         val canTakeBack by vm.canTakeBackPick.collectAsState()
         val groupActions = remember(vm) { GroupActions(open = vm::openGroup, back = vm::groupBack, clearAll = vm::groupClearAll) }
         GroupKeyboard(
-            groups = nav.groups, boxes = nav.boxes, page = nav.page, canBack = nav.deep || canTakeBack,
+            groups = nav.groups, boxes = nav.boxes, page = nav.page, canBack = nav.deep || canTakeBack, backHome = !nav.deep && !canTakeBack,
             canClear = message.display.isNotEmpty() || nav.deep, access = access, actions = groupActions,
             modifier = Modifier.fillMaxSize(), signals = vm.signals, wide = wide, message = message,
             shown = if (groupPanelBox(data.settings, wide)) nav.boxes - 1 else nav.boxes,
@@ -439,6 +513,7 @@ private fun TabBar(tab: Tab, access: Access, onTab: (Tab) -> Unit, onLook: (() -
         Modifier.fillMaxWidth().height(74.dp).background(p.panel).padding(horizontal = 6.dp, vertical = 6.dp),
         horizontalArrangement = Arrangement.spacedBy(6.dp),
     ) {
+        TabItem(Icons.Filled.Home, "처음", tab == Tab.HOME || tab == Tab.QUICK, access, Modifier.weight(1f)) { onTab(Tab.HOME) }
         TabItem(Icons.Filled.Keyboard, "글자", tab == Tab.LETTERS, access, Modifier.weight(1f)) { onTab(Tab.LETTERS) }
         TabItem(Icons.Filled.Draw, "쓰기", tab == Tab.DRAW, access, Modifier.weight(1f)) { onTab(Tab.DRAW) }
         TabItem(Icons.Filled.Forum, "문장", tab == Tab.PHRASES, access, Modifier.weight(1f)) { onTab(Tab.PHRASES) }
@@ -457,6 +532,7 @@ private fun TabRail(tab: Tab, access: Access, onTab: (Tab) -> Unit, onLook: (() 
         Modifier.fillMaxHeight().width(TAB_RAIL_WIDTH).background(p.panel).padding(horizontal = 4.dp, vertical = 5.dp),
         verticalArrangement = Arrangement.spacedBy(5.dp),
     ) {
+        TabItem(Icons.Filled.Home, "처음", tab == Tab.HOME || tab == Tab.QUICK, access, Modifier.weight(1f)) { onTab(Tab.HOME) }
         TabItem(Icons.Filled.Keyboard, "글자", tab == Tab.LETTERS, access, Modifier.weight(1f)) { onTab(Tab.LETTERS) }
         TabItem(Icons.Filled.Draw, "쓰기", tab == Tab.DRAW, access, Modifier.weight(1f)) { onTab(Tab.DRAW) }
         TabItem(Icons.Filled.Forum, "문장", tab == Tab.PHRASES, access, Modifier.weight(1f)) { onTab(Tab.PHRASES) }
@@ -546,7 +622,14 @@ private fun SettingsOverlay(vm: MainViewModel) {
             startLook = { vm.open(Overlay.LOOK) },
             clearHistory = vm::clearHistory,
             close = vm::close,
+            addQuick = vm::addQuick,
+            editQuick = vm::editQuick,
+            deleteQuick = vm::deleteQuick,
+            moveQuick = vm::moveQuick,
+            addMessageToQuick = vm::addMessageToQuick,
+            resetQuick = vm::resetQuick,
         ),
+        message = vm.message.collectAsState().value.display,
     )
 }
 

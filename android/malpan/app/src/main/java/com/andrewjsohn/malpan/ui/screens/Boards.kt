@@ -471,7 +471,7 @@ private fun sideColor(side: Pain.Side, dark: Boolean) = when (side) {
 
 /** "◀ 환자 오른쪽 R … 환자 왼쪽 L ▶": which of HIS sides is on which side of the screen. */
 @Composable
-private fun SideStrip(left: Pain.Side, note: String, tablet: Boolean, english: Boolean, modifier: Modifier) {
+internal fun SideStrip(left: Pain.Side, note: String, tablet: Boolean, english: Boolean, modifier: Modifier) {
     val p = LocalPalette.current
     val size = if (tablet) 20.sp else 16.sp
     fun word(s: Pain.Side) = "환자 ${s.ko}" + if (english) " ${s.short}" else ""

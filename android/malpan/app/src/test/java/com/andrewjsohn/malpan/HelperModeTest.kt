@@ -59,7 +59,7 @@ class HelperModeTest {
     @Before fun setUp() {
         dir = File.createTempFile("malpan", "").also { it.delete(); it.mkdirs() }
         voice = FakeVoice()
-        vm = MainViewModel(ApplicationProvider.getApplicationContext<Application>(), Store(File(dir, "d.json"), Dispatchers.Unconfined), voice, FakeMachine(), FakeInk())
+        vm = MainViewModel(ApplicationProvider.getApplicationContext<Application>(), Store(File(dir, "d.json"), Dispatchers.Unconfined), voice, FakeMachine(), FakeInk()).apply { setTab(com.andrewjsohn.malpan.ui.Tab.LETTERS) }
         vm.updateSettings {
             it.copy(orientation = ScreenOrientation.LANDSCAPE, keyboard = KeyboardKind.BIG_JAMO, keyPreview = KeyPreview.NEAR_FINGER)
         }

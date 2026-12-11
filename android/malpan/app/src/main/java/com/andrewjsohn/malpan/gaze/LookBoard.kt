@@ -14,8 +14,14 @@ class LookItem(
     val weight: Float,
     /** The letter or word to type. */
     val value: String = label,
+    /** What a [Kind.PHRASE] or [Kind.PLACE] item stands for (a phrase, a place on the body…). */
+    val data: Any? = null,
 ) {
-    enum class Kind { CONSONANT, VOWEL, WORD, SPACE, BACKSPACE, FLIP, SPEAK, QUESTION }
+    /**
+     * Letters and actions of the letter boards; [PHRASE] is a ready-made sentence and [PLACE] a place (or a region of
+     * places) on the pain board, for the other big-box boards.
+     */
+    enum class Kind { CONSONANT, VOWEL, WORD, SPACE, BACKSPACE, FLIP, SPEAK, QUESTION, PHRASE, PLACE }
 
     override fun toString() = label
 }
@@ -290,6 +296,20 @@ class LookNav(boxes: Int, private val even: Boolean = false) {
         stack = stack + listOf(g)
         return null
     }
+
+    /** Shows [items] (instead of a page of letters) from the top: for the phrase and pain boards. */
+    fun showItems(items: List<LookItem>) {
+        root = items
+        stack = listOf(root)
+    }
+
+    /** Goes into [items] as if they were a box opened (a region of the pain board): back comes out again. */
+    fun enter(items: List<LookItem>) {
+        if (items.isNotEmpty()) stack = stack + listOf(items)
+    }
+
+    /** Everything on the board from the top, for [showItems] boards. */
+    val items: List<LookItem> get() = root
 
     fun back(): Boolean {
         if (stack.size <= 1) return false

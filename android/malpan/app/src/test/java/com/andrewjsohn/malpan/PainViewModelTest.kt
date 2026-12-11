@@ -49,7 +49,7 @@ class PainViewModelTest {
     @After fun tearDown() { Dispatchers.resetMain(); dir.deleteRecursively() }
 
     private fun test(block: suspend TestScope.(MainViewModel) -> Unit) = runTest(dispatcher) {
-        val v = MainViewModel(ApplicationProvider.getApplicationContext<Application>(), Store(File(dir, "d.json"), dispatcher), FakeVoice(), FakeMachine(), FakeInk())
+        val v = MainViewModel(ApplicationProvider.getApplicationContext<Application>(), Store(File(dir, "d.json"), dispatcher), FakeVoice(), FakeMachine(), FakeInk()).apply { setTab(com.andrewjsohn.malpan.ui.Tab.LETTERS) }
         advanceUntilIdle()
         block(v)
     }

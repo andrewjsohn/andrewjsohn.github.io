@@ -77,7 +77,7 @@ class ViewModelTest {
 
     private fun createTempDirectoryCompat(): File = File.createTempFile("malpan", "").let { it.delete(); it.mkdirs(); it }
 
-    private fun vm() = MainViewModel(ApplicationProvider.getApplicationContext<Application>(), Store(File(dir, "d.json"), dispatcher), voice, machine, FakeInk())
+    private fun vm() = MainViewModel(ApplicationProvider.getApplicationContext<Application>(), Store(File(dir, "d.json"), dispatcher), voice, machine, FakeInk()).apply { setTab(com.andrewjsohn.malpan.ui.Tab.LETTERS) }
 
     private fun test(block: suspend TestScope.(MainViewModel) -> Unit) = runTest(dispatcher) {
         val v = vm()

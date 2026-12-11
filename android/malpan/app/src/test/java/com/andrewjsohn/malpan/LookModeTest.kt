@@ -74,7 +74,7 @@ class LookModeTest {
 
     @Before fun setUp() {
         dir = File.createTempFile("malpan", "").also { it.delete(); it.mkdirs() }
-        vm = MainViewModel(ApplicationProvider.getApplicationContext<Application>(), Store(File(dir, "d.json"), Dispatchers.Unconfined), FakeVoice(), FakeMachine(), FakeInk())
+        vm = MainViewModel(ApplicationProvider.getApplicationContext<Application>(), Store(File(dir, "d.json"), Dispatchers.Unconfined), FakeVoice(), FakeMachine(), FakeInk()).apply { setTab(com.andrewjsohn.malpan.ui.Tab.LETTERS) }
     }
 
     @After fun tearDown() { dir.deleteRecursively() }

@@ -279,27 +279,77 @@ fun GroupKeyboard(
     message: Message? = null,
     /** How many of the boxes are laid out here; the rest (the last box) is drawn elsewhere (the side panel). */
     shown: Int = boxes,
+    /** At the top with nothing to take back: ◀뒤로 goes to the 처음 (home) board. */
+    backHome: Boolean = false,
 ) {
     fun box(i: Int) = groupBoxKey(groups, i, page, message, actions.open)
+    GroupBoxes(
+        List(shown) { box(it) }, shown, groupBackKey(canBack || backHome, backHome, access, actions.back),
+        groupClearKey(canClear, wide, actions.clearAll), access, modifier, signals, wide,
+    )
+}
 
-    // Sideways the buttons are narrow: "◀뒤로" stays on one line and "전체 지우기" breaks between its words.
-    val back = Key("groupBack", "◀뒤로", "한 단계 · back a step", style = KeyStyle.ACTION,
-        // While scanning it always counts as a key, so the row with "clear all" never holds one key alone (a row
-        // with one key is chosen by a single press).
-        enabled = canBack || access.scan != ScanMode.OFF, maxSp = 40, description = "한 단계 뒤로 · Back a step", onSelect = actions.back)
-    val clear = Key("groupClear", if (wide) "전체\n지우기" else "전체 지우기", "clear all", style = KeyStyle.DANGER, enabled = canClear, maxSp = 34, description = "전체 지우기 · Clear all", onSelect = actions.clearAll)
-    val (rows, cols) = groupGrid(shown, wide)
-    val boxRows = List(rows) { r -> List(cols) { c -> r * cols + c }.filter { it < shown }.map(::box) }
-    val all: List<List<Key>>
-    val weights: List<Float>
-    if (wide) {
-        // The two buttons stack in a narrower column on the right.
-        val side = listOf(back, clear).map { it.reweighted(GROUP_SIDE_WEIGHT) }
-        all = if (rows == 1) listOf(boxRows[0] + side) else boxRows.mapIndexed { r, row -> if (r < 2) row + side[r] else row }
-        weights = List(all.size) { 1f }
-    } else {
-        all = boxRows + listOf(listOf(back, clear))
-        weights = List(rows) { 1f } + 0.4f
+/**
+ * The group keyboard's ◀뒤로: one step back, or at the top of a board ([home]) back to the 처음 board. While scanning
+ * it always counts as a key, so the row with "clear all" never holds one key alone (a row with one key is chosen by a
+ * single press).
+ */
+fun groupBackKey(canBack: Boolean, home: Boolean, access: Access, onBack: () -> Unit) = Key(
+    "groupBack", "◀뒤로", if (home) "처음으로 · home" else "한 단계 · back a step", style = KeyStyle.ACTION,
+    enabled = canBack || access.scan != ScanMode.OFF, maxSp = 40,
+    description = if (home) "처음으로 · Home" else "한 단계 뒤로 · Back a step", onSelect = onBack,
+)
+
+/** Sideways the buttons are narrow: "전체 지우기" breaks between its words. */
+fun groupClearKey(canClear: Boolean, wide: Boolean, onClear: () -> Unit) = Key(
+    "groupClear", if (wide) "전체\n지우기" else "전체 지우기", "clear all", style = KeyStyle.DANGER, enabled = canClear, maxSp = 34,
+    description = "전체 지우기 · Clear all", onSelect = onClear,
+)
+
+/**
+ * Big boxes laid out exactly like the group keyboard's: [slots] is how many letter boxes the area holds (the grid is
+ * [groupGrid] of it), with ◀뒤로 and 전체 지우기 in a narrow column on the right sideways, or along the bottom upright.
+ *
+ * With [fill] (the 처음, phrase and pain boards), fewer boxes than slots get the room of the empty ones: sideways, up
+ * to a row's worth of boxes become full-height columns (each as wide as a letter box, twice as tall); upright, a
+ * column's worth become full-width rows. Without it (the letters), the boxes keep their places and the rest are blank.
+ */
+@Composable
+fun GroupBoxes(
+    boxes: List<Key>,
+    slots: Int,
+    back: Key,
+    clear: Key,
+    access: Access,
+    modifier: Modifier = Modifier,
+    signals: Flow<Unit> = emptyFlow(),
+    wide: Boolean = false,
+    fill: Boolean = false,
+) {
+    val (rows, cols) = groupGrid(slots.coerceAtLeast(1), wide)
+    val n = boxes.size
+    fun blank(i: Int) = Key("blank$i", "", enabled = false) {}
+    // The letters' last row may be short (its boxes a little wider, as always); the other boards keep every box the
+    // same size, with blank places at the end.
+    fun grid(r: Int, c: Int): List<List<Key>> = List(r) { row ->
+        List(c) { col -> row * c + col }.filter { fill || it < n }.map { boxes.getOrNull(it) ?: blank(it) }
     }
-    KeyGrid(all, access, modifier, rowWeights = weights, signals = signals)
+    if (wide) {
+        val side = listOf(back, clear).map { it.reweighted(GROUP_SIDE_WEIGHT) }
+        if (fill && rows == 2 && n in 1..cols) {
+            // One tall box per column, the buttons stacked in the last column.
+            val columns = boxes.map { listOf(it) } + listOf(listOf(back.reweighted(1f), clear.reweighted(1f)))
+            KeyGrid(columns, access, modifier, rowWeights = List(n) { 1f } + GROUP_SIDE_WEIGHT, signals = signals, transpose = true)
+            return
+        }
+        val c = if (fill) (if (rows == 1) n.coerceAtLeast(1) else (n + rows - 1) / rows) else cols
+        val boxRows = grid(rows, c)
+        val all = if (rows == 1) listOf(boxRows[0] + side) else boxRows.mapIndexed { r, row -> if (r < 2) row + side[r] else row }
+        KeyGrid(all, access, modifier, rowWeights = List(all.size) { 1f }, signals = signals)
+    } else {
+        val r = if (fill) (if (n <= rows) n.coerceAtLeast(1) else (n + cols - 1) / cols) else rows
+        val c = if (fill && n <= rows) 1 else cols
+        val all = grid(r, c) + listOf(listOf(back, clear))
+        KeyGrid(all, access, modifier, rowWeights = List(r) { 1f } + 0.4f * r / rows, signals = signals)
+    }
 }

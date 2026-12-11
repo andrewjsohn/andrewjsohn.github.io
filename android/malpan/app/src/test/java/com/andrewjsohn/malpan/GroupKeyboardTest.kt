@@ -6,6 +6,7 @@ import androidx.compose.ui.test.assertIsEnabled
 import androidx.compose.ui.test.assertIsNotEnabled
 import androidx.compose.ui.test.junit4.createComposeRule
 import androidx.compose.ui.test.onNodeWithTag
+import androidx.compose.ui.test.onNodeWithContentDescription
 import androidx.compose.ui.test.onRoot
 import androidx.compose.ui.test.performTouchInput
 import androidx.test.core.app.ApplicationProvider
@@ -47,7 +48,7 @@ class GroupKeyboardTest {
 
     @Before fun setUp() {
         dir = File.createTempFile("malpan", "").also { it.delete(); it.mkdirs() }
-        vm = MainViewModel(ApplicationProvider.getApplicationContext<Application>(), Store(File(dir, "d.json"), Dispatchers.Unconfined), FakeVoice(), FakeMachine(), FakeInk())
+        vm = MainViewModel(ApplicationProvider.getApplicationContext<Application>(), Store(File(dir, "d.json"), Dispatchers.Unconfined), FakeVoice(), FakeMachine(), FakeInk()).apply { setTab(com.andrewjsohn.malpan.ui.Tab.LETTERS) }
         vm.updateSettings { it.copy(keyboard = KeyboardKind.GROUPS).withHelperMode() }
     }
 
@@ -113,7 +114,9 @@ class GroupKeyboardTest {
 
     @Test fun backAStepUndoesAWrongBox() {
         start()
-        rule.onNodeWithTag("key:groupBack").assertIsNotEnabled()
+        // At the top, ◀뒤로 goes to the 처음 (home) board instead.
+        rule.onNodeWithTag("key:groupBack").assertIsEnabled()
+        rule.onNodeWithContentDescription("처음으로 · Home").assertIsDisplayed()
         val top = vm.groupNav.groups.map { g -> g.map { it.id } }
         choose(groupBox())
         assertTrue(vm.groupNav.deep)
@@ -148,7 +151,11 @@ class GroupKeyboardTest {
         assertEquals(boxesThen, vm.groupNav.groups.map { g -> g.map { it.id } })
         while (vm.groupNav.deep) choose("key:groupBack")
         assertEquals("물", vm.message.value.display)
-        rule.onNodeWithTag("key:groupBack").assertIsNotEnabled()
+        // At the top with nothing to take back, ◀뒤로 goes home, typing nothing.
+        assertEquals(com.andrewjsohn.malpan.ui.Tab.LETTERS, vm.tab.value)
+        choose("key:groupBack")
+        assertEquals(com.andrewjsohn.malpan.ui.Tab.HOME, vm.tab.value)
+        assertEquals("물", vm.message.value.display)
     }
 
     @Test fun anOpenedGroupSurvivesSwitchingScreens() {

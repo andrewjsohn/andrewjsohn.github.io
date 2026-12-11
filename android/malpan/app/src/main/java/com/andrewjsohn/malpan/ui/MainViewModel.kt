@@ -35,7 +35,11 @@ import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.util.Locale
 
-enum class Tab { LETTERS, DRAW, PHRASES, PAIN, LISTEN }
+/**
+ * The screens. [HOME] (처음) is the landing board: frequent phrases, spelling, or where it hurts. [QUICK] is the
+ * frequent phrases in big boxes (reached from [HOME], not a tab of its own).
+ */
+enum class Tab { HOME, LETTERS, DRAW, PHRASES, PAIN, LISTEN, QUICK }
 enum class Overlay { NONE, EDIT, SHOW, SETTINGS, PHRASES_MANAGER, LOOK }
 
 /** The helper's buttons in look mode: ✓ (a switch, volume up, or the on-screen button) and back (volume down). */
@@ -147,7 +151,7 @@ class MainViewModel(
     private val _suggestions = MutableStateFlow<List<String>>(emptyList())
     val suggestions: StateFlow<List<String>> = _suggestions.asStateFlow()
 
-    private val _tab = MutableStateFlow(Tab.LETTERS)
+    private val _tab = MutableStateFlow(if (settings.startOnHome) Tab.HOME else Tab.LETTERS)
     val tab: StateFlow<Tab> = _tab.asStateFlow()
     private val _overlay = MutableStateFlow(Overlay.NONE)
     val overlay: StateFlow<Overlay> = _overlay.asStateFlow()
@@ -197,6 +201,12 @@ class MainViewModel(
         it.show(LookPage.CONSONANTS, emptyList())
     }
 
+    /** The 자주 쓰는 말 (frequent phrases) board: the family's list split evenly into the big boxes, narrowed box by box. */
+    val quickNav = LookNav(settings.groupBoxes, even = true).also { it.showItems(quickItems(settings.quickPhrases)) }
+
+    /** The pain board's "where" in big boxes ([Settings.painBig]): regions, then their places. */
+    val painNav = LookNav(settings.groupBoxes, even = true).also { it.showItems(painRegions(settings)) }
+
     /** Hand-written English for the message, when it came from a phrase or the pain screen. */
     private var knownEnglish: Pair<String, String>? = null
     private var translateJob: Job? = null
@@ -230,13 +240,14 @@ class MainViewModel(
 
     private fun setMessage(m: Message) {
         _message.value = m
-        if (lastPainKo != null && m.display.trim() != lastPainKo) { lastPainKo = null; _pain.value = PainUi() }
+        if (lastPainKo != null && m.display.trim() != lastPainKo) { lastPainKo = null; _pain.value = PainUi(); painNav.top() }
         _canUndo.value = undoStack.isNotEmpty()
         _canRedo.value = redoStack.isNotEmpty()
         _suggestions.value = predictor.suggest(m.lastWord)
         // The group keyboard starts again from the top with the new words; only its own last pick can be taken back.
         groupNav.show(groupNav.page, _suggestions.value)
         if (m !== groupPick?.after) groupPick = null
+        if (m !== quickPick?.after) quickPick = null
         scheduleTranslation()
     }
 
@@ -335,6 +346,7 @@ class MainViewModel(
             LookItem.Kind.BACKSPACE -> { backspace(); page }
             LookItem.Kind.FLIP -> if (page == LookPage.CONSONANTS) LookPage.VOWELS else LookPage.CONSONANTS
             LookItem.Kind.SPEAK -> { speak(); page }
+            LookItem.Kind.PHRASE, LookItem.Kind.PLACE -> page
         }
         nav.show(next, _suggestions.value)
     }
@@ -364,7 +376,7 @@ class MainViewModel(
      */
     fun groupBack() {
         if (groupNav.back()) return
-        val pick = groupPick ?: return
+        val pick = groupPick ?: return goHome()
         groupPick = null
         if (pick.typed && _message.value === pick.after) undo()
         groupNav.restore(pick.before)
@@ -377,6 +389,116 @@ class MainViewModel(
         groupNav.show(LookPage.CONSONANTS, _suggestions.value)
     }
     fun setCjNumbers(on: Boolean) { _cjNumbers.value = on }
+
+    // ---------------------------------------------------------------- 처음 (home) and 자주 쓰는 말 (frequent phrases)
+
+    /** The 처음 board's three boxes, in order. */
+    enum class HomeChoice { PHRASES, SPELL, PAIN }
+
+    fun goHome() = setTab(Tab.HOME)
+
+    /** A box on the 처음 board was chosen: each opens its board at the top. */
+    fun chooseHome(c: HomeChoice) {
+        when (c) {
+            HomeChoice.PHRASES -> { quickNav.top(); quickPick = null; setTab(Tab.QUICK) }
+            HomeChoice.SPELL -> { if (groupNav.deep) groupNav.top(); setTab(Tab.LETTERS) }
+            HomeChoice.PAIN -> {
+                _pain.update { it.copy(step = 0, page = PainPage.FRONT, pickDevice = null) }
+                painNav.top()
+                setTab(Tab.PAIN)
+            }
+        }
+    }
+
+    /** The 처음 board's 전체 지우기: clears the message (undo brings it back). */
+    fun homeClearAll() = clear()
+
+    private class QuickPick(val before: LookNav.Snapshot, val after: Message)
+    private var quickPick: QuickPick? = null
+        set(v) { field = v; _canTakeBackQuick.value = v != null }
+    private val _canTakeBackQuick = MutableStateFlow(false)
+    val canTakeBackQuick: StateFlow<Boolean> = _canTakeBackQuick.asStateFlow()
+
+    /** Frequent phrases: opens box [z]; a box with one phrase makes it the message, and the board goes to its top. */
+    fun openQuick(z: Int) {
+        val before = quickNav.snapshot()
+        val item = quickNav.open(z) ?: return
+        val p = item.data as? Phrase ?: return
+        choosePhrase(p)
+        quickNav.top()
+        quickPick = QuickPick(before, _message.value)
+    }
+
+    /** Frequent phrases' ◀뒤로: up a level; right after a pick, takes it back; at the top, home. */
+    fun quickBack() {
+        if (quickNav.back()) return
+        val pick = quickPick ?: return goHome()
+        quickPick = null
+        if (_message.value === pick.after) undo()
+        quickNav.restore(pick.before)
+    }
+
+    fun quickClearAll() {
+        clear()
+        quickPick = null
+        quickNav.top()
+    }
+
+    // The family's list of frequent phrases (Settings).
+    fun addQuick(p: Phrase) {
+        val ko = p.ko.trim()
+        if (ko.isEmpty()) return
+        updateSettings { s -> if (s.quickPhrases.any { it.ko == ko }) s else s.copy(quickPhrases = s.quickPhrases + p.copy(ko = ko, en = p.en.trim())) }
+    }
+
+    fun editQuick(i: Int, p: Phrase) = updateSettings { s ->
+        if (i !in s.quickPhrases.indices || p.ko.isBlank()) s
+        else s.copy(quickPhrases = s.quickPhrases.toMutableList().also { it[i] = p.copy(ko = p.ko.trim(), en = p.en.trim()) })
+    }
+
+    fun deleteQuick(i: Int) = updateSettings { s -> s.copy(quickPhrases = s.quickPhrases.filterIndexed { j, _ -> j != i }) }
+
+    fun moveQuick(i: Int, by: Int) = updateSettings { s ->
+        val l = s.quickPhrases.toMutableList()
+        val j = i + by
+        if (i !in l.indices || j !in l.indices) s else s.copy(quickPhrases = l.apply { add(j, removeAt(i)) })
+    }
+
+    fun resetQuick() = updateSettings { it.copy(quickPhrases = DefaultPhrases.quick) }
+
+    /** Adds the message as it is now to the frequent phrases (with its English, if translated). */
+    fun addMessageToQuick() {
+        val ko = _message.value.display.trim()
+        if (ko.isEmpty()) return
+        addQuick(Phrase(ko, currentEnglish()))
+    }
+
+    private fun currentEnglish(): String =
+        _translation.value.takeIf { it.state == TranslationUi.State.DONE && settings.staffLanguage == "en" && it.source == _message.value.display.trim() }?.text.orEmpty()
+
+    // ---------------------------------------------------------------- pain "where" in big boxes
+
+    /** Pain, big boxes: opens box [z]. A region opens into its places; a place goes on to how much. */
+    fun openPainBox(z: Int) {
+        val item = painNav.open(z) ?: return
+        when (val b = item.data) {
+            is PainBig.Box.Region -> painNav.enter(b.children)
+            is PainBig.Box.Place -> painWhere(b.where, toggle = false)
+            PainBig.Box.AllLines -> painPage(PainPage.DEVICES)
+            else -> {}
+        }
+    }
+
+    /** Pain, big boxes: ◀뒤로 goes up a level; at the top, home. */
+    fun painBoxBack() { if (!painNav.back()) goHome() }
+
+    /** Pain, big boxes: 전체 지우기 empties the message and starts the pain board again. */
+    fun painClearAll() {
+        _pain.value = PainUi()
+        lastPainKo = null
+        clear()
+        painNav.top()
+    }
 
     // ---------------------------------------------------------------- translation and speech
 
@@ -496,7 +618,7 @@ class MainViewModel(
         if (settings.phraseSpeaksNow) speak()
     }
 
-    /** Saves the message into 내 문장 (my phrases). */
+    /** Saves the message into 내 문장 (my phrases), and onto the end of 자주 쓰는 말 (the frequent phrases). */
     fun saveMessage() {
         val ko = _message.value.display.trim()
         if (ko.isEmpty()) return
@@ -506,6 +628,7 @@ class MainViewModel(
                 if (c.id == DefaultPhrases.SAVED && c.phrases.none { it.ko == ko }) c.copy(phrases = c.phrases + Phrase(ko, en)) else c
             }
         }
+        addQuick(Phrase(ko, en))
     }
 
     fun addPhrase(categoryId: String, p: Phrase) = updateCategories { cats ->
@@ -551,7 +674,7 @@ class MainViewModel(
 
     private fun refreshPhraseIndex() {
         // Hand-written English comes from the phrase boards only, never from history.
-        translator.setPhrases(_data.value.categories.flatMap { it.phrases })
+        translator.setPhrases(_data.value.categories.flatMap { it.phrases } + settings.quickPhrases)
         refreshPredictor()
     }
 
@@ -659,7 +782,7 @@ class MainViewModel(
 
     fun painLevel(l: Int) { _pain.update { it.copy(level = if (it.level == l) null else l, step = 2) }; painMessage() }
     fun painKind(k: Pain.Kind) { _pain.update { it.copy(kind = if (it.kind == k) null else k) }; painMessage() }
-    fun painReset() { _pain.value = PainUi(); painMessage() }
+    fun painReset() { _pain.value = PainUi(); painNav.top(); painMessage() }
 
     // His own tubes and lines.
     fun saveDevice(d: Pain.Device) = updateSettings { s ->
@@ -746,6 +869,16 @@ class MainViewModel(
         voice.setRate(settings.speechRate)
         groupNav.resize(settings.groupBoxes)
         groupNav.setExtras(settings.groupAskSpeak, settings.groupAskSpeak)
+        quickNav.resize(settings.groupBoxes)
+        painNav.resize(settings.groupBoxes)
+        if (before.quickPhrases != settings.quickPhrases) {
+            quickNav.showItems(quickItems(settings.quickPhrases))
+            quickPick = null
+            refreshPhraseIndex()
+        }
+        if (before.painDevices != settings.painDevices || before.bodyMirror != settings.bodyMirror || before.groupBoxes != settings.groupBoxes) {
+            painNav.showItems(painRegions(settings))
+        }
         if (before.staffLanguage != settings.staffLanguage) {
             _listen.update { it.copy(language = settings.staffLanguage) }
             scheduleTranslation()
@@ -803,5 +936,11 @@ class MainViewModel(
 
     companion object {
         const val RECENT = "recent"
+
+        /** The frequent phrases as board items, in their order. */
+        fun quickItems(phrases: List<Phrase>): List<LookItem> =
+            phrases.mapIndexed { i, p -> LookItem("q$i", p.ko, p.en, LookItem.Kind.PHRASE, 1f, data = p) }
+
+        private fun painRegions(s: Settings) = PainBig.regions(s.painDevices, s.bodyMirror, s.groupBoxes)
     }
 }

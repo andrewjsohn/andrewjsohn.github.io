@@ -1,0 +1,271 @@
+package com.andrewjsohn.malpan.ui.screens
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.padding
+import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material3.Icon
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
+import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.em
+import com.andrewjsohn.malpan.data.Pain
+import com.andrewjsohn.malpan.gaze.LookItem
+import com.andrewjsohn.malpan.ui.MainViewModel.HomeChoice
+import com.andrewjsohn.malpan.ui.PainBig
+import com.andrewjsohn.malpan.ui.components.Access
+import com.andrewjsohn.malpan.ui.components.Body
+import com.andrewjsohn.malpan.ui.components.BodyFigure
+import com.andrewjsohn.malpan.ui.components.BoardItems
+import com.andrewjsohn.malpan.ui.components.FitText
+import com.andrewjsohn.malpan.ui.components.Key
+import com.andrewjsohn.malpan.ui.components.KeyStyle
+import com.andrewjsohn.malpan.ui.components.LocalShowEnglish
+import com.andrewjsohn.malpan.ui.components.SameSizeLines
+import com.andrewjsohn.malpan.ui.components.subText
+import com.andrewjsohn.malpan.ui.theme.LocalPalette
+import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.emptyFlow
+
+/*
+ * The big-box boards for a helper pointing for him, laid out exactly like the group keyboard (same boxes, same
+ * ◀뒤로 / 전체 지우기 column): 처음 (home: frequent phrases, spell it, where it hurts), 자주 쓰는 말 (the family's
+ * frequent phrases) and the pain board's "where" (regions, then places).
+ */
+
+/** What the side buttons of a big-box board do, and whether they can. */
+class BigBoardActions(
+    val open: (Int) -> Unit = {},
+    val back: () -> Unit = {},
+    val clearAll: () -> Unit = {},
+)
+
+/**
+ * Splits a board's box keys between the grid and the box under the message ([panel]: sideways with that setting on):
+ * the last box goes under the message, as on the letters.
+ */
+fun panelSplit(keys: List<Key>, panel: Boolean): Pair<List<Key>, Key?> =
+    if (!panel) keys to null
+    else if (keys.size >= 2) keys.dropLast(1) to keys.last()
+    else keys to Key("panel:blank", "", enabled = false) {}
+
+/** A big-box board: [keys] in the group keyboard's layout for [boxes] boxes ([shown] of them here). */
+@Composable
+fun BigBoard(
+    keys: List<Key>,
+    boxes: Int,
+    shown: Int,
+    canBack: Boolean,
+    backHome: Boolean,
+    canClear: Boolean,
+    access: Access,
+    actions: BigBoardActions,
+    modifier: Modifier = Modifier,
+    signals: Flow<Unit> = emptyFlow(),
+    wide: Boolean = false,
+) {
+    GroupBoxes(
+        keys, shown.coerceAtMost(boxes), groupBackKey(canBack || backHome, backHome, access, actions.back),
+        groupClearKey(canClear, wide, actions.clearAll), access, modifier, signals, wide, fill = true,
+    )
+}
+
+// ---------------------------------------------------------------- 처음 (home)
+
+/** The 처음 board's three boxes: frequent phrases, spell it, where it hurts. */
+fun homeKeys(choose: (HomeChoice) -> Unit, mirror: Boolean): List<Key> = listOf(
+    Key(
+        "home:phrases", "자주 쓰는 말", "frequent phrases", description = "자주 쓰는 말 · Frequent phrases",
+        content = { c -> HomeBoxContent("자주 쓰는 말", "frequent phrases", c) { m -> Icon(Icons.Filled.ChatBubble, null, m, tint = c.copy(alpha = 0.85f)) } },
+    ) { choose(HomeChoice.PHRASES) },
+    Key(
+        "home:spell", "글자로 쓰기", "spell it", style = KeyStyle.CONSONANT, description = "글자로 쓰기 · Spell it",
+        content = { c ->
+            HomeBoxContent("글자로 쓰기", "spell it", c) { m ->
+                FitText("ㄱㄴㄷ", TextStyle(color = c.copy(alpha = 0.85f), fontWeight = FontWeight.Bold, textAlign = TextAlign.Center), 20f, 400f, m)
+            }
+        },
+    ) { choose(HomeChoice.SPELL) },
+    Key(
+        "home:pain", "아픈 곳", "where it hurts", color = null, description = "아픈 곳 · Where it hurts",
+        content = { c ->
+            val hot = LocalPalette.current.pain[3]
+            HomeBoxContent("아픈 곳", "where it hurts", c) { m ->
+                BodyFigure(Pain.BodyView.FRONT, emptySet(), null, null, null, mirror, outline = c, hot = hot, modifier = m)
+            }
+        },
+    ) { choose(HomeChoice.PAIN) },
+)
+
+/** A home box: its picture above (beside, in a wide box) and its name as big as fits, the English small under it. */
+@Composable
+private fun HomeBoxContent(label: String, sub: String, color: Color, picture: @Composable (Modifier) -> Unit) {
+    val shownSub = subText(sub, LocalShowEnglish.current)
+    val style = TextStyle(color = color, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, lineHeight = 1.05.em, platformStyle = PlatformTextStyle(includeFontPadding = false))
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val words: @Composable (Modifier) -> Unit = { m ->
+            Column(m, verticalArrangement = Arrangement.Center) {
+                FitText(keepWords(label), style, 16f, 140f, Modifier.fillMaxWidth().weight(1f), maxLines = 2, stepSp = 2f)
+                if (shownSub != null) FitText(shownSub, TextStyle(color = color.copy(alpha = 0.85f), textAlign = TextAlign.Center), 10f, 30f, Modifier.fillMaxWidth().weight(0.22f))
+            }
+        }
+        if (maxWidth > maxHeight * 1.4f) {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                picture(Modifier.weight(0.35f).fillMaxHeight().padding(8.dp))
+                words(Modifier.weight(0.65f).fillMaxHeight())
+            }
+        } else {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                picture(Modifier.weight(0.5f).fillMaxWidth().padding(top = 10.dp, bottom = 6.dp))
+                words(Modifier.weight(0.5f).fillMaxWidth())
+            }
+        }
+    }
+}
+
+// ---------------------------------------------------------------- 자주 쓰는 말 (frequent phrases)
+
+/** Box [i] of the frequent-phrases board: its phrases as big lines (one phrase: huge, with its English). */
+fun quickBoxKey(groups: List<List<LookItem>>, i: Int, open: (Int) -> Unit): Key {
+    val items = groups.getOrNull(i).orEmpty()
+    if (items.isEmpty()) return Key("q$i:empty", "", enabled = false) {}
+    val one = items.singleOrNull()
+    return Key(
+        id = "g$i:" + items.joinToString(",") { it.id },
+        label = items.joinToString(" · ") { it.label },
+        sub = one?.sub?.ifEmpty { null },
+        style = if (one != null) KeyStyle.SELECTED else KeyStyle.PLAIN,
+        description = (if (one == null) "묶음 ${i + 1}: " else "") + items.joinToString(" · ") { it.label },
+        content = { c -> BoardItems(items, { c }, c.copy(alpha = 0.8f)) },
+    ) { open(i) }
+}
+
+// ---------------------------------------------------------------- pain: where, in big boxes
+
+private val SIDE_TINT_BLUE = Color(0xFF1E63C6)
+private val SIDE_TINT_ORANGE = Color(0xFFD9711C)
+private val LINE_COLOR = Color(0xFFFFE0B2)
+
+/** Box [i] of the pain board's big "where": a region, a place, or several places, with a body picture. */
+@Composable
+fun painBoxKey(groups: List<List<LookItem>>, i: Int, mirror: Boolean, open: (Int) -> Unit): Key {
+    val p = LocalPalette.current
+    val items = groups.getOrNull(i).orEmpty()
+    if (items.isEmpty()) return Key("p$i:empty", "", enabled = false) {}
+    val one = items.singleOrNull()
+    val side = (one?.data as? PainBig.Box.Place)?.where?.side
+    val isLine = items.all { (it.data as? PainBig.Box.Place)?.where is Pain.Where.AtDevice || it.data == PainBig.Box.AllLines }
+    val color = when {
+        isLine -> LINE_COLOR
+        side == Pain.Side.RIGHT -> lerp(p.key, SIDE_TINT_BLUE, 0.12f)
+        side == Pain.Side.LEFT -> lerp(p.key, SIDE_TINT_ORANGE, 0.12f)
+        else -> null
+    }
+    return Key(
+        id = "g$i:" + items.joinToString(",") { it.id },
+        label = items.joinToString(" · ") { it.label },
+        sub = one?.sub?.ifEmpty { null },
+        color = color,
+        description = (if (one == null) "묶음 ${i + 1}: " else "") + items.joinToString(" · ") { it.label },
+        content = { c -> PainBoxContent(items, c, mirror) },
+    ) { open(i) }
+}
+
+/** The picture for what is in a pain box: the region, or the places (on the head close-up for head and neck). */
+@Composable
+private fun PainBoxContent(items: List<LookItem>, color: Color, mirror: Boolean) {
+    val p = LocalPalette.current
+    val hot = if (color.red > 0.97f && color.green > 0.97f && color.blue > 0.97f) Color(0xFFFFC400) else p.pain[3]
+    val boxes = items.map { it.data }
+    val region = boxes.singleOrNull() as? PainBig.Box.Region
+    val places = boxes.filterIsInstance<PainBig.Box.Place>()
+    val view = region?.view ?: places.firstOrNull()?.where?.view ?: Pain.BodyView.FRONT
+    val zones = region?.zones ?: places.filter { it.where.view == view }.flatMap { it.where.zones() }.toSet()
+    val device = region?.device ?: places.firstNotNullOfOrNull { (it.where as? Pain.Where.AtDevice)?.device }
+    val crop = if (region?.headCrop == true || (places.isNotEmpty() && places.size == boxes.size && places.all { it.headCrop })) Body.HEAD_CROP else null
+    val showFigure = boxes.any { it !is PainBig.Box.AllLines }
+    val sub = subText(items.singleOrNull()?.sub, LocalShowEnglish.current)
+    val style = TextStyle(color = color, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, lineHeight = 1.05.em, platformStyle = PlatformTextStyle(includeFontPadding = false))
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        val words: @Composable (Modifier) -> Unit = { m ->
+            if (items.size == 1) {
+                Column(m, verticalArrangement = Arrangement.Center) {
+                    FitText(keepWords(items[0].label), style, 14f, 120f, Modifier.fillMaxWidth().weight(1f), maxLines = 2, stepSp = 2f)
+                    if (sub != null) FitText(sub, TextStyle(color = color.copy(alpha = 0.85f), textAlign = TextAlign.Center), 10f, 26f, Modifier.fillMaxWidth().weight(0.22f), maxLines = 2)
+                }
+            } else {
+                SameSizeLines(items.map { keepWords(it.label) }, color, m)
+            }
+        }
+        val figure: @Composable (Modifier) -> Unit = { m ->
+            BodyFigure(view, zones, device?.kind, device?.side, crop, mirror = mirror && view == Pain.BodyView.FRONT, outline = color, hot = hot, modifier = m)
+        }
+        if (!showFigure) {
+            words(Modifier.fillMaxSize())
+        } else if (maxWidth > maxHeight * 0.9f) {
+            Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+                figure(Modifier.weight(if (crop != null) 0.4f else 0.3f).fillMaxHeight().padding(vertical = 4.dp))
+                words(Modifier.weight(0.7f).fillMaxHeight().padding(start = 4.dp))
+            }
+        } else {
+            Column(Modifier.fillMaxSize(), horizontalAlignment = Alignment.CenterHorizontally) {
+                figure(Modifier.weight(0.45f).fillMaxWidth().padding(top = 6.dp))
+                words(Modifier.weight(0.55f).fillMaxWidth())
+            }
+        }
+    }
+}
+
+/**
+ * The pain board's "where" in big boxes. At the top the regions fill the boxes exactly like the letter boxes;
+ * inside a region the side strip (환자 오른쪽 / 왼쪽) is shown above its places.
+ */
+@Composable
+fun PainBigBoard(
+    keys: List<Key>,
+    places: List<LookItem>,
+    deep: Boolean,
+    boxes: Int,
+    shown: Int,
+    canClear: Boolean,
+    access: Access,
+    actions: BigBoardActions,
+    mirror: Boolean,
+    modifier: Modifier = Modifier,
+    signals: Flow<Unit> = emptyFlow(),
+    wide: Boolean = false,
+) {
+    val english = LocalShowEnglish.current
+    val tablet = LocalConfiguration.current.smallestScreenWidthDp >= TABLET_DP
+    // Sided places shown: which of his sides is on which side of the screen.
+    val sided = places.mapNotNull { (it.data as? PainBig.Box.Place)?.where }
+    val back = sided.any { it.view == Pain.BodyView.BACK }
+    val strip = deep && sided.any { it.sided }
+    Column(modifier.testTag("pain-big")) {
+        if (strip) {
+            val left = if (back) Pain.Side.LEFT else if (mirror) Pain.Side.LEFT else Pain.Side.RIGHT
+            val note = if (back) "등 쪽${if (english) " / his back" else ""}" else "마주 볼 때${if (english) " / facing him" else ""}"
+            SideStrip(left, note, tablet, english, Modifier.fillMaxWidth().height(if (tablet) 32.dp else 24.dp))
+        }
+        BigBoard(
+            keys, boxes, shown, canBack = true, backHome = !deep, canClear = canClear, access = access, actions = actions,
+            modifier = Modifier.weight(1f).fillMaxWidth().testTag("pain-grid"), signals = signals, wide = wide,
+        )
+    }
+}

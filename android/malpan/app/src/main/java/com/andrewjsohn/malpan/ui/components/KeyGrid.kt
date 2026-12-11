@@ -147,6 +147,11 @@ fun KeyGrid(
     rowWeights: List<Float>? = null,
     gap: Dp = 6.dp,
     signals: Flow<Unit> = emptyFlow(),
+    /**
+     * Lay [rows] out as columns instead: each "row" is a column (its weight a share of the width) and its keys stack
+     * down it (each key's weight a share of the height). Scanning still goes row (column) first, then key.
+     */
+    transpose: Boolean = false,
 ) {
     val p = LocalPalette.current
     val view = LocalView.current
@@ -278,7 +283,7 @@ fun KeyGrid(
             if (at == null || pointedKey == null || gridSize == Size.Zero) {
                 preview.hide(owner)
             } else {
-                val local = keyBounds(rows, weights, gridSize.width, gridSize.height, gapPx, at.first, at.second)
+                val local = keyBounds(rows, weights, gridSize.width, gridSize.height, gapPx, at.first, at.second, transpose)
                 preview.show(owner, PointedKey(pointedKey, local.translate(gridOrigin), if (access.holdMs > 0) ({ dwell.value }) else null))
             }
         }
@@ -293,11 +298,11 @@ fun KeyGrid(
             }
             // Keep Android's edge back-gesture from stealing a slide-to-correct that starts on an edge key.
             .systemGestureExclusion()
-            .pointerInput(structure, access) {
+            .pointerInput(structure, access, transpose) {
                 val gapPx = gap.toPx()
                 fun hit(o: Offset): Pair<Int, Int>? {
                     if (o.x < 0 || o.y < 0 || o.x > size.width || o.y > size.height) return null
-                    return hitTest(currentRows, currentWeights, size.width.toFloat(), size.height.toFloat(), gapPx, o)
+                    return hitTest(currentRows, currentWeights, size.width.toFloat(), size.height.toFloat(), gapPx, o, transpose)
                 }
                 awaitEachGesture {
                     val down = awaitFirstDown(requireUnconsumed = false)
@@ -373,29 +378,37 @@ fun KeyGrid(
                 }
             },
     ) {
-        Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
-            rows.forEachIndexed { r, row ->
-                val rowLit = access.scan != ScanMode.OFF && scanLevel == 0 && scanRow == r
-                Row(
-                    Modifier
-                        .weight(weights.getOrElse(r) { 1f })
-                        .fillMaxWidth()
-                        .then(if (rowLit) Modifier.border(5.dp, p.scan, RoundedCornerShape(18.dp)).padding(3.dp) else Modifier),
-                    horizontalArrangement = Arrangement.spacedBy(gap),
-                ) {
-                    row.forEachIndexed { k, key ->
-                        val isPressed = pressed == (r to k)
-                        val keyLit = access.scan != ScanMode.OFF && scanLevel == 1 && scanRow == r && scanKey == k
-                        KeyCell(
-                            key = key,
-                            pressed = isPressed,
-                            lit = keyLit,
-                            dwell = if (isPressed && access.holdMs > 0) dwell.value else 0f,
-                            p = p,
-                            modifier = Modifier.weight(key.weight).fillMaxHeight(),
-                        )
-                    }
+        @Composable
+        fun cells(r: Int, row: List<Key>, cellModifier: (Key) -> Modifier) = row.forEachIndexed { k, key ->
+            val isPressed = pressed == (r to k)
+            val keyLit = access.scan != ScanMode.OFF && scanLevel == 1 && scanRow == r && scanKey == k
+            KeyCell(
+                key = key,
+                pressed = isPressed,
+                lit = keyLit,
+                dwell = if (isPressed && access.holdMs > 0) dwell.value else 0f,
+                p = p,
+                modifier = cellModifier(key),
+            )
+        }
+        fun litBorder(r: Int) = if (access.scan != ScanMode.OFF && scanLevel == 0 && scanRow == r) {
+            Modifier.border(5.dp, p.scan, RoundedCornerShape(18.dp)).padding(3.dp)
+        } else Modifier
+        if (transpose) {
+            Row(Modifier.fillMaxSize(), horizontalArrangement = Arrangement.spacedBy(gap)) {
+                rows.forEachIndexed { r, row ->
+                    Column(
+                        Modifier.weight(weights.getOrElse(r) { 1f }).fillMaxHeight().then(litBorder(r)),
+                        verticalArrangement = Arrangement.spacedBy(gap),
+                    ) { cells(r, row) { Modifier.weight(it.weight).fillMaxWidth() } }
                 }
+            }
+        } else Column(Modifier.fillMaxSize(), verticalArrangement = Arrangement.spacedBy(gap)) {
+            rows.forEachIndexed { r, row ->
+                Row(
+                    Modifier.weight(weights.getOrElse(r) { 1f }).fillMaxWidth().then(litBorder(r)),
+                    horizontalArrangement = Arrangement.spacedBy(gap),
+                ) { cells(r, row) { Modifier.weight(it.weight).fillMaxHeight() } }
             }
         }
     }
@@ -508,8 +521,9 @@ private fun nextKey(row: List<Key>, from: Int): Int {
  * Which key a point belongs to. Rows and keys are laid out by weight with [gap] between them; a point in a gap goes
  * to the nearer neighbour, so there is nowhere on the grid that does nothing.
  */
-internal fun hitTest(rows: List<List<Key>>, rowWeights: List<Float>, width: Float, height: Float, gap: Float, o: Offset): Pair<Int, Int>? {
+internal fun hitTest(rows: List<List<Key>>, rowWeights: List<Float>, width: Float, height: Float, gap: Float, o: Offset, transpose: Boolean = false): Pair<Int, Int>? {
     if (rows.isEmpty()) return null
+    if (transpose) return hitTest(rows, rowWeights, height, width, gap, Offset(o.y, o.x))
     val r = band(List(rows.size) { rowWeights.getOrElse(it) { 1f } }, height, gap, o.y)
     val row = rows[r]
     if (row.isEmpty()) return null
@@ -518,7 +532,8 @@ internal fun hitTest(rows: List<List<Key>>, rowWeights: List<Float>, width: Floa
 }
 
 /** Where key [k] of row [r] is drawn, in the grid's own coordinates (px). Matches the layout in [KeyGrid]. */
-internal fun keyBounds(rows: List<List<Key>>, rowWeights: List<Float>, width: Float, height: Float, gap: Float, r: Int, k: Int): Rect {
+internal fun keyBounds(rows: List<List<Key>>, rowWeights: List<Float>, width: Float, height: Float, gap: Float, r: Int, k: Int, transpose: Boolean = false): Rect {
+    if (transpose) return keyBounds(rows, rowWeights, height, width, gap, r, k).let { Rect(it.top, it.left, it.bottom, it.right) }
     val (top, bottom) = bandSpan(List(rows.size) { rowWeights.getOrElse(it) { 1f } }, height, gap, r)
     val (left, right) = bandSpan(rows[r].map { it.weight }, width, gap, k)
     return Rect(left, top, right, bottom)
