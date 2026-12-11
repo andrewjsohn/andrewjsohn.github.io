@@ -39,6 +39,8 @@ class GazeTest {
         // Fewer items than boxes: one each.
         val three = LookBoard.items(LookPage.VOWELS, emptyList()).take(3)
         assertEquals(listOf(1, 1, 1), LookBoard.split(three, 6).map { it.size })
+        // One box (never offered, but a saved setting could say so): everything in it, as before.
+        assertEquals(listOf(three), LookBoard.split(three, 1))
     }
 
     @Test fun groupsShareTheUseEvenly() {

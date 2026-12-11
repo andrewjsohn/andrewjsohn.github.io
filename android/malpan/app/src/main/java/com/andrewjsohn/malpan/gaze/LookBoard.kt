@@ -89,7 +89,8 @@ object LookBoard {
      * Splits [items] into min([boxes], items) groups, in order, every group non-empty: the top of [tree].
      */
     fun split(items: List<LookItem>, boxes: Int): List<List<LookItem>> {
-        if (items.size <= 1) return if (items.isEmpty()) emptyList() else listOf(items)
+        if (items.isEmpty()) return emptyList()
+        if (items.size == 1 || boxes <= 1) return listOf(items)
         return tree(items, boxes).children.map { items.subList(it.start, it.end) }
     }
 
@@ -99,7 +100,7 @@ object LookBoard {
      */
     fun splitWithin(root: List<LookItem>, group: List<LookItem>, boxes: Int): List<List<LookItem>> {
         if (group === root || group.size == root.size) return split(root, boxes)
-        if (group.size <= 1) return if (group.isEmpty()) emptyList() else listOf(group)
+        if (group.size <= 1 || boxes <= 1) return if (group.isEmpty()) emptyList() else listOf(group)
         val start = root.indexOfFirst { it === group[0] }
         val node = if (start < 0) null else tree(root, boxes).find(start, start + group.size)
         return node?.children?.map { root.subList(it.start, it.end) } ?: split(group, boxes)
@@ -111,6 +112,8 @@ object LookBoard {
      * [maxDepth] presses down.
      */
     fun tree(items: List<LookItem>, boxes: Int): Node {
+        require(boxes >= 2) { "need at least 2 boxes" }
+        if (items.size <= 1) return Node(0, items.size, emptyList())
         val key = SplitKey(items.map { it.id to it.weight }, boxes)
         synchronized(cache) { cache[key] }?.let { return it }
         val t = OptimalSplit(items.map { it.weight.toDouble() }, boxes, maxDepth(boxes)).build()
