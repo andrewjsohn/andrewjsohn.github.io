@@ -16,6 +16,9 @@ import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.text.style.TextAlign
+import com.andrewjsohn.malpan.ui.components.FitText
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -360,7 +363,7 @@ private fun TabContent(vm: MainViewModel, tab: Tab, access: Access, wide: Boolea
                 PainActions(
                     where = vm::painWhere, page = vm::painPage, pickDevice = vm::painPickDevice, deviceSide = vm::painDeviceSide,
                     saveDevice = vm::painSaveDevice, flip = vm::painFlipSide, back = vm::painBack, other = vm::painOther,
-                    bodyKinds = vm::painBodyKinds, level = vm::painLevel, kind = vm::painKind, step = vm::painStep,
+                    bodyKinds = vm::painBodyKinds, discomfort = vm::painDiscomfort, level = vm::painLevel, kind = vm::painKind, step = vm::painStep,
                     reset = vm::painReset, speak = vm::speak,
                 ),
                 Modifier.fillMaxSize(), signals = vm.signals,
@@ -537,7 +540,7 @@ private fun TabBar(tab: Tab, access: Access, onTab: (Tab) -> Unit, onLook: (() -
         TabItem(Icons.Filled.Keyboard, "글자", tab == Tab.LETTERS, access, Modifier.weight(1f)) { onTab(Tab.LETTERS) }
         TabItem(Icons.Filled.Draw, "쓰기", tab == Tab.DRAW, access, Modifier.weight(1f)) { onTab(Tab.DRAW) }
         TabItem(Icons.Filled.Forum, "문장", tab == Tab.PHRASES, access, Modifier.weight(1f)) { onTab(Tab.PHRASES) }
-        TabItem(Icons.Filled.LocalHospital, "통증", tab == Tab.PAIN, access, Modifier.weight(1f)) { onTab(Tab.PAIN) }
+        TabItem(Icons.Filled.LocalHospital, "아픔·불편", tab == Tab.PAIN, access, Modifier.weight(1f)) { onTab(Tab.PAIN) }
         TabItem(Icons.Filled.Hearing, "듣기", tab == Tab.LISTEN, access, Modifier.weight(1f)) { onTab(Tab.LISTEN) }
         if (onLook != null) TabItem(Icons.Filled.Visibility, "눈", false, access, Modifier.weight(0.7f), onClick = onLook)
         TabItem(Icons.Filled.Settings, "설정", false, access, Modifier.weight(0.7f), onClick = onSettings)
@@ -556,7 +559,7 @@ private fun TabRail(tab: Tab, access: Access, onTab: (Tab) -> Unit, onLook: (() 
         TabItem(Icons.Filled.Keyboard, "글자", tab == Tab.LETTERS, access, Modifier.weight(1f)) { onTab(Tab.LETTERS) }
         TabItem(Icons.Filled.Draw, "쓰기", tab == Tab.DRAW, access, Modifier.weight(1f)) { onTab(Tab.DRAW) }
         TabItem(Icons.Filled.Forum, "문장", tab == Tab.PHRASES, access, Modifier.weight(1f)) { onTab(Tab.PHRASES) }
-        TabItem(Icons.Filled.LocalHospital, "통증", tab == Tab.PAIN, access, Modifier.weight(1f)) { onTab(Tab.PAIN) }
+        TabItem(Icons.Filled.LocalHospital, "아픔·불편", tab == Tab.PAIN, access, Modifier.weight(1f)) { onTab(Tab.PAIN) }
         TabItem(Icons.Filled.Hearing, "듣기", tab == Tab.LISTEN, access, Modifier.weight(1f)) { onTab(Tab.LISTEN) }
         if (onLook != null) TabItem(Icons.Filled.Visibility, "눈", false, access, Modifier.weight(0.8f), onClick = onLook)
         TabItem(Icons.Filled.Settings, "설정", false, access, Modifier.weight(0.8f), onClick = onSettings)
@@ -581,7 +584,12 @@ private fun TabItem(icon: ImageVector, label: String, on: Boolean, access: Acces
         // A phone sideways is short: with eight tabs down the side, each gets a little smaller.
         val short = LocalConfiguration.current.screenHeightDp < 500
         Icon(icon, null, tint = c, modifier = Modifier.size(if (short) 22.dp else 26.dp))
-        Text(label, color = c, fontSize = if (short) 13.sp else 15.sp, fontWeight = FontWeight.Bold, maxLines = 1)
+        // A longer name ("아픔·불편") shrinks to fit the tab rather than being cut off.
+        val sp = if (short) 13f else 15f
+        FitText(
+            label, TextStyle(color = c, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center), 9f, sp,
+            Modifier.fillMaxWidth().height((sp * 1.4f).dp),
+        )
     }
 }
 
@@ -625,6 +633,26 @@ private fun SettingsOverlay(vm: MainViewModel) {
     val packs by vm.packs.collectAsState()
     val languages = remember { runCatching { MlKitTranslator.languages() }.getOrDefault(listOf("en" to "English")) }
     androidx.compose.runtime.LaunchedEffect(Unit) { vm.refreshPacks() }
+    var pendingRestore by remember { mutableStateOf<com.andrewjsohn.malpan.data.AppData?>(null) }
+    var backupNote by remember { mutableStateOf<String?>(null) }
+    val backupLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.CreateDocument("application/json"),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val ok = runCatching {
+            context.contentResolver.openOutputStream(uri, "wt")!!.use { it.write(vm.backupText().toByteArray()) }
+        }.isSuccess
+        backupNote = if (ok) "백업했어요 · Backed up" else "백업하지 못했어요 · Could not save the backup"
+    }
+    val restoreLauncher = androidx.activity.compose.rememberLauncherForActivityResult(
+        androidx.activity.result.contract.ActivityResultContracts.OpenDocument(),
+    ) { uri ->
+        if (uri == null) return@rememberLauncherForActivityResult
+        val text = runCatching { context.contentResolver.openInputStream(uri)!!.use { it.readBytes().decodeToString() } }.getOrNull()
+        val d = text?.let(vm::readBackup)
+        if (d == null) backupNote = "말판 백업 파일이 아니에요. 아무것도 바뀌지 않았어요. · Not a Malpan backup; nothing was changed."
+        else pendingRestore = d
+    }
     SettingsScreen(
         s = data.settings,
         packs = packs,
@@ -650,9 +678,33 @@ private fun SettingsOverlay(vm: MainViewModel) {
             moveQuick = vm::moveQuick,
             addMessageToQuick = vm::addMessageToQuick,
             resetQuick = vm::resetQuick,
+            backup = { backupLauncher.launch("malpan-backup-${java.time.LocalDate.now()}.json") },
+            restore = { restoreLauncher.launch(arrayOf("application/json", "text/plain", "application/octet-stream", "*/*")) },
         ),
         message = vm.message.collectAsState().value.display,
     )
+    pendingRestore?.let { d ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { pendingRestore = null },
+            title = { Text("백업으로 바꿀까요? · Restore this backup?") },
+            text = {
+                Text(
+                    "지금 앱의 자주 쓰는 말, 관·줄, 내 문장과 설정이 백업 파일의 내용으로 바뀌어요. · " +
+                        "Everything in the app now is replaced by the backup: ${d.settings.quickPhrases.size} frequent phrases, " +
+                        "${d.settings.painDevices.size} saved lines.",
+                )
+            },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { vm.restoreBackup(d); pendingRestore = null; backupNote = "복원했어요 · Restored" }) { Text("바꾸기 · Restore", fontSize = 18.sp) } },
+            dismissButton = { androidx.compose.material3.TextButton(onClick = { pendingRestore = null }) { Text("취소 · Cancel", fontSize = 18.sp) } },
+        )
+    }
+    backupNote?.let { note ->
+        androidx.compose.material3.AlertDialog(
+            onDismissRequest = { backupNote = null },
+            text = { Text(note, fontSize = 20.sp) },
+            confirmButton = { androidx.compose.material3.TextButton(onClick = { backupNote = null }) { Text("확인 · OK", fontSize = 18.sp) } },
+        )
+    }
 }
 
 /**

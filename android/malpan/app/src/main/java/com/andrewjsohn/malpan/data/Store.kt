@@ -21,6 +21,20 @@ class Store(private val file: File, private val io: CoroutineDispatcher = Dispat
         AppData()
     }
 
+    /** Everything saved, as the text of a backup file. */
+    fun encode(data: AppData): String = json.encodeToString(AppData.serializer(), data)
+
+    /**
+     * Reads a backup file. Throws if it is not one: it must be a JSON object holding this app's settings and phrases,
+     * so a stray JSON file can't replace everything with the defaults.
+     */
+    fun decode(text: String): AppData {
+        val obj = json.parseToJsonElement(text) as? kotlinx.serialization.json.JsonObject
+            ?: throw IllegalArgumentException("not a backup")
+        require("settings" in obj && "categories" in obj) { "not a backup" }
+        return json.decodeFromJsonElement(AppData.serializer(), obj)
+    }
+
     suspend fun save(data: AppData) = withContext(io) {
         val tmp = File(file.parentFile, file.name + ".tmp")
         tmp.writeText(json.encodeToString(AppData.serializer(), data))

@@ -37,13 +37,15 @@ fun FitText(
     stepSp: Float = 1f,
     /** Size the text as if it were this one (to give a pair of keys the same size); [text] itself when null. */
     measure: AnnotatedString? = null,
+    /** The height to fit into, in px, when the text's own space has no limit (inside a scrolling box). */
+    fitHeightPx: Int? = null,
 ) {
     BoxWithConstraints(modifier, contentAlignment = Alignment.Center) {
         val measurer = rememberTextMeasurer(cacheSize = 0)
         val density = LocalDensity.current
         val fonts = LocalFontFamilyResolver.current
         val maxW = constraints.maxWidth
-        val maxH = constraints.maxHeight
+        val maxH = fitHeightPx?.coerceAtLeast(1) ?: constraints.maxHeight
         val size = remember(text, measure, style, minSp, maxSp, maxLines, stepSp, maxW, maxH, density, fonts) {
             fitFontSize(minSp, maxSp, stepSp) { sp ->
                 measurer.measure(

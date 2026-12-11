@@ -59,12 +59,12 @@ class PainViewModelTest {
     @Test fun hisNeckLineInOnePress() = test { v ->
         v.painWhere(neckLine)
         advanceUntilIdle()
-        assertEquals("오른쪽 목 주사줄(중심정맥관) 자리가 아파요. 확인해 주세요.", v.message.value.display)
-        assertEquals("It hurts where the central line goes in, on the RIGHT side of my neck. Please check it.", v.translation.value.text)
+        assertEquals("오른쪽 목 주사줄(중심정맥관) 자리가 아프거나 불편해요. 확인해 주세요.", v.message.value.display)
+        assertEquals("It hurts or is uncomfortable where the central line goes in, on the RIGHT side of my neck. Please check it.", v.translation.value.text)
         assertEquals(1, v.pain.value.step)
         // Wrong side: one press swaps it.
         v.painFlipSide()
-        assertEquals("왼쪽 목 주사줄(중심정맥관) 자리가 아파요. 확인해 주세요.", v.message.value.display)
+        assertEquals("왼쪽 목 주사줄(중심정맥관) 자리가 아프거나 불편해요. 확인해 주세요.", v.message.value.display)
     }
 
     @Test fun unsidedLinesSkipTheSide() = test { v ->
@@ -81,10 +81,10 @@ class PainViewModelTest {
         assertEquals(0, v.pain.value.step)
         v.painDeviceSide(null)
         assertEquals(1, v.pain.value.step)
-        assertEquals("손목 줄(동맥관) 자리가 아파요. 확인해 주세요.", v.message.value.display)
+        assertEquals("손목 줄(동맥관) 자리가 아프거나 불편해요. 확인해 주세요.", v.message.value.display)
         // No side to swap.
         v.painFlipSide()
-        assertEquals("손목 줄(동맥관) 자리가 아파요. 확인해 주세요.", v.message.value.display)
+        assertEquals("손목 줄(동맥관) 자리가 아프거나 불편해요. 확인해 주세요.", v.message.value.display)
         // Back goes to the lines page.
         v.painBack()
         assertEquals(PainPage.DEVICES, v.pain.value.page)
@@ -124,7 +124,7 @@ class PainViewModelTest {
         assertNull(v.pain.value.where)
         v.painWhere(Where.Body(Place(Spot.SHOULDER, Side.RIGHT)))
         assertNull(v.pain.value.kind)
-        assertEquals("오른쪽 어깨가 아파요. 통증은 10점 중 6점이에요.", v.message.value.display)
+        assertEquals("오른쪽 어깨가 아프거나 불편해요. 10점 중 6점이에요.", v.message.value.display)
     }
 
     @Test fun theSameSideAgainOnTheSidePageKeepsIt() = test { v ->
@@ -143,7 +143,7 @@ class PainViewModelTest {
         v.saveDevice(Device(DeviceKind.CENTRAL_LINE, Side.LEFT))
         v.painPickDevice(DeviceKind.CENTRAL_LINE)
         v.painDeviceSide(Side.RIGHT)
-        assertEquals("오른쪽 목 센트럴(중심정맥관) 자리가 아파요. 확인해 주세요.", v.message.value.display)
+        assertEquals("오른쪽 목 센트럴(중심정맥관) 자리가 아프거나 불편해요. 확인해 주세요.", v.message.value.display)
         // His shortcut (with its word) counts as the same choice: pressing it takes it back.
         v.painWhere(Where.AtDevice(v.settings.painDevices[0]))
         assertNull(v.pain.value.where)
@@ -162,7 +162,7 @@ class PainViewModelTest {
     @Test fun theSamePlaceTwiceTakesItBack() = test { v ->
         val w = Where.Body(Place(Spot.SHOULDER, Side.LEFT))
         v.painWhere(w)
-        assertEquals("왼쪽 어깨가 아파요.", v.message.value.display)
+        assertEquals("왼쪽 어깨가 아프거나 불편해요.", v.message.value.display)
         v.painWhere(w)
         assertNull(v.pain.value.where)
         assertEquals("", v.message.value.display)
@@ -192,8 +192,73 @@ class PainViewModelTest {
         v.painWhere(neckLine)
         assertNull(v.pain.value.kind)
         v.painKind(Pain.deviceKinds[1])
-        assertEquals("오른쪽 목 주사줄(중심정맥관) 자리가 아파요. 통증은 10점 중 5점이에요. 따가워요. 확인해 주세요.", v.message.value.display)
+        assertEquals("오른쪽 목 주사줄(중심정맥관) 자리가 불편해요. 불편한 정도는 10점 중 5점이에요. 따가워요. 확인해 주세요.", v.message.value.display)
         assertFalse(v.pain.value.bodyKinds)
+    }
+
+    @Test fun discomfortWords() = test { v ->
+        v.painWhere(Where.Body(Place(Spot.SHOULDER, Side.RIGHT)))
+        v.painLevel(4)
+        assertEquals("오른쪽 어깨가 아프거나 불편해요. 10점 중 4점이에요.", v.message.value.display)
+        v.painDiscomfort(true)
+        assertTrue(v.pain.value.discomfort)
+        v.painKind(Pain.discomfortKinds.first { it.ko == "가려워요" })
+        assertEquals("오른쪽 어깨가 가려워요. 불편한 정도는 10점 중 4점이에요.", v.message.value.display)
+        assertEquals("My RIGHT shoulder itches. My discomfort is 4 out of 10.", v.translation.value.text)
+        // The other side keeps the word.
+        v.painFlipSide()
+        assertEquals("왼쪽 어깨가 가려워요. 불편한 정도는 10점 중 4점이에요.", v.message.value.display)
+        // Another body place keeps it too.
+        v.painWhere(Where.Body(Place(Spot.CHEST)))
+        assertEquals("가슴이 가려워요. 불편한 정도는 10점 중 4점이에요.", v.message.value.display)
+        // Taking the word back: no word, so neither pain nor discomfort is claimed.
+        v.painKind(Pain.discomfortKinds.first { it.ko == "가려워요" })
+        assertEquals("가슴이 아프거나 불편해요. 10점 중 4점이에요.", v.message.value.display)
+        v.painReset()
+        assertFalse(v.pain.value.discomfort)
+    }
+
+    /** Step ③ opens on the page that shows the word in the message, never on a page that hides it. */
+    @Test fun theKindsPageFollowsTheKeptWord() = test { v ->
+        v.painWhere(Where.Body(Place(Spot.SHOULDER, Side.RIGHT)))
+        v.painLevel(4)
+        v.painDiscomfort(true)
+        v.painDiscomfort(false)
+        v.painKind(Pain.kinds[0])
+        // He looks at the discomfort page, then picks another place: the pain word is kept, so its page shows.
+        v.painDiscomfort(true)
+        v.painWhere(Where.Body(Place(Spot.LEG_FOOT, Side.LEFT)))
+        assertEquals(Pain.kinds[0], v.pain.value.kind)
+        assertFalse(v.pain.value.discomfort)
+        assertTrue(v.pain.value.kind in com.andrewjsohn.malpan.ui.screens.painKindsShown(v.pain.value))
+        // A kept discomfort word opens the discomfort page.
+        v.painDiscomfort(true)
+        v.painKind(Pain.discomfortKinds.first { it.label == "가려워요" })
+        v.painDiscomfort(false)
+        v.painWhere(Where.Body(Place(Spot.CHEST)))
+        assertTrue(v.pain.value.discomfort)
+        assertTrue(v.pain.value.kind in com.andrewjsohn.malpan.ui.screens.painKindsShown(v.pain.value))
+        // No word: a look at the discomfort page is forgotten for the next place or line.
+        v.painKind(Pain.discomfortKinds.first { it.label == "가려워요" })
+        assertNull(v.pain.value.kind)
+        v.painWhere(neckLine)
+        v.painBodyKinds(true)
+        assertFalse(v.pain.value.discomfort)
+        assertEquals(Pain.kinds, com.andrewjsohn.malpan.ui.screens.painKindsShown(v.pain.value))
+    }
+
+    /** Swollen, cold or hot don't say where when lying down: they are dropped there. */
+    @Test fun lyingDownDropsPlaceWords() = test { v ->
+        v.painWhere(Where.Body(Place(Spot.SHOULDER, Side.RIGHT)))
+        v.painKind(Pain.discomfortKinds.first { it.label == "부은 것 같아요" })
+        v.painWhere(Where.Body(Place(Spot.REPOSITION)))
+        assertNull(v.pain.value.kind)
+        v.painWhere(Where.Body(Place(Spot.SHOULDER, Side.RIGHT)))
+        v.painKind(Pain.discomfortKinds.first { it.label == "저려요" })
+        v.painWhere(Where.Body(Place(Spot.REPOSITION)))
+        assertEquals("저려요", v.pain.value.kind?.label)
+        v.painDiscomfort(true)
+        assertFalse(com.andrewjsohn.malpan.ui.screens.painKindsShown(v.pain.value).any { it.label == "차가워요" })
     }
 
     @Test fun somewhereElseOpensTheLetters() = test { v ->

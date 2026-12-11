@@ -36,7 +36,7 @@ import kotlinx.coroutines.launch
 import java.util.Locale
 
 /**
- * The screens. [HOME] (처음) is the landing board: frequent phrases, spelling, or where it hurts. [QUICK] is the
+ * The screens. [HOME] (처음) is the landing board: frequent phrases, spelling, or where it hurts or is uncomfortable. [QUICK] is the
  * frequent phrases in big boxes (reached from [HOME], not a tab of its own).
  */
 enum class Tab { HOME, LETTERS, DRAW, PHRASES, PAIN, LISTEN, QUICK }
@@ -73,6 +73,8 @@ data class PainUi(
     val pickDevice: Pain.DeviceKind? = null,
     /** Step ③ for a tube or line: show the ordinary pain words instead of the tube words. */
     val bodyKinds: Boolean = false,
+    /** Step ③: show the discomfort words (불편해요, 가려워요…) instead of the pain words. */
+    val discomfort: Boolean = false,
     /** The chosen line was just saved as one of his own (the read-back says so, and where to remove it). */
     val justSaved: Boolean = false,
 )
@@ -699,16 +701,18 @@ class MainViewModel(
     /**
      * A place (or line) was chosen: on to how much. Choosing the same one again takes it back, unless [toggle] is
      * false (a side or save key on the side page always chooses). A feeling is kept only if step ③ shows it for the
-     * new place.
+     * new place, and step ③ then opens on its page.
      */
     fun painWhere(w: Pain.Where, toggle: Boolean = true) {
         _pain.update {
             if (toggle && Pain.same(it.where, w)) it.copy(where = null, step = 0, justSaved = false)
             else {
                 val bodyKinds = w is Pain.Where.AtDevice && it.bodyKinds
-                val kinds = if (w is Pain.Where.AtDevice && !bodyKinds) Pain.deviceKinds else Pain.kinds
-                val keep = it.kind == null || it.kind in kinds
-                it.copy(where = w, step = 1, pickDevice = null, kind = if (keep) it.kind else null, bodyKinds = bodyKinds, justSaved = false)
+                val kinds = if (w is Pain.Where.AtDevice && !bodyKinds) Pain.deviceKinds else Pain.kinds + Pain.discomfortKindsFor(w)
+                val kind = it.kind?.takeIf { k -> k in kinds }
+                // Step ③ opens on the page that shows the kept word (the pain words when there is none).
+                val discomfort = kind != null && kind in Pain.discomfortKinds
+                it.copy(where = w, step = 1, pickDevice = null, kind = kind, bodyKinds = bodyKinds, discomfort = discomfort, justSaved = false)
             }
         }
         painMessage()
@@ -780,6 +784,9 @@ class MainViewModel(
     fun painOther() = setTab(Tab.LETTERS)
 
     fun painBodyKinds(on: Boolean) = _pain.update { it.copy(bodyKinds = on) }
+
+    /** Step ③: the discomfort words (불편해요, 가려워요…) or the pain words. */
+    fun painDiscomfort(on: Boolean) = _pain.update { it.copy(discomfort = on) }
 
     fun painLevel(l: Int) { _pain.update { it.copy(level = if (it.level == l) null else l, step = 2) }; painMessage() }
     fun painKind(k: Pain.Kind) { _pain.update { it.copy(kind = if (it.kind == k) null else k) }; painMessage() }
@@ -908,6 +915,21 @@ class MainViewModel(
         val h = handwriting.download(wifiOnly)
         _packs.update { PacksUi(translation = t, handwriting = h, downloading = false, failed = !quiet && !(t && h)) }
         if (t) scheduleTranslation()
+    }
+
+    /** Everything saved (settings, frequent phrases, his lines, 내 문장, history), as the text of a backup file. */
+    fun backupText(): String = store.encode(_data.value)
+
+    /** Checks a backup file without changing anything: null if it can't be read. */
+    fun readBackup(text: String): AppData? = runCatching { migrate(store.decode(text)) }.getOrNull()
+
+    /** Replaces everything with a backup read by [readBackup], and saves it straight away. */
+    fun restoreBackup(d: AppData) {
+        updateData { d.copy(settings = it.settings) }
+        updateSettings { d.settings }
+        refreshPhraseIndex()
+        saveJob?.cancel()
+        saveJob = viewModelScope.launch { runCatching { store.save(_data.value) } }
     }
 
     private fun updateData(f: (AppData) -> AppData) {

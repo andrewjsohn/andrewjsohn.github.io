@@ -129,6 +129,8 @@ class PainActions(
     val back: () -> Unit = {},
     val other: () -> Unit = {},
     val bodyKinds: (Boolean) -> Unit = {},
+    /** Step ③: the discomfort words (on) or the pain words. */
+    val discomfort: (Boolean) -> Unit = {},
     val level: (Int) -> Unit = {},
     val kind: (Pain.Kind) -> Unit = {},
     val step: (Int) -> Unit = {},
@@ -142,6 +144,8 @@ val PAIN_SPLIT_HEIGHT = 420.dp
 private val SIDE_BLUE = Color(0xFF1E63C6)
 private val SIDE_ORANGE = Color(0xFFD9711C)
 private val LINE_KEY = Color(0xFFFFE0B2)
+/** Step ③'s discomfort words are tinted this way, the pain words are not. */
+private val DISCOMFORT_TINT = Color(0xFF6A4FC4)
 
 /** The full list of tubes and lines, in the order of the two lines pages. */
 val PAIN_DEVICE_ORDER = listOf(
@@ -184,8 +188,10 @@ fun PainBoard(
     val title = when {
         state.step == 0 && state.page == PainPage.DEVICE_SIDE ->
             "① 어느 쪽?${en("  Which side?")} — ${state.pickDevice?.plain.orEmpty()}"
-        state.step == 0 -> "① 어디가 아파요?${en("  Where?")}"
-        state.step == 1 -> "② 얼마나 아파요?${en("  How much?")}"
+        state.step == 0 -> "① 어디가 아프거나 불편해요?${en("  Where?")}"
+        state.step == 1 -> "② 얼마나 심해요?${en("  How bad?")}"
+        discomfortPage(state) -> "③ 어떻게 불편해요?${en("  What kind?")}"
+        state.where is Pain.Where.AtDevice && !state.bodyKinds -> "③ 어때요?${en("  What is it like?")}"
         else -> "③ 어떻게 아파요?${en("  What kind?")}"
     }
     Column(modifier) {
@@ -412,7 +418,7 @@ fun PainBoard(
                     listOf(0..3, 4..7, 8..10).forEach { r ->
                         add(
                             r.map { n ->
-                                val sub = when (n) { 0 -> "안 아픔"; 5 -> "중간"; 10 -> "최악"; else -> null }
+                                val sub = when (n) { 0 -> "없음"; 5 -> "중간"; 10 -> "최악"; else -> null }
                                 Key(
                                     "level:$n", "$n", sub,
                                     color = if (state.level == n) p.selected else p.pain[Pain.band(n)], maxSp = 64,
@@ -431,23 +437,32 @@ fun PainBoard(
                 }
                 else -> {
                     val device = state.where is Pain.Where.AtDevice
-                    val kinds = if (device && !state.bodyKinds) Pain.deviceKinds else Pain.kinds
+                    val lineWords = device && !state.bodyKinds
+                    val discomfort = discomfortPage(state)
+                    val kinds = painKindsShown(state)
+                    val tintColor = lerp(p.key, DISCOMFORT_TINT, if (p.dark) 0.3f else 0.14f)
                     kinds.chunked(2).forEach { r ->
                         add(
                             r.map { k ->
+                                val chosen = state.kind == k
                                 Key(
                                     "kind:${k.label}", k.label, Pain.kindText(k, state.where).en.removePrefix("It's ").removeSuffix("."),
-                                    style = if (state.kind == k) KeyStyle.SELECTED else KeyStyle.PLAIN, maxSp = 34,
+                                    style = if (chosen) KeyStyle.SELECTED else KeyStyle.PLAIN,
+                                    color = if (discomfort && !chosen) tintColor else null, maxSp = 34,
                                 ) { actions.kind(k) }
                             },
                         )
                     }
                     val acts = mutableListOf(action("toLevel", "◀ 얼마나", "how much") { actions.step(1) })
-                    acts += when {
-                        device && !state.bodyKinds -> action("bodyKinds", "다른 느낌 ▶", "other pain words") { actions.bodyKinds(true) }
-                        device -> action("lineKinds", "◀ 줄 느낌", "line words") { actions.bodyKinds(false) }
-                        else -> action("toWhere", "◀ 어디", "where", onSelect = actions.back)
+                    if (device) {
+                        acts += if (lineWords) action("bodyKinds", "다른 느낌 ▶", "other words") { actions.bodyKinds(true) }
+                        else action("lineKinds", "◀ 줄 느낌", "line words") { actions.bodyKinds(false) }
                     }
+                    if (!lineWords) {
+                        acts += if (discomfort) action("painKinds", "◀ 아파요", "pain words") { actions.discomfort(false) }
+                        else action("discomfortKinds", "불편해요 ▶", "itchy, stiff…") { actions.discomfort(true) }
+                    }
+                    if (!device) acts += action("toWhere", "◀ 어디", "where", onSelect = actions.back)
                     add(acts, 0.9f)
                 }
             }
@@ -614,4 +629,15 @@ private fun ReadBack(where: Pain.Where, mirror: Boolean, tablet: Boolean, helper
             }
         }
     }
+}
+
+/** Whether step ③ shows the discomfort words (not for a line's own words). */
+internal fun discomfortPage(state: PainUi): Boolean =
+    state.discomfort && !(state.where is Pain.Where.AtDevice && !state.bodyKinds)
+
+/** The words step ③ shows: a line's own words, the pain words, or the discomfort words. */
+internal fun painKindsShown(state: PainUi): List<Pain.Kind> = when {
+    state.where is Pain.Where.AtDevice && !state.bodyKinds -> Pain.deviceKinds
+    state.discomfort -> Pain.discomfortKindsFor(state.where)
+    else -> Pain.kinds
 }

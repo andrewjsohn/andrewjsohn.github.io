@@ -45,7 +45,7 @@ import kotlinx.coroutines.flow.emptyFlow
 
 /*
  * The big-box boards for a helper pointing for him, laid out exactly like the group keyboard (same boxes, same
- * ◀뒤로 / 전체 지우기 column): 처음 (home: frequent phrases, spell it, where it hurts), 자주 쓰는 말 (the family's
+ * ◀뒤로 / 전체 지우기 column): 처음 (home: frequent phrases, spell it, where it hurts or is uncomfortable), 자주 쓰는 말 (the family's
  * frequent phrases) and the pain board's "where" (regions, then places).
  */
 
@@ -88,7 +88,7 @@ fun BigBoard(
 
 // ---------------------------------------------------------------- 처음 (home)
 
-/** The 처음 board's three boxes: frequent phrases, spell it, where it hurts. */
+/** The 처음 board's three boxes: frequent phrases, spell it, where it hurts or is uncomfortable. */
 fun homeKeys(choose: (HomeChoice) -> Unit, mirror: Boolean): List<Key> = listOf(
     // A no-break space keeps "쓰는 말" together: 자주 / 쓰는 말 on two lines, never 자주 쓰는 / 말.
     Key(
@@ -103,11 +103,12 @@ fun homeKeys(choose: (HomeChoice) -> Unit, mirror: Boolean): List<Key> = listOf(
             }
         },
     ) { choose(HomeChoice.SPELL) },
+    // A no-break space keeps "불편한 곳" together: 아프거나 / 불편한 곳, never 아프거나 불편한 / 곳.
     Key(
-        "home:pain", "아픈 곳", "where it hurts", color = null, description = "아픈 곳 · Where it hurts",
+        "home:pain", "아프거나 불편한 곳", "pain or discomfort", color = null, description = "아프거나 불편한 곳 · Pain or discomfort",
         content = { c ->
             val hot = LocalPalette.current.pain[3]
-            HomeBoxContent("아픈 곳", "where it hurts", c) { m ->
+            HomeBoxContent("아프거나 불편한\u00A0곳", "pain or discomfort", c) { m ->
                 BodyFigure(Pain.BodyView.FRONT, emptySet(), null, null, null, mirror, outline = c, hot = hot, modifier = m)
             }
         },

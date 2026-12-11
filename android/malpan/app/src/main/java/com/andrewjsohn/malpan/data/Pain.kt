@@ -176,7 +176,25 @@ object Pain {
         fun zones(): Set<Zone> = when (this) { is Body -> place.zones(); is AtDevice -> device.zones() }
     }
 
-    data class Kind(val ko: String, val en: String, val label: String)
+    /**
+     * What it feels like. [ko] / [en]: its own sentence ("찌르는 듯이 아파요", "It's a stabbing pain."); [label]: the
+     * key's word. [discomfort]: not pain but discomfort (itchy, stiff, a line pulling…): the report then says 불편해요,
+     * not 아파요, and scores "불편한 정도". [say] / [enOne] / [enMany]: for a discomfort felt in a place on his body, the
+     * words that end its opening sentence instead ("오른쪽 어깨가 가려워요." / "My RIGHT shoulder itches."; [enMany]
+     * after a plural place: "My mouth or lips itch.").
+     * [problem]: not a feeling but something wrong with a tube or line (bleeding, leaking, coming out): the report
+     * says that first, with no 아파요 / 불편해요.
+     */
+    data class Kind(
+        val ko: String,
+        val en: String,
+        val label: String,
+        val discomfort: Boolean = false,
+        val say: String? = null,
+        val enOne: String? = null,
+        val enMany: String? = null,
+        val problem: Boolean = false,
+    )
 
     val kinds: List<Kind> = listOf(
         Kind("찌르는 듯이 아파요", "It's a stabbing pain.", "찌르듯이"),
@@ -184,20 +202,41 @@ object Pain {
         Kind("타는 듯이 아파요", "It's a burning pain.", "타는 듯이"),
         Kind("쑤시고 아파요", "It's an aching pain.", "쑤셔요"),
         Kind("누르는 듯이 아파요", "It feels like pressure.", "누르듯이"),
-        Kind("저리고 아파요", "It's numb, tingling and painful.", "저려요"),
+        Kind("저리고 아파요", "It's numb, tingling and painful.", "저리고 아파요"),
         Kind("계속 아파요", "It hurts all the time.", "계속"),
         Kind("움직이면 아파요", "It hurts when I move.", "움직이면"),
     )
 
-    /** What a tube, line, sticker or cuff feels like. */
+    /** Not pain but discomfort, in a place on his body (also offered for a tube or line's place). */
+    val discomfortKinds: List<Kind> = listOf(
+        Kind("불편해요", "It feels uncomfortable.", "불편해요", true, "불편해요", "feels uncomfortable", "feel uncomfortable"),
+        Kind("가려워요", "It itches.", "가려워요", true, "가려워요", "itches", "itch"),
+        Kind("저려요", "It feels numb and tingly.", "저려요", true, "저려요", "feels numb and tingly", "feel numb and tingly"),
+        Kind("뻐근해요", "It feels stiff.", "뻐근해요", true, "뻐근해요", "feels stiff", "feel stiff"),
+        Kind("답답해요", "It feels tight and heavy.", "답답해요", true, "답답해요", "feels tight and heavy", "feel tight and heavy"),
+        Kind("부은 것 같아요", "It feels swollen.", "부은 것 같아요", true, "부은 것 같아요", "feels swollen", "feel swollen"),
+        Kind("차가워요", "It feels cold.", "차가워요", true, "차가워요", "feels cold", "feel cold"),
+        Kind("뜨거워요", "It feels hot.", "뜨거워요", true, "뜨거워요", "feels hot", "feel hot"),
+    )
+
+    /**
+     * The discomfort words step ③ offers for this place: lying in one position (누운 자세) gets only the words that
+     * make sense without saying where (not swollen, cold or hot).
+     */
+    fun discomfortKindsFor(where: Where?): List<Kind> =
+        if (where is Where.Body && where.place.spot == Spot.REPOSITION) {
+            discomfortKinds.filter { it.label in setOf("불편해요", "저려요", "뻐근해요", "답답해요") }
+        } else discomfortKinds
+
+    /** What a tube, line, sticker or cuff feels like (bleeding, leaking and coming out are [Kind.problem]s). */
     val deviceKinds: List<Kind> = listOf(
-        Kind("줄이 당겨요", "The line is pulling.", "당겨요"),
-        Kind("따가워요", "It stings.", "따가워요"),
-        Kind("눌리고 조여요", "It is pressing, too tight.", "눌려요·조여요"),
-        Kind("테이프 붙인 곳이 가려워요", "The tape itches.", "테이프 가려워요"),
-        Kind("붙인 곳이 젖었어요(새요)", "The dressing is wet or leaking.", "젖었어요·새요"),
-        Kind("피가 나요", "It is bleeding.", "피가 나요"),
-        Kind("줄이 빠질 것 같아요", "It feels like it is coming out.", "빠질 것 같아요"),
+        Kind("줄이 당겨요", "The line is pulling.", "당겨요", discomfort = true),
+        Kind("따가워요", "It stings.", "따가워요", discomfort = true),
+        Kind("눌리고 조여요", "It is pressing, too tight.", "눌려요·조여요", discomfort = true),
+        Kind("테이프 붙인 곳이 가려워요", "The tape itches.", "테이프 가려워요", discomfort = true),
+        Kind("붙인 곳이 젖었어요(새요)", "The dressing is wet or leaking.", "젖었어요·새요", problem = true),
+        Kind("피가 나요", "It is bleeding.", "피가 나요", problem = true),
+        Kind("줄이 빠질 것 같아요", "It feels like it is coming out.", "빠질 것 같아요", problem = true),
         Kind("움직이면 아파요", "It hurts when I move.", "움직이면 아파요"),
     )
 
@@ -225,7 +264,40 @@ object Pain {
         val spot = when (where) { is Where.Body -> where.place.spot; is Where.AtDevice -> where.device.kind.spot; null -> null }
         if (kind.ko == "움직이면 아파요" && spot in neckSpots) return Phrase("고개를 움직이면 아파요", "It hurts when I turn my head.")
         if (kind.ko == "줄이 당겨요" && where is Where.AtDevice && !where.device.kind.tube) return Phrase("당겨요", "It is pulling.")
+        feltEn(kind, spot)?.let { return Phrase(kind.ko, "It ${it.first}.") }
         return Phrase(kind.ko, kind.en)
+    }
+
+    /**
+     * English for a discomfort that means something else in some places, as (after one thing, after several): 답답해요
+     * is a stuffy nose, a tight chest (hard to breathe) or a tight throat. Null: the kind's own words.
+     */
+    private fun feltEn(kind: Kind, spot: Spot?): Pair<String, String>? {
+        if (kind.label != "답답해요") return null
+        return when (spot) {
+            Spot.NOSE -> "feels stuffy and blocked" to "feel stuffy and blocked"
+            Spot.CHEST, Spot.CHEST_SIDE -> "feels tight, like it's hard to breathe" to "feel tight, like it's hard to breathe"
+            Spot.THROAT -> "feels tight and blocked" to "feel tight and blocked"
+            else -> null
+        }
+    }
+
+    /** A problem with a tube or line, said first: ("…자리에서 피가 나요.", "It is bleeding where…"). */
+    private fun problemText(kind: Kind, d: Device, formal: String): Phrase {
+        val k = d.kind
+        val on = if (d.side != null) ", ${sideText(k.spot.enOn, d.side)}" else ""
+        return when (kind.label) {
+            "피가 나요" -> Phrase("${d.ko}$formal 자리에서 피가 나요.", "It is bleeding ${k.enWhere}$on.")
+            "젖었어요·새요" -> Phrase("${d.ko}$formal 붙인 곳이 젖었어요(새요).", "The dressing is wet or leaking ${k.enWhere}$on.")
+            else -> {
+                val many = k == DeviceKind.ECG
+                val out = if (k.tube) "out" else "off"
+                Phrase(
+                    "${d.ko}$formal${subjectParticle(d.ko)} 빠질 것 같아요.",
+                    "The ${k.en} ${if (many) "feel like they are" else "feels like it is"} coming $out$on.",
+                )
+            }
+        }
     }
 
     /** The place on its own, for the read-back: ("오른쪽 목 · 주사줄 자리", "RIGHT side of neck · central line site"). */
@@ -242,43 +314,81 @@ object Pain {
         }
     }
 
-    /** The report as (Korean, English); any part can be missing. */
+    /**
+     * The report as (Korean, English); any part can be missing. A pain [kind] says 아파요 and scores 통증. A discomfort
+     * kind (가려워요, 줄이 당겨요…) says so instead: a place on his body ends in the kind's own words ("오른쪽 어깨가
+     * 가려워요."), a tube or line's place is 불편해요 with the kind after it, and the score is 불편한 정도. A problem with
+     * a line (피가 나요…) is said first. Until a kind is chosen it says 아프거나 불편해요 and a plain score, so an itch is
+     * never passed on as pain if he stops early.
+     */
     fun report(where: Where?, level: Int?, kind: Kind?): Phrase {
         val ko = mutableListOf<String>()
         val en = mutableListOf<String>()
         var closingKo: String? = null
         var closingEn: String? = null
+        val discomfort = kind?.discomfort == true
+        val problem = kind?.problem == true
+        val pain = kind != null && !discomfort && !problem
+        // Whether the opening sentence already says what kind it is (then it is not said again).
+        var kindSaid = false
         when (where) {
             null -> {}
             is Where.Body -> {
                 val place = where.place
                 if (place.spot == Spot.REPOSITION) {
-                    ko += "누운 자세가 아파요."
-                    en += "Lying like this hurts."
+                    ko += "누운 자세가 ${when { pain -> "아파요"; discomfort -> "불편해요"; else -> "아프거나 불편해요" }}."
+                    en += "Lying like this ${when { pain -> "hurts"; discomfort -> "is uncomfortable"; else -> "hurts or is uncomfortable" }}."
+                    kindSaid = discomfort && kind?.say == "불편해요"
                     closingKo = "자세를 바꿔 주세요."
                     closingEn = "Please change my position."
                 } else {
-                    ko += "${place.say}${subjectParticle(place.say)} 아파요."
                     val say = if (place.side == null && place.spot.enMidSay != null) place.spot.enMidSay else place.spot.enSay
                     val subject = sideText(say, place.side).replaceFirstChar { it.uppercase() }
-                    en += "$subject ${if (place.spot.plural) "hurt" else "hurts"}."
+                    val many = place.spot.plural
+                    val felt = kind?.takeIf { it.discomfort && it.say != null }
+                    if (felt != null) {
+                        val words = feltEn(felt, place.spot) ?: (felt.enOne to felt.enMany)
+                        ko += "${place.say}${subjectParticle(place.say)} ${felt.say}."
+                        en += "$subject ${if (many) words.second else words.first}."
+                        kindSaid = true
+                    } else {
+                        val word = when { pain -> "아파요"; discomfort -> "불편해요"; else -> "아프거나 불편해요" }
+                        ko += "${place.say}${subjectParticle(place.say)} $word."
+                        en += "$subject " + when {
+                            pain -> if (many) "hurt." else "hurts."
+                            discomfort -> if (many) "feel uncomfortable." else "feels uncomfortable."
+                            else -> if (many) "hurt or are uncomfortable." else "hurts or is uncomfortable."
+                        }
+                    }
                 }
             }
             is Where.AtDevice -> {
                 val d = where.device
                 val k = d.kind
                 val formal = if (k.formal.replace(" ", "") != d.name.replace(" ", "")) "(${k.formal})" else ""
-                ko += "${d.ko}$formal 자리가 아파요."
-                en += "It hurts ${k.enWhere}" + (if (d.side != null) ", ${sideText(k.spot.enOn, d.side)}" else "") + "."
+                if (problem && kind != null) {
+                    val t = problemText(kind, d, formal)
+                    ko += t.ko
+                    en += t.en
+                    kindSaid = true
+                } else {
+                    ko += "${d.ko}$formal 자리가 ${when { pain -> "아파요"; discomfort -> "불편해요"; else -> "아프거나 불편해요" }}."
+                    en += when { pain -> "It hurts "; discomfort -> "It's uncomfortable "; else -> "It hurts or is uncomfortable " } +
+                        k.enWhere + (if (d.side != null) ", ${sideText(k.spot.enOn, d.side)}" else "") + "."
+                    kindSaid = discomfort && kind?.say == "불편해요"
+                }
                 closingKo = "확인해 주세요."
                 closingEn = "Please check it."
             }
         }
         if (level != null) {
-            ko += "통증은 10점 중 ${level}점이에요."
-            en += "My pain is $level out of 10."
+            when {
+                discomfort -> { ko += "불편한 정도는 10점 중 ${level}점이에요."; en += "My discomfort is $level out of 10." }
+                pain || (where == null && kind == null) -> { ko += "통증은 10점 중 ${level}점이에요."; en += "My pain is $level out of 10." }
+                else -> { ko += "10점 중 ${level}점이에요."; en += "It's $level out of 10." }
+            }
         }
-        if (kind != null) {
+        if (kind != null && !kindSaid) {
             val t = kindText(kind, where)
             ko += "${t.ko}."
             en += t.en

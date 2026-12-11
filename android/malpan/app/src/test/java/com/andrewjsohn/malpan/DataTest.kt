@@ -44,7 +44,7 @@ class DataTest {
         val r = Pain.report(chest, 7, Pain.kinds[0])
         assertEquals("가슴이 아파요. 통증은 10점 중 7점이에요. 찌르는 듯이 아파요.", r.ko)
         assertEquals("My chest hurts. My pain is 7 out of 10. It's a stabbing pain.", r.en)
-        assertEquals("머리가 아파요.", Pain.report(Pain.Where.Body(Pain.Place(Pain.Spot.FOREHEAD)), null, null).ko)
+        assertEquals("머리가 아프거나 불편해요.", Pain.report(Pain.Where.Body(Pain.Place(Pain.Spot.FOREHEAD)), null, null).ko)
         assertEquals("", Pain.report(null, null, null).ko)
         assertEquals(listOf(0, 1, 1, 1, 2, 2, 2, 3, 3, 3, 3), (0..10).map(Pain::band))
     }

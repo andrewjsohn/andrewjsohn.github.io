@@ -12,11 +12,11 @@ and speech all run on the device once the language packs are downloaded.
 
 | Tab | For | What it does |
 | --- | --- | --- |
-| **처음** (home) | patient + helper | The landing board the app opens on: three big boxes, **자주 쓰는 말** (a frequent phrase), **글자로 쓰기** (spell it) and **아픈 곳** (where it hurts). See [The 처음 (home) board](#the-처음-home-board). |
+| **처음** (home) | patient + helper | The landing board the app opens on: three big boxes, **자주 쓰는 말** (a frequent phrase), **글자로 쓰기** (spell it) and **아프거나 불편한 곳** (pain or discomfort). See [The 처음 (home) board](#the-처음-home-board). |
 | **글자** (letters) | patient | Two Hangul keyboards. **천지인**: the 12-key Korean phone keypad (ㅣ ㆍ ㅡ make every vowel; press a consonant key again for ㅋ ㄲ…), so each key is about 2.8 × 2 cm. **큰 글자** (big letters): one key per letter, with consonant and vowel pages that flip automatically. Word suggestions appear as big keys after a letter or two (갑 → 가방), learning his own words. |
 | **쓰기** (write) | patient | Draw Korean letters with a finger; the phone reads them (Google ML Kit, on the device) and shows its best guesses as big keys. 한 획 지우기 takes back the last stroke. |
 | **문장** (phrases) | patient | Huge **네 / 아니요** (yes / no) keys, a yellow **도와주세요! (Help!)** key that sounds an alarm and says "Please help me!" in English and Korean, and topics: needs, symptoms, feelings, questions, family, my phrases, recent. Five phrases a page with no scrolling. A tapped phrase is spoken in English straight away, using English written by hand (not machine-translated). |
-| **통증** (pain) | patient | Three steps: where (a body-shaped board, or one of his tubes and lines) → how much (0–10, coloured, with a read-back to check) → what kind (stabbing, burning… or, for a line, pulling, stinging, wet…). Builds "오른쪽 목 주사줄(중심정맥관) 자리가 아파요. 통증은 10점 중 6점이에요. 따가워요. 확인해 주세요." / "It hurts where the central line goes in, on the RIGHT side of my neck. My pain is 6 out of 10. It stings. Please check it." See [The pain board](#the-pain-board). |
+| **아픔·불편** (pain & discomfort) | patient | Three steps: where (a body-shaped board, or one of his tubes and lines) → how much (0–10, coloured, with a read-back to check) → what kind: pain (stabbing, burning…) or, on the **불편해요 ▶** page, discomfort (uncomfortable, itchy, numb, stiff, tight, swollen, cold, hot); for a line, pulling, stinging, wet…. Builds "오른쪽 어깨가 가려워요. 불편한 정도는 10점 중 3점이에요." / "My RIGHT shoulder itches. My discomfort is 3 out of 10." or "오른쪽 목 주사줄(중심정맥관) 자리가 아파요. 통증은 10점 중 6점이에요. 움직이면 아파요. 확인해 주세요." Until a word is chosen it says "아프거나 불편해요" / "hurts or is uncomfortable". See [The pain board](#the-pain-board). |
 | **듣기** (listen) | staff | Staff tap the microphone and speak English (or type); he reads it in big Korean. 18 common staff questions ("Are you in pain?", "Squeeze my hand") have hand-written Korean and are read out in Korean. Can also listen to Korean, to show family speech as big text. Big 네 / 아니요 / 모르겠어요 / 다시 말해 주세요 keys let him answer right there. |
 
 **The message panel** (always at the top) shows the Korean as he writes it, with the syllable still being built
@@ -32,7 +32,7 @@ Korean" and reads the rest in Korean.
 ## The 처음 (home) board
 
 When the tablet is first shown to him, the helper asks one question with three big boxes: is it **자주 쓰는 말** (one of
-his frequent phrases), **글자로 쓰기** (spelling something), or **아픈 곳** (a place that hurts)? The boxes are laid
+his frequent phrases), **글자로 쓰기** (spelling something), or **아프거나 불편한 곳** (a place that hurts or is uncomfortable)? The boxes are laid
 out exactly like the group keyboard (same grid, same ◀뒤로 / 전체 지우기 column on the right): sideways each is as wide
 as a letter box and the full height; upright each is a full-width row; with the box under the message on, the third
 sits there. They are chosen like any key (slide and lift, the big preview, scanning, TalkBack).
@@ -51,10 +51,14 @@ message (replacing what was there; undo or ◀뒤로 right after brings the old 
 its top. Pain is left to the pain board. Curate the list in Settings → 자주 쓰는 말: ▲▼ to reorder, 고치기 to change
 the Korean or English, 삭제, **+ 추가** to type a new one, **+ 지금 메시지 넣기** to add the message on screen, and 기본
 목록으로 to start again (삭제 and 기본 목록으로 ask first, so a stray tap does not lose the list). The message
-panel's ☆ 저장 saves to 내 문장 only, so this list changes only when you change it here.
+panel's ☆ 저장 saves to 내 문장 only, so this list changes only when you change it here. App updates never replace a saved list
+(the 18 above are only the starting list for a new install); this is checked by a test.
 Keep sentences that belong together next to each other, since they share a box.
 
 ## The pain board
+
+The pain board (tab **아픔·불편**) is for discomfort as well as pain: the same places and lines, then the words for
+what he feels.
 
 **Where.** The first page is laid out like his body, facing him: his line(s) at the top, then 머리·얼굴 (head and
 face, its own page), then rows for the neck, shoulders and chest, arms and belly, legs and whole body. Every key has
@@ -65,19 +69,45 @@ spell anywhere else.
 
 **Sides are always HIS sides.** The strip above the keys says which side of the screen is which: facing him, his
 right is on the screen's left (blue), his left on the right (orange). On the back page it is the other way round, as
-when standing behind him. If the family reads it the other way, Settings → 통증 판 → 그림 좌우 → 거울 (mirror) swaps
+when standing behind him. If the family reads it the other way, Settings → 아픔·불편 판 → 그림 좌우 → 거울 (mirror) swaps
 the front and head pages. On day one, ask him to show a known side ("오른손 어디?") and pick the way that matches.
 
 **How much, with a read-back.** Step ② shows the chosen place on the figure and in words: "오른쪽 목 · 주사줄 자리 —
 맞아요?" ("RIGHT side of neck · central line site — right?"). The helper reads it to him and watches for a squeeze.
 If the side is wrong, **⇄ 반대쪽** swaps right and left in one press; **◀ 아니요, 다시** goes back to the page the place
 came from. Lines get their own words in step ③ (당겨요, 따가워요, 테이프 가려워요, 젖었어요·새요, 피가 나요, 빠질
-것 같아요…), and the sentence ends with "확인해 주세요 · Please check it" so staff look at the site.
+것 같아요…) under the neutral title "③ 어때요? (What is it like?)", and the sentence ends with "확인해 주세요 · Please check it" so staff look at the site.
+
+**Pain or discomfort (step ③).** Step ③ opens on the pain words (찌르듯이, 욱신욱신, 타는 듯이, 쑤셔요, 누르듯이,
+저리고 아파요, 계속, 움직이면) under "③ 어떻게 아파요?". **불편해요 ▶** turns to the discomfort words, tinted lilac under
+"③ 어떻게 불편해요?": 불편해요, 가려워요, 저려요, 뻐근해요, 답답해요, 부은 것 같아요, 차가워요, 뜨거워요 (**◀ 아파요**
+turns back). A discomfort word changes the whole message so it no longer says 아파요:
+
+- a place on his body ends in the word itself: "오른쪽 어깨가 가려워요." / "My RIGHT shoulder itches.", "오른쪽 어깨가
+  불편해요." / "My RIGHT shoulder feels uncomfortable.", "입이나 입술이 부은 것 같아요." / "My mouth or lips feel swollen.";
+- a line's place is 불편해요 with the line word after it: "오른쪽 목 주사줄(중심정맥관) 자리가 불편해요. 줄이 당겨요.
+  확인해 주세요." / "It's uncomfortable where the central line goes in, on the RIGHT side of my neck. The line is
+  pulling. Please check it." (the line words 당겨요, 따가워요, 눌려요·조여요, 테이프 가려워요 count as discomfort;
+  움직이면 아파요 stays pain);
+- a problem with a line (피가 나요, 젖었어요·새요, 빠질 것 같아요) is said first, not as discomfort, with a plain score:
+  "왼쪽 목 주사줄(중심정맥관) 자리에서 피가 나요. 10점 중 7점이에요. 확인해 주세요." / "It is bleeding where the central
+  line goes in, on the LEFT side of my neck. It's 7 out of 10. Please check it.", "콧줄(비위관)이 빠질 것 같아요." /
+  "The feeding tube feels like it is coming out.";
+- 답답해요 is said for the place: "My nose feels stuffy and blocked.", "My chest feels tight, like it's hard to breathe.",
+  "My throat feels tight and blocked."; elsewhere "feels tight and heavy". For 자세 바꿔 주세요 (lying like this) the
+  discomfort page has only 불편해요, 저려요, 뻐근해요 and 답답해요 (swollen, cold or hot would not say where);
+- the score says "불편한 정도는 10점 중 N점이에요." / "My discomfort is N out of 10." instead of 통증.
+
+Until a word is chosen the message claims neither: "오른쪽 어깨가 아프거나 불편해요. 10점 중 3점이에요." / "My RIGHT
+shoulder hurts or is uncomfortable. It's 3 out of 10.", so an itch is never passed on as pain if he stops after the
+score; a pain word then makes it "…아파요. 통증은 10점 중 3점이에요.". Step ② asks the neutral "② 얼마나 심해요? (How bad?)"
+with 0 = 없음 (none), so the score fits either. For a line, 다른 느낌 ▶ shows the body words, and 불편해요 ▶ is there too. When
+another place or line is chosen, a kept word stays and step ③ opens on its page.
 
 **His tubes and lines.** The list starts empty. Up to three of his own lines sit at the very top of the first page as
 one-press keys (with one line, a single scan signal picks it). To add his central line on the right side of his neck:
 
-- Settings → 통증 판 → **+ 오른쪽 목 주사줄** (one tap), or **+ 추가**, choose 목 주사줄, then 오른쪽 (his right); or
+- Settings → 아픔·불편 판 → **+ 오른쪽 목 주사줄** (one tap), or **+ 추가**, choose 목 주사줄, then 오른쪽 (his right); or
 - on the pain board: 관·줄 전체 ▶ → 목 주사줄 → **☆ 오른쪽 저장** (saves it and chooses it).
 
 In Settings each line can be given its side, the family's own word (for example "센트럴", used on the key and in the
@@ -92,9 +122,9 @@ several share a **내 관·줄** box), **머리·얼굴·목**, **가슴·배·�
 5 boxes 팔·손 and 다리·발 share one **팔·다리** region (its four places: 오른쪽/왼쪽 팔·손, 오른쪽/왼쪽 다리·발), and with 4
 boxes the chest and the back also share a **몸통 (앞·뒤)** region that opens into the two. A region opens into its places, sides spelled out
 (오른쪽 목 · 목 앞·목구멍 · 왼쪽 목 · 뒷목 …, his right first when facing him), split evenly into the boxes and narrowed
-down like the letters, with the side strip shown above them. Then ② how much and ③ what kind as before; ◀ 아니요, 다시
+down like the letters, with the side strip shown above them. Then ② how much and ③ what kind (pain or discomfort) as before; ◀ 아니요, 다시
 in step ② comes back to the same boxes. The sentences are the same as on the usual pages. Turn it off in Settings →
-통증 판 (짚어 주기·묶음: 큰 칸으로 고르기) to keep the body-shaped pages; without helper mode or groups they are always used.
+아픔·불편 판 (짚어 주기·묶음: 큰 칸으로 고르기) to keep the body-shaped pages; without helper mode or groups they are always used.
 
 ## Pointing for him (helper mode, Settings → 짚어 주기)
 
@@ -185,6 +215,16 @@ effect there and look mode starts whichever way the tablet is.
 3. Choose the keyboard and touch settings that suit his hand.
 
 This app does not replace a medical interpreter for consent, diagnosis or other important conversations.
+
+## Backup (Settings → 백업)
+
+**백업 · Back up** saves everything to one file: the frequent phrases as you have edited them, his saved lines,
+내 문장, history and settings. Keep it somewhere safe, such as Google Drive or Downloads. **복원 · Restore** reads such
+a file back. It first shows how many phrases and lines the file holds and asks before replacing anything. A file that
+isn't a Malpan backup is refused and nothing changes.
+
+Installing a new version of the app keeps everything. A backup only matters if the app ever has to be uninstalled,
+for example if a new build is signed with a different key and Android refuses to install it over the old one.
 
 ## Build
 

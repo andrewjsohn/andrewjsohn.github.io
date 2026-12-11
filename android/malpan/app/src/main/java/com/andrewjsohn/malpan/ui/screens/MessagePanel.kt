@@ -1,5 +1,11 @@
 package com.andrewjsohn.malpan.ui.screens
 
+import androidx.compose.runtime.setValue
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.remember
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import com.andrewjsohn.malpan.ui.components.FitText
 import com.andrewjsohn.malpan.ui.components.LocalShowEnglish
 import androidx.compose.ui.platform.LocalConfiguration
@@ -111,10 +117,16 @@ fun MessagePanel(
         val scroll = rememberScrollState()
         // Follow the end of the text as it grows (maxValue is only known after layout, hence the flow).
         LaunchedEffect(scroll) { snapshotFlow { scroll.maxValue }.collect { scroll.scrollTo(it) } }
+        // The height the message has to fit into: the box's own (sideways) or its largest (upright).
+        val density = LocalDensity.current
+        val maxBoxPx = with(density) { (150 * scale * big).dp.roundToPx() }
+        var boxPx by remember { mutableStateOf(0) }
+        val fitPx = (if (side) boxPx else maxBoxPx) - with(density) { 8.dp.roundToPx() }
         Box(
             Modifier
                 .fillMaxWidth()
                 .then(if (side) Modifier.weight(1f).padding(bottom = if (slotted) 3.dp else 0.dp) else Modifier.heightIn(min = (86 * scale * big).dp, max = (150 * scale * big).dp))
+                .onSizeChanged { boxPx = it.height }
                 .clip(RoundedCornerShape(14.dp))
                 .accessibleClick(access, label = "고치기 · Edit") { actions.edit() }
                 .testTag("message")
@@ -146,6 +158,10 @@ fun MessagePanel(
                     maxSp = 46 * scale * big,
                     modifier = Modifier.fillMaxWidth().testTag("message-text"),
                     stepSp = 2f,
+                    // Long messages wrap onto as many lines as they need, as large as fits the box; past the
+                    // smallest size the box scrolls to follow the end.
+                    maxLines = Int.MAX_VALUE,
+                    fitHeightPx = if (fitPx > 0) fitPx else null,
                 )
             }
         }

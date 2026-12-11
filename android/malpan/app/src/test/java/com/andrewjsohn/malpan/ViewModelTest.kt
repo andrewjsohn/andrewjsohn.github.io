@@ -249,8 +249,8 @@ class ViewModelTest {
         v.painWhere(Pain.Where.Body(Pain.Place(Pain.Spot.BELLY)))
         v.painLevel(8)
         advanceUntilIdle()
-        assertEquals("배가 아파요. 통증은 10점 중 8점이에요.", v.message.value.display)
-        assertEquals("My stomach hurts. My pain is 8 out of 10.", v.translation.value.text)
+        assertEquals("배가 아프거나 불편해요. 10점 중 8점이에요.", v.message.value.display)
+        assertEquals("My stomach hurts or is uncomfortable. It's 8 out of 10.", v.translation.value.text)
         assertEquals(2, v.pain.value.step)
     }
 

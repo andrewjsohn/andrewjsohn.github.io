@@ -67,6 +67,9 @@ class SettingsActions(
     val moveQuick: (Int, Int) -> Unit = { _, _ -> },
     val addMessageToQuick: () -> Unit = {},
     val resetQuick: () -> Unit = {},
+    // 백업 · Backup: save everything to a file, or bring it back from one.
+    val backup: () -> Unit = {},
+    val restore: () -> Unit = {},
 )
 
 /** Settings, for the family or carer. Every choice is a row of big buttons. */
@@ -121,7 +124,7 @@ fun SettingsScreen(
             Section("처음 화면 · Home board") {
                 Text(
                     "처음 (home) asks first what he wants to say: 자주 쓰는 말 (a frequent phrase from your list below), " +
-                        "글자로 쓰기 (spell it), or 아픈 곳 (where it hurts). Its boxes are the same size as the group " +
+                        "글자로 쓰기 (spell it), or 아프거나 불편한 곳 (pain or discomfort). Its boxes are the same size as the group " +
                         "keyboard's. ◀뒤로 at the top of a board comes back here.",
                     color = p.textDim, fontSize = 15.sp,
                 )
@@ -302,7 +305,7 @@ fun SettingsScreen(
                 Choice(listOf("0.6초" to 600, "0.9초" to 900, "1.3초" to 1300, "2초" to 2000), s.inkPauseMs) { v -> set { it.copy(inkPauseMs = v) } }
             }
 
-            Section("통증 판 · Pain board") {
+            Section("아픔·불편 판 · Pain & discomfort board") {
                 PainDeviceSettings(s.painDevices) { list -> set { it.copy(painDevices = list) } }
                 Toggle("그림 보이기 · Small body pictures on the keys", s.painPictures) { v -> set { it.copy(painPictures = v) } }
                 Toggle("짚어 주기·묶음: 큰 칸으로 고르기 · Helper mode or groups: choose where in big boxes (region, then place)", s.painBigBoxes) { v -> set { it.copy(painBigBoxes = v) } }
@@ -321,6 +324,19 @@ fun SettingsScreen(
             Section("문장 · Phrases") {
                 BigButton("문장 관리 (추가·순서·삭제) · Edit phrases", p.key, p.keyText, Modifier.fillMaxWidth().heightIn(min = 60.dp), onClick = actions.managePhrases)
                 BigButton("최근 기록 지우기 · Clear recent", p.action, p.actionText, Modifier.fillMaxWidth().heightIn(min = 56.dp), onClick = actions.clearHistory)
+            }
+
+            Section("백업 · Backup") {
+                Text(
+                    "자주 쓰는 말, 그의 관·줄, 내 문장과 설정을 파일로 저장해요. 앱을 지웠다가 다시 깔아야 할 때 복원하세요. · " +
+                        "Saves the frequent phrases, his lines, 내 문장 and settings to a file (keep it in Drive or Downloads). " +
+                        "If the app ever has to be uninstalled and installed again, restore from it.",
+                    color = p.textDim, fontSize = 15.sp,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                    BigButton("백업 · Back up", p.key, p.keyText, Modifier.weight(1f).heightIn(min = 60.dp).testTag("backup"), onClick = actions.backup)
+                    BigButton("복원 · Restore", p.key, p.keyText, Modifier.weight(1f).heightIn(min = 60.dp).testTag("restore"), onClick = actions.restore)
+                }
             }
 
             Section("도움말 · Tips") {

@@ -229,7 +229,7 @@ class BigBoardsTest {
         choose(boxTag(nav, 0))
         assertEquals(1, vm.pain.value.step)
         assertEquals(Pain.Where.AtDevice(neckLine), vm.pain.value.where)
-        assertEquals("오른쪽 목 주사줄(중심정맥관) 자리가 아파요. 확인해 주세요.", vm.message.value.display)
+        assertEquals("오른쪽 목 주사줄(중심정맥관) 자리가 아프거나 불편해요. 확인해 주세요.", vm.message.value.display)
         // "No, go back": the regions again.
         vm.painBack()
         settle()
@@ -240,7 +240,7 @@ class BigBoardsTest {
         rule.onNodeWithTag("pain-strip").assertIsDisplayed()
         assertEquals(listOf("오른쪽 어깨", "가슴", "왼쪽 어깨", "배", "온몸"), nav.groups.map { it.single().label })
         choose(boxTag(nav, 0))
-        assertEquals("오른쪽 어깨가 아파요.", vm.message.value.display)
+        assertEquals("오른쪽 어깨가 아프거나 불편해요.", vm.message.value.display)
         assertEquals(1, vm.pain.value.step)
     }
 
@@ -262,7 +262,7 @@ class BigBoardsTest {
         val right = bounds(boxTag(nav, 2))
         assertTrue(left.center.x < right.center.x)
         choose(boxTag(nav, 2))
-        assertEquals("왼쪽 목이 아파요.", vm.message.value.display)
+        assertEquals("왼쪽 목이 아프거나 불편해요.", vm.message.value.display)
         // Back a step from how much, and the neck is still open; up twice more, and home.
         vm.painBack()
         settle()
@@ -283,7 +283,7 @@ class BigBoardsTest {
             for (c in region.children) {
                 val place = c.data as? PainBig.Box.Place ?: continue
                 val ko = Pain.report(place.where, null, null).ko
-                assertTrue("${c.label}: $ko", ko.endsWith("아파요.") || ko.endsWith("확인해 주세요.") || ko.endsWith("바꿔 주세요."))
+                assertTrue("${c.label}: $ko", ko.endsWith("아프거나 불편해요.") || ko.endsWith("확인해 주세요.") || ko.endsWith("바꿔 주세요."))
             }
         }
         // The full list stays reachable from his own lines.
@@ -340,7 +340,7 @@ class BigBoardsTest {
         // His saved line is still one press.
         choose(boxTag(nav, 0))
         assertEquals(Pain.Where.AtDevice(neckLine), vm.pain.value.where)
-        assertEquals("오른쪽 목 주사줄(중심정맥관) 자리가 아파요. 확인해 주세요.", vm.message.value.display)
+        assertEquals("오른쪽 목 주사줄(중심정맥관) 자리가 아프거나 불편해요. 확인해 주세요.", vm.message.value.display)
     }
 
     @Test fun regionsFitTheBoxes() {
