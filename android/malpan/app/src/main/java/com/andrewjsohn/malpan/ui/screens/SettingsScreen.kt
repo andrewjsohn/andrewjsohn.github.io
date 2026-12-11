@@ -152,11 +152,12 @@ fun SettingsScreen(
                     )
                     Label("묶음 수 · Number of boxes")
                     Choice(listOf("4칸 · 4" to 4, "5칸 · 5" to 5, "6칸 · 6" to 6, "8칸 · 8" to 8), s.groupBoxes) { v -> set { it.copy(groupBoxes = v) } }
+                    Toggle("물음표·말하기도 묶음에 · Also put ? and Speak in the boxes", s.groupAskSpeak) { v -> set { it.copy(groupAskSpeak = v) } }
                     Toggle("왼쪽 아래도 묶음 칸으로 · Sideways: use the bottom-left (English and message buttons) for one more box", s.groupPanelBox) { v -> set { it.copy(groupPanelBox = v) } }
                     Text(
                         "With this on, the last box sits under the message instead of the English line and the buttons " +
                             "(undo, edit, speak…). 5 boxes then gives 4 big boxes beside the message and 1 under it. " +
-                            "Speak, delete and space are in the boxes; tapping the message still opens editing.",
+                            "Delete and space are in the boxes, and Speak is too while this is on; tapping the message still opens editing.",
                         color = p.textDim, fontSize = 14.sp,
                     )
                 }

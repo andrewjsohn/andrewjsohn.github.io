@@ -177,7 +177,10 @@ class MainViewModel(
      * Where the group keyboard is: which page (consonants or vowels) and which group has been opened. Kept here so
      * it survives switching screens and turning the phone.
      */
-    val groupNav = LookNav(settings.groupBoxes).also { it.show(LookPage.CONSONANTS, emptyList()) }
+    val groupNav = LookNav(settings.groupBoxes, even = true).also {
+        it.setExtras(settings.groupAskSpeak, settings.groupSpeakBox)
+        it.show(LookPage.CONSONANTS, emptyList())
+    }
 
     /** Hand-written English for the message, when it came from a phrase or the pain screen. */
     private var knownEnglish: Pair<String, String>? = null
@@ -629,6 +632,7 @@ class MainViewModel(
         updateData { it.copy(settings = f(it.settings)) }
         voice.setRate(settings.speechRate)
         groupNav.resize(settings.groupBoxes)
+        groupNav.setExtras(settings.groupAskSpeak, settings.groupSpeakBox)
         if (before.staffLanguage != settings.staffLanguage) {
             _listen.update { it.copy(language = settings.staffLanguage) }
             scheduleTranslation()

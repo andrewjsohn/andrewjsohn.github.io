@@ -181,9 +181,33 @@ class GroupKeyboardTest {
         "ㅁㅜ".forEach(vm::typeJamo)
         start()
         val kinds = vm.groupNav.groups.flatten().map { it.kind }.toSet()
-        assertTrue(LookItem.Kind.SPEAK in kinds && LookItem.Kind.BACKSPACE in kinds && LookItem.Kind.SPACE in kinds)
+        assertTrue(LookItem.Kind.BACKSPACE in kinds && LookItem.Kind.SPACE in kinds && LookItem.Kind.WORD in kinds)
+        // ? and 말하기 are hidden unless asked for.
+        assertFalse(LookItem.Kind.SPEAK in kinds || LookItem.Kind.QUESTION in kinds)
+        // The suggested words have the first box to themselves.
+        assertTrue(vm.groupNav.groups[0].all { it.kind == LookItem.Kind.WORD })
         pick("back")
         assertEquals("ㅁ", vm.message.value.display)
+        vm.updateSettings { it.copy(groupAskSpeak = true) }
+        val withExtras = vm.groupNav.groups.flatten().map { it.kind }.toSet()
+        assertTrue(LookItem.Kind.SPEAK in withExtras && LookItem.Kind.QUESTION in withExtras)
+    }
+
+    @Test fun boxesHoldTheSameNumberOfLetters() {
+        start()
+        for (boxes in listOf(4, 5, 6, 8)) {
+            vm.updateSettings { it.copy(groupBoxes = boxes) }
+            for (page in LookPage.entries) {
+                vm.groupNav.show(page, emptyList())
+                val sizes = vm.groupNav.groups.map { it.size }
+                assertEquals(boxes, sizes.size)
+                assertTrue("$boxes boxes, $page: $sizes", sizes.max() - sizes.min() <= 1)
+                // Letters stay in their usual order.
+                assertEquals(com.andrewjsohn.malpan.gaze.LookBoard.items(page, emptyList(), ask = false, speak = false).map { it.id }, vm.groupNav.groups.flatten().map { it.id })
+                // With 6 or more boxes, no box has more than 5 things in it.
+                if (boxes >= 6) assertTrue("$boxes boxes, $page: $sizes", sizes.max() <= 5)
+            }
+        }
     }
 
     @Test fun moreBoxesAndScanning() {

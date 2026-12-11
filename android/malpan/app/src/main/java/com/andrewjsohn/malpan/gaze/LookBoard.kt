@@ -27,9 +27,10 @@ enum class LookPage { CONSONANTS, VOWELS }
  * The look board: everything on a page split into a few big groups (one per box on screen). Looking at a box (or
  * pressing it) opens that group, split again into the boxes, until one thing is left; that is chosen.
  *
- * Letters always stay in the usual order (ㄱㄴㄷ… and ㅏㅑㅓ…), so they are easy to find. Within that order the cuts
- * between boxes are placed to need the fewest presses on average, given how often each thing is used in Korean: a
- * common letter like ㅇ or ㅏ gets a box of its own (one press), while rare ones like ㅃ share a box and take more.
+ * Letters always stay in the usual order (ㄱㄴㄷ… and ㅏㅑㅓ…), so they are easy to find. The group keyboard cuts them
+ * into boxes of (nearly) equal size ([splitEvenly]), which is easiest to read. Look mode ([split]) instead places
+ * the cuts to need the fewest looks on average, given how often each thing is used in Korean: a common letter like
+ * ㅇ or ㅏ gets a box of its own, while rare ones like ㅃ share a box and take more.
  */
 object LookBoard {
     /*
@@ -61,17 +62,21 @@ object LookBoard {
     /** A suggested word: when there is one, it is often what is wanted, so it should be quick to reach. */
     private const val WORD_WEIGHT = 10f
 
-    fun items(page: LookPage, suggestions: List<String>): List<LookItem> = buildList {
+    /**
+     * Everything on [page]: up to 2 suggested words, the letters, then the actions. [ask] and [speak] leave out the
+     * ? and 말하기 items (the group keyboard hides them unless asked for).
+     */
+    fun items(page: LookPage, suggestions: List<String>, ask: Boolean = true, speak: Boolean = true): List<LookItem> = buildList {
         suggestions.take(2).forEachIndexed { i, w -> add(LookItem("w$i", w, "단어", LookItem.Kind.WORD, WORD_WEIGHT)) }
         val letters = if (page == LookPage.CONSONANTS) consonants else vowels
         val kind = if (page == LookPage.CONSONANTS) LookItem.Kind.CONSONANT else LookItem.Kind.VOWEL
         letters.forEach { (c, w) -> add(LookItem("j$c", c.toString(), "", kind, w)) }
         // The actions come after the letters, always in the same order on both pages, with turning the page last.
         val a = if (page == LookPage.CONSONANTS) consonantActions else vowelActions
-        add(LookItem("ask", "?", "물음표", LookItem.Kind.QUESTION, a.ask))
+        if (ask) add(LookItem("ask", "?", "물음표", LookItem.Kind.QUESTION, a.ask))
         add(LookItem("back", "⌫", "지우기", LookItem.Kind.BACKSPACE, a.back))
         add(LookItem("space", "띄어쓰기", "space", LookItem.Kind.SPACE, a.space, " "))
-        add(LookItem("speak", "말하기", "Speak", LookItem.Kind.SPEAK, a.speak))
+        if (speak) add(LookItem("speak", "말하기", "Speak", LookItem.Kind.SPEAK, a.speak))
         add(
             if (page == LookPage.CONSONANTS) LookItem("flip", "ㅏ", "모음", LookItem.Kind.FLIP, a.flip)
             else LookItem("flip", "ㄱ", "자음", LookItem.Kind.FLIP, a.flip),
@@ -98,12 +103,43 @@ object LookBoard {
      * What [group] (a group opened from the page [root]) is split into: the same tree as the whole page, so the
      * boxes inside a box are always the same.
      */
-    fun splitWithin(root: List<LookItem>, group: List<LookItem>, boxes: Int): List<List<LookItem>> {
+    fun splitWithin(root: List<LookItem>, group: List<LookItem>, boxes: Int, even: Boolean = false): List<List<LookItem>> {
+        if (even) return splitEvenly(group, boxes)
         if (group === root || group.size == root.size) return split(root, boxes)
         if (group.size <= 1 || boxes <= 1) return if (group.isEmpty()) emptyList() else listOf(group)
         val start = root.indexOfFirst { it === group[0] }
         val node = if (start < 0) null else tree(root, boxes).find(start, start + group.size)
         return node?.children?.map { root.subList(it.start, it.end) } ?: split(group, boxes)
+    }
+
+    /**
+     * Splits [items] into boxes holding (nearly) the same number of things, in order: box sizes differ by at most
+     * one, the bigger ones first. Suggested words, when there are any, get the first box to themselves, so the
+     * letters are only ever with letters. Each box opened is split the same way.
+     */
+    fun splitEvenly(items: List<LookItem>, boxes: Int): List<List<LookItem>> {
+        if (items.isEmpty()) return emptyList()
+        if (items.size == 1 || boxes <= 1) return listOf(items)
+        val words = items.takeWhile { it.kind == LookItem.Kind.WORD }
+        if (words.isNotEmpty() && words.size < items.size && boxes >= 3) {
+            return listOf(words) + evenRuns(items.subList(words.size, items.size), boxes - 1)
+        }
+        return evenRuns(items, boxes)
+    }
+
+    private fun evenRuns(items: List<LookItem>, boxes: Int): List<List<LookItem>> {
+        val n = items.size
+        val m = minOf(boxes, n)
+        val q = n / m
+        val r = n % m
+        val out = ArrayList<List<LookItem>>(m)
+        var start = 0
+        for (b in 0 until m) {
+            val size = q + if (b < r) 1 else 0
+            out += items.subList(start, start + size)
+            start += size
+        }
+        return out
     }
 
     /**
@@ -209,7 +245,7 @@ internal class OptimalSplit(private val w: List<Double>, private val boxes: Int,
  * Where he is on the look board: the groups on screen now, and the way back up. Changes are Compose state, so the
  * screen follows.
  */
-class LookNav(boxes: Int) {
+class LookNav(boxes: Int, private val even: Boolean = false) {
     /** How many boxes the items are split into. */
     var boxes by mutableStateOf(boxes)
         private set
@@ -219,7 +255,22 @@ class LookNav(boxes: Int) {
     private var stack by mutableStateOf<List<List<LookItem>>>(emptyList())
 
     /** What is in each box now. */
-    val groups: List<List<LookItem>> get() = LookBoard.splitWithin(root, stack.lastOrNull() ?: root, boxes)
+    val groups: List<List<LookItem>> get() = LookBoard.splitWithin(root, stack.lastOrNull() ?: root, boxes, even)
+
+    /** Whether the ? and 말하기 items are on the board. */
+    var showAsk = true
+        private set
+    var showSpeak = true
+        private set
+    private var lastSuggestions: List<String> = emptyList()
+
+    /** Shows or hides ? and 말하기; if that changes anything, the page is shown again from the top. */
+    fun setExtras(ask: Boolean, speak: Boolean) {
+        if (ask == showAsk && speak == showSpeak) return
+        showAsk = ask
+        showSpeak = speak
+        show(page, lastSuggestions)
+    }
 
     /** True when a group has been opened (so "back" goes somewhere). */
     val deep: Boolean get() = stack.size > 1
@@ -227,7 +278,8 @@ class LookNav(boxes: Int) {
     /** Sets the page's items (for example when the suggested words change) and goes back to the top. */
     fun show(page: LookPage, suggestions: List<String>) {
         this.page = page
-        root = LookBoard.items(page, suggestions)
+        lastSuggestions = suggestions
+        root = LookBoard.items(page, suggestions, showAsk, showSpeak)
         stack = listOf(root)
     }
 

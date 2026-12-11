@@ -132,7 +132,12 @@ data class Settings(
      * one more box, the last group, so there is room for one more box (5 boxes: 4 beside it and 1 under the message).
      */
     val groupPanelBox: Boolean = false,
+    /** Group keyboard: also show ? and 말하기 in the boxes (off: the message panel's own buttons are used). */
+    val groupAskSpeak: Boolean = false,
 ) {
+    /** Group keyboard: whether 말하기 is in the boxes. Kept when the panel box hides the message buttons, so he can always speak. */
+    val groupSpeakBox: Boolean get() = groupAskSpeak || groupPanelBox
+
     /** Helper mode, all at once: sideways, big letters (or the groups, if chosen), big preview, chosen on lift with no hold time, no scanning. */
     fun withHelperMode(): Settings = copy(
         beforeHelper = beforeHelper ?: HelperBackup(keyboard, selectOn, holdMs, scan, orientation, keyPreview),

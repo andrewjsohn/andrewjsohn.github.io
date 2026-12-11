@@ -49,24 +49,15 @@ Turning the phone keeps what was typed, a half-drawn letter, and a running micro
 - **Groups (묶음), narrowed down** (optional: 글자 고르기 → 묶음). Instead of every letter at once, the letters are
   split into a few big boxes (4, 6 or 8; 6 by default). Point at each box in turn; when he squeezes, lift. That box's
   letters spread over the boxes, and so on until one is left and typed. After a consonant come the vowels, and back.
-  The letters always stay in the usual order (ㄱㄴㄷ…, ㅏㅑㅓ…) so they are easy to find; only where one box ends and
-  the next begins is chosen, to need the fewest presses for everyday Korean (see below). With 6 boxes, ㄱ ㄴ ㅇ and
-  ㅏ ㅡ ㅣ have a box of their own (one press), as does turning back to the consonants after a 받침.
-  Suggested words, space, delete, ? and speak are in the boxes too. **◀뒤로 (back a step)** undoes a wrong box, and right after a
+  The letters stay in the usual order (ㄱㄴㄷ…, ㅏㅑㅓ…) and every box holds about the same number of them (box sizes
+  differ by at most one; with 6 boxes, at most 5 in a box), so they are easy to find.
+  Suggested words (in the first box, on their own), space and delete are in the boxes too; ? and speak are hidden
+  unless **물음표·말하기도 묶음에** is on (speak stays in the boxes when the panel box below hides the speak button). **◀뒤로 (back a step)** undoes a wrong box, and right after a
   letter is typed it takes that letter back and shows the same boxes again;
   **전체 지우기 (clear all)** empties the message and starts again from the consonants (되돌리기, undo, brings the
   message back). The big copy, saying the pointed box, and scanning all work on the boxes as well.
   Boxes can be 4, 5, 6 or 8. Sideways, **왼쪽 아래도 묶음 칸으로** gives the panel's lower part (the English line
   and the message buttons) to the last box, so 5 boxes are 4 beside the message and 1 under it.
-- **How the boxes are cut.** Each box's cuts are the best possible ones that keep the letters in order: the app
-  works out, for every way of cutting, the average presses per letter weighted by how often each letter is used,
-  and takes the least (an exact search, checked in the tests against trying every cut). How often each letter and
-  action is used was measured by simulating typing everyday conversational Korean (question-and-answer sets and the
-  app's own phrases); it agrees with published Korean letter counts (ㅇ by far the commonest consonant, then ㄴ ㄱ ㄹ;
-  ㅏ ㅣ ㅓ the commonest vowels). Compared with the earlier equal-share boxes, where every letter took 2 presses with
-  6 boxes, this needs about 19 % fewer presses for the same messages (4 boxes: about 10 %, 8 boxes: about 23 %). No
-  letter is ever more than 4 presses away (with 4 or more boxes). ?, ⌫, space, speak and turning the page come after
-  the letters, in that order, on both pages.
 - **No English** (optional, Settings → 화면): hides the small English under keys and phrases, keeping only Korean.
 
 Letters keep their size when the app is left and opened again: key labels are sized once for each key's size and
