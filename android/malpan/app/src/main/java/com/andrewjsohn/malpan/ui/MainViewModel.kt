@@ -56,7 +56,20 @@ data class TranslationUi(
     enum class State { EMPTY, WORKING, DONE, PARTIAL, NEEDS_PACK }
 }
 
-data class PainUi(val step: Int = 0, val part: Pain.Part? = null, val level: Int? = null, val kind: Pain.Kind? = null)
+/** Pages of the pain board's first step (where). */
+enum class PainPage { FRONT, LOWER, BACK, HEAD, DEVICES, DEVICES2, DEVICE_SIDE }
+
+data class PainUi(
+    val step: Int = 0,
+    val where: Pain.Where? = null,
+    val level: Int? = null,
+    val kind: Pain.Kind? = null,
+    val page: PainPage = PainPage.FRONT,
+    /** A sided tube or line picked on the lines page, waiting for its side. */
+    val pickDevice: Pain.DeviceKind? = null,
+    /** Step ③ for a tube or line: show the ordinary pain words instead of the tube words. */
+    val bodyKinds: Boolean = false,
+)
 
 data class InkUi(val candidates: List<String> = emptyList(), val reading: Boolean = false)
 
@@ -557,14 +570,95 @@ class MainViewModel(
 
     fun painStep(step: Int) = _pain.update { it.copy(step = step.coerceIn(0, 2)) }
 
-    fun painPart(p: Pain.Part) { _pain.update { it.copy(part = if (it.part == p) null else p, step = 1) }; painMessage() }
+    /** A place (or line) was chosen: on to how much. Choosing the same one again takes it back. */
+    fun painWhere(w: Pain.Where) {
+        _pain.update {
+            if (it.where == w) it.copy(where = null, step = 0)
+            else {
+                val switched = it.where != null && (it.where is Pain.Where.AtDevice) != (w is Pain.Where.AtDevice)
+                it.copy(where = w, step = 1, pickDevice = null, kind = if (switched) null else it.kind, bodyKinds = if (switched) false else it.bodyKinds)
+            }
+        }
+        painMessage()
+    }
+
+    fun painPage(p: PainPage) = _pain.update { it.copy(page = p, step = 0) }
+
+    /** A line from the full list: sided lines first ask which side (unless only one of his own is that kind). */
+    fun painPickDevice(k: Pain.DeviceKind) {
+        val own = settings.painDevices.filter { it.kind == k }
+        when {
+            own.size == 1 -> painWhere(Pain.Where.AtDevice(own[0]))
+            k.sided -> _pain.update { it.copy(page = PainPage.DEVICE_SIDE, pickDevice = k, step = 0) }
+            else -> painWhere(Pain.Where.AtDevice(Pain.Device(k)))
+        }
+    }
+
+    /** The side of the line picked on the lines page (null: not sure). */
+    fun painDeviceSide(s: Pain.Side?) {
+        val k = _pain.value.pickDevice ?: return
+        painWhere(Pain.Where.AtDevice(Pain.Device(k, s)))
+    }
+
+    /** Saves the picked line, on [s], as one of his own, and chooses it. */
+    fun painSaveDevice(s: Pain.Side?) {
+        val k = _pain.value.pickDevice ?: return
+        val d = settings.painDevices.firstOrNull { it.kind == k && it.side == s } ?: Pain.Device(k, s).also(::saveDevice)
+        painWhere(Pain.Where.AtDevice(d))
+    }
+
+    /** RIGHT ↔ LEFT, for when the side was wrong. */
+    fun painFlipSide() {
+        val w = _pain.value.where ?: return
+        if (!w.sided) return
+        _pain.update { it.copy(where = Pain.flip(w)) }
+        painMessage()
+    }
+
+    /** Back to where, on the page the place came from. */
+    fun painBack() = _pain.update {
+        val page = when (val w = it.where) {
+            null -> if (it.page == PainPage.DEVICE_SIDE && it.pickDevice == null) PainPage.DEVICES else it.page
+            is Pain.Where.Body -> when (w.place.spot.area) {
+                Pain.Area.HEAD -> PainPage.HEAD
+                Pain.Area.BACK -> PainPage.BACK
+                else -> if (it.page == PainPage.LOWER) PainPage.LOWER else PainPage.FRONT
+            }
+            is Pain.Where.AtDevice -> when (it.page) {
+                PainPage.DEVICES, PainPage.DEVICES2 -> it.page
+                PainPage.DEVICE_SIDE -> PainPage.DEVICES
+                else -> PainPage.FRONT
+            }
+        }
+        it.copy(step = 0, page = page)
+    }
+
+    /** Somewhere not on the board: spell it. */
+    fun painOther() = setTab(Tab.LETTERS)
+
+    fun painBodyKinds(on: Boolean) = _pain.update { it.copy(bodyKinds = on) }
+
     fun painLevel(l: Int) { _pain.update { it.copy(level = if (it.level == l) null else l, step = 2) }; painMessage() }
     fun painKind(k: Pain.Kind) { _pain.update { it.copy(kind = if (it.kind == k) null else k) }; painMessage() }
     fun painReset() { _pain.value = PainUi(); painMessage() }
 
+    // His own tubes and lines.
+    fun saveDevice(d: Pain.Device) = updateSettings { s ->
+        if (s.painDevices.any { it.kind == d.kind && it.side == d.side }) s
+        else s.copy(painDevices = s.painDevices + d.copy(addedAt = if (d.addedAt == 0L) System.currentTimeMillis() else d.addedAt))
+    }
+
+    fun removeDevice(i: Int) = updateSettings { s -> s.copy(painDevices = s.painDevices.filterIndexed { j, _ -> j != i }) }
+
+    fun moveDevice(i: Int, by: Int) = updateSettings { s ->
+        val l = s.painDevices.toMutableList()
+        val j = i + by
+        if (i !in l.indices || j !in l.indices) s else s.copy(painDevices = l.apply { add(j, removeAt(i)) })
+    }
+
     private fun painMessage() {
         val p = _pain.value
-        val report = Pain.report(p.part, p.level, p.kind)
+        val report = Pain.report(p.where, p.level, p.kind)
         val current = _message.value.display.trim()
         // Replace only the pain board's own text; anything else the patient wrote is kept, with the report after it.
         if (current != lastPainKo) painPrefix = current

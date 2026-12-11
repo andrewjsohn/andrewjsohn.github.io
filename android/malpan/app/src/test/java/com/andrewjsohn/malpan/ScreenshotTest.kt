@@ -118,12 +118,12 @@ class ScreenshotTest {
 
     @Test fun painLevel() = shot("07-pain-level") {
         Frame(Message("가슴이 아파요."), TranslationUi("My chest hurts.", TranslationUi.State.DONE)) {
-            PainBoard(PainUi(step = 1, part = Pain.parts[6], level = 7), Access(), PainActions(), it)
+            PainBoard(PainUi(step = 1, where = Pain.Where.Body(Pain.Place(Pain.Spot.CHEST)), level = 7), Access(), PainActions(), it)
         }
     }
 
     @Test fun painWhere() = shot("08-pain-where") {
-        Frame(Message(), TranslationUi()) { PainBoard(PainUi(step = 0, part = Pain.parts[6]), Access(), PainActions(), it) }
+        Frame(Message(), TranslationUi()) { PainBoard(PainUi(step = 0, where = Pain.Where.Body(Pain.Place(Pain.Spot.CHEST))), Access(), PainActions(), it) }
     }
 
     @Test fun draw() = shot("09-draw") {

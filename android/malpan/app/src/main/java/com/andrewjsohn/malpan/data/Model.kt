@@ -134,6 +134,12 @@ data class Settings(
     val groupPanelBox: Boolean = false,
     /** Group keyboard: also show ? and 말하기 in the boxes (off: the message panel's own buttons are used). */
     val groupAskSpeak: Boolean = false,
+    /** His own tubes and lines (set up by the family): one-press keys at the top of the pain board. Empty at first. */
+    val painDevices: List<Pain.Device> = emptyList(),
+    /** Pain board: draw the body as in a mirror (his right on the screen's right) instead of facing him. */
+    val bodyMirror: Boolean = false,
+    /** Pain board: small body pictures on the keys. */
+    val painPictures: Boolean = true,
 ) {
 
     /** Helper mode, all at once: sideways, big letters (or the groups, if chosen), big preview, chosen on lift with no hold time, no scanning. */

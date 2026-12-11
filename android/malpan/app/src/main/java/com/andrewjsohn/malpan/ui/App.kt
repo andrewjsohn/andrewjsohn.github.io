@@ -329,8 +329,14 @@ private fun TabContent(vm: MainViewModel, tab: Tab, access: Access, wide: Boolea
             val pain by vm.pain.collectAsState()
             PainBoard(
                 pain, access,
-                PainActions(part = vm::painPart, level = vm::painLevel, kind = vm::painKind, step = vm::painStep, reset = vm::painReset, speak = vm::speak),
+                PainActions(
+                    where = vm::painWhere, page = vm::painPage, pickDevice = vm::painPickDevice, deviceSide = vm::painDeviceSide,
+                    saveDevice = vm::painSaveDevice, flip = vm::painFlipSide, back = vm::painBack, other = vm::painOther,
+                    bodyKinds = vm::painBodyKinds, level = vm::painLevel, kind = vm::painKind, step = vm::painStep,
+                    reset = vm::painReset, speak = vm::speak,
+                ),
                 Modifier.fillMaxSize(), signals = vm.signals,
+                devices = s.painDevices, mirror = s.bodyMirror, pictures = s.painPictures, helper = s.helperModeOn,
             )
         }
         Tab.LISTEN -> ListenTab(vm, access, wide)

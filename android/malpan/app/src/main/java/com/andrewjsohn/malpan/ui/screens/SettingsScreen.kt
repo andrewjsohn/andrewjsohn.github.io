@@ -39,6 +39,10 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.andrewjsohn.malpan.data.KeyPreview
+import com.andrewjsohn.malpan.data.Pain
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.TextStyle
 import com.andrewjsohn.malpan.data.KeyboardKind
 import com.andrewjsohn.malpan.data.ScreenOrientation
 import com.andrewjsohn.malpan.data.ScanMode
@@ -274,6 +278,21 @@ fun SettingsScreen(
                 Choice(listOf("0.6초" to 600, "0.9초" to 900, "1.3초" to 1300, "2초" to 2000), s.inkPauseMs) { v -> set { it.copy(inkPauseMs = v) } }
             }
 
+            Section("통증 판 · Pain board") {
+                PainDeviceSettings(s.painDevices) { list -> set { it.copy(painDevices = list) } }
+                Toggle("그림 보이기 · Small body pictures on the keys", s.painPictures) { v -> set { it.copy(painPictures = v) } }
+                Label("그림 좌우 · Which way the body faces")
+                Choice(
+                    listOf("마주 보기 · facing him (his right on the left)" to false, "거울 · mirror (his right on the right)" to true),
+                    s.bodyMirror,
+                ) { v -> set { it.copy(bodyMirror = v) } }
+                Text(
+                    "Sides on the pain board are always HIS sides. Facing him, his right is on the screen's left. On day one, " +
+                        "ask him to show a known side (\"오른손 어디?\") and pick the way that matches how you both read it.",
+                    color = p.textDim, fontSize = 14.sp,
+                )
+            }
+
             Section("문장 · Phrases") {
                 BigButton("문장 관리 (추가·순서·삭제) · Edit phrases", p.key, p.keyText, Modifier.fillMaxWidth().heightIn(min = 60.dp), onClick = actions.managePhrases)
                 BigButton("최근 기록 지우기 · Clear recent", p.action, p.actionText, Modifier.fillMaxWidth().heightIn(min = 56.dp), onClick = actions.clearHistory)
@@ -387,4 +406,102 @@ private fun <T> Choice(options: List<Pair<String, T>>, value: T, onChoose: (T) -
             }
         }
     }
+}
+
+/**
+ * His own tubes and lines: each becomes a one-press key at the top of the pain board. Add, choose the side, give it
+ * the family's own word, reorder, remove.
+ */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun PainDeviceSettings(devices: List<Pain.Device>, onChange: (List<Pain.Device>) -> Unit) {
+    val p = LocalPalette.current
+    var adding by remember { mutableStateOf(false) }
+    var addKind by remember { mutableStateOf<Pain.DeviceKind?>(null) }
+    fun add(d: Pain.Device) {
+        if (devices.none { it.kind == d.kind && it.side == d.side }) onChange(devices + d.copy(addedAt = System.currentTimeMillis()))
+        adding = false; addKind = null
+    }
+    Label("이 환자의 관·줄 · Patient's tubes & lines (the first 3 are one-press keys on the pain board)")
+    if (devices.isEmpty()) {
+        Text(
+            "아직 없어요 · None yet. Start with the line that bothers him most, for example his central line on the right " +
+                "side of the neck:",
+            color = p.text, fontSize = 16.sp,
+        )
+        BigButton(
+            "+ 오른쪽 목 주사줄 · Add right-neck central line", p.speak, p.speakText,
+            Modifier.fillMaxWidth().heightIn(min = 60.dp).testTag("add-neck-line"),
+        ) { add(Pain.Device(Pain.DeviceKind.CENTRAL_LINE, Pain.Side.RIGHT)) }
+    }
+    val now = System.currentTimeMillis()
+    devices.forEachIndexed { i, d ->
+        Column(
+            Modifier.fillMaxWidth().clip(RoundedCornerShape(12.dp)).background(p.bg).padding(10.dp).testTag("device-row-$i"),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Column(Modifier.weight(1f)) {
+                    Text(d.ko, color = p.text, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                    val days = if (d.addedAt > 0) ((now - d.addedAt) / 86_400_000L).coerceAtLeast(0) else null
+                    Text(
+                        "${d.kind.formal} · ${d.kind.en}" + when (days) { null -> ""; 0L -> " · 오늘 추가"; else -> " · ${days}일 전 추가" },
+                        color = p.textDim, fontSize = 14.sp,
+                    )
+                }
+                BigButton("▲", p.key, p.keyText, Modifier.width(56.dp).heightIn(min = 52.dp), enabled = i > 0) {
+                    onChange(devices.toMutableList().apply { add(i - 1, removeAt(i)) })
+                }
+                BigButton("▼", p.key, p.keyText, Modifier.padding(start = 6.dp).width(56.dp).heightIn(min = 52.dp), enabled = i < devices.lastIndex) {
+                    onChange(devices.toMutableList().apply { add(i + 1, removeAt(i)) })
+                }
+                BigButton("삭제", p.danger, p.dangerText, Modifier.padding(start = 6.dp).width(72.dp).heightIn(min = 52.dp)) {
+                    onChange(devices.filterIndexed { j, _ -> j != i })
+                }
+            }
+            if (d.kind.sided) {
+                Choice(listOf("오른쪽 · his right" to Pain.Side.RIGHT, "왼쪽 · his left" to Pain.Side.LEFT, "— · not sure" to null), d.side) { v ->
+                    onChange(devices.mapIndexed { j, x -> if (j == i) x.copy(side = v) else x })
+                }
+            }
+            var word by remember(i, d.kind, d.side) { mutableStateOf(d.word.orEmpty()) }
+            OutlinedTextField(
+                value = word,
+                onValueChange = { v ->
+                    word = v
+                    onChange(devices.mapIndexed { j, x -> if (j == i) x.copy(word = v.trim().ifEmpty { null }) else x })
+                },
+                label = { Text("우리 집 말 · Own word (instead of \"${d.kind.word}\")") },
+                singleLine = true,
+                textStyle = TextStyle(fontSize = 18.sp, color = p.text),
+                modifier = Modifier.fillMaxWidth(),
+            )
+        }
+    }
+    if (!adding) {
+        BigButton("+ 추가 · Add a tube or line", p.key, p.keyText, Modifier.fillMaxWidth().heightIn(min = 56.dp).testTag("add-device")) { adding = true }
+    } else {
+        val k = addKind
+        if (k == null) {
+            Label("어떤 관·줄? · Which one?")
+            FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                PAIN_DEVICE_ORDER.forEach { kind ->
+                    BigButton("${kind.plain} · ${kind.en}", p.key, p.keyText, Modifier.heightIn(min = 52.dp)) {
+                        if (kind.sided) addKind = kind else add(Pain.Device(kind))
+                    }
+                }
+            }
+        } else {
+            Label("${k.plain}: 어느 쪽? · Which of his sides?")
+            Choice<Any>(listOf("오른쪽 · his right" to Pain.Side.RIGHT, "왼쪽 · his left" to Pain.Side.LEFT, "모름 · not sure" to "none"), Unit) { v ->
+                add(Pain.Device(k, v as? Pain.Side))
+            }
+        }
+        BigButton("취소 · Cancel", p.action, p.actionText, Modifier.fillMaxWidth().heightIn(min = 52.dp)) { adding = false; addKind = null }
+    }
+    Text(
+        "The usual words (목 주사줄, 콧줄, 소변줄…) are plain ward words: 간호사에게 확인하세요 (check with the nurses) and " +
+            "type the word they use as the own word. When staff take a line out or put a new one in, update this list.",
+        color = p.textDim, fontSize = 14.sp,
+    )
 }

@@ -1,6 +1,30 @@
 package com.andrewjsohn.malpan.ui.screens
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxHeight
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.draw.clip
+import androidx.compose.ui.geometry.Rect
+import androidx.compose.ui.graphics.lerp
+import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.testTag
+import androidx.compose.ui.text.PlatformTextStyle
+import androidx.compose.ui.text.TextStyle
+import androidx.compose.ui.unit.em
+import com.andrewjsohn.malpan.ui.PainPage
+import com.andrewjsohn.malpan.ui.components.Body
+import com.andrewjsohn.malpan.ui.components.BodyFigure
+import com.andrewjsohn.malpan.ui.components.FitText
+import com.andrewjsohn.malpan.ui.components.LocalShowEnglish
+import com.andrewjsohn.malpan.ui.components.subText
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.padding
 import androidx.compose.material3.Text
@@ -95,7 +119,16 @@ fun PhraseBoard(
 }
 
 class PainActions(
-    val part: (Pain.Part) -> Unit = {},
+    val where: (Pain.Where) -> Unit = {},
+    val page: (PainPage) -> Unit = {},
+    val pickDevice: (Pain.DeviceKind) -> Unit = {},
+    val deviceSide: (Pain.Side?) -> Unit = {},
+    /** Save the picked line on this side as one of his own, and choose it. */
+    val saveDevice: (Pain.Side?) -> Unit = {},
+    val flip: () -> Unit = {},
+    val back: () -> Unit = {},
+    val other: () -> Unit = {},
+    val bodyKinds: (Boolean) -> Unit = {},
     val level: (Int) -> Unit = {},
     val kind: (Pain.Kind) -> Unit = {},
     val step: (Int) -> Unit = {},
@@ -103,7 +136,35 @@ class PainActions(
     val speak: () -> Unit = {},
 )
 
-/** Pain in three taps: where, how much (0–10), what kind. The message is built as you go, in both languages. */
+/** Below this height (keys area) the front page is split in two (phone sideways). */
+val PAIN_SPLIT_HEIGHT = 420.dp
+
+private val SIDE_BLUE = Color(0xFF1E63C6)
+private val SIDE_ORANGE = Color(0xFFD9711C)
+private val LINE_KEY = Color(0xFFFFE0B2)
+
+/** The full list of tubes and lines, in the order of the two lines pages. */
+val PAIN_DEVICE_ORDER = listOf(
+    Pain.DeviceKind.CENTRAL_LINE, Pain.DeviceKind.PERIPHERAL_IV, Pain.DeviceKind.ARTERIAL, Pain.DeviceKind.ETT,
+    Pain.DeviceKind.TRACH, Pain.DeviceKind.NG, Pain.DeviceKind.FOLEY, Pain.DeviceKind.OXYGEN,
+    Pain.DeviceKind.CHEST_TUBE, Pain.DeviceKind.DRAIN, Pain.DeviceKind.ECG, Pain.DeviceKind.BP_CUFF,
+    Pain.DeviceKind.FINGER_PROBE, Pain.DeviceKind.RESTRAINT, Pain.DeviceKind.WOUND, Pain.DeviceKind.SUBCLAVIAN_LINE,
+)
+
+/** What the small picture on a key shows. */
+private class Figure(
+    val view: Pain.BodyView,
+    val zones: Set<Pain.Zone>,
+    val device: Pain.DeviceKind? = null,
+    val deviceSide: Pain.Side? = null,
+    val crop: Rect? = null,
+)
+
+/**
+ * Pain in three steps: where (a place on his body, or one of his tubes and lines), how much (0–10), what kind. The
+ * message is built as you go, in both languages. Every place is a big key with its word and side on it; a small body
+ * picture on the key helps find it. Sides are always HIS sides: facing him, his right is on the screen's left.
+ */
 @Composable
 fun PainBoard(
     state: PainUi,
@@ -111,64 +172,385 @@ fun PainBoard(
     actions: PainActions,
     modifier: Modifier = Modifier,
     signals: Flow<Unit> = emptyFlow(),
+    devices: List<Pain.Device> = emptyList(),
+    mirror: Boolean = false,
+    pictures: Boolean = true,
+    helper: Boolean = false,
 ) {
     val p = LocalPalette.current
-    val titles = listOf("① 어디가 아파요?  Where?", "② 얼마나 아파요?  How much?", "③ 어떻게 아파요?  What kind?")
+    val english = LocalShowEnglish.current
+    val tablet = LocalConfiguration.current.smallestScreenWidthDp >= TABLET_DP
+    fun en(s: String) = if (english) s else ""
+    val title = when {
+        state.step == 0 && state.page == PainPage.DEVICE_SIDE ->
+            "① 어느 쪽?${en("  Which side?")} — ${state.pickDevice?.plain.orEmpty()}"
+        state.step == 0 -> "① 어디가 아파요?${en("  Where?")}"
+        state.step == 1 -> "② 얼마나 아파요?${en("  How much?")}"
+        else -> "③ 어떻게 아파요?${en("  What kind?")}"
+    }
     Column(modifier) {
         Text(
-            titles[state.step],
+            title,
             color = p.text,
             fontSize = 22.sp,
             fontWeight = FontWeight.Bold,
             textAlign = TextAlign.Center,
+            maxLines = 1,
             modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp),
         )
-        val rows = mutableListOf<List<Key>>()
-        when (state.step) {
-            0 -> {
-                Pain.parts.chunked(4).forEach { r ->
-                    rows += r.map { part ->
-                        Key(
-                            "part:${part.ko}", part.ko, part.en,
-                            style = if (state.part == part) KeyStyle.SELECTED else KeyStyle.PLAIN, maxSp = 40,
-                        ) { actions.part(part) }
-                    }
-                }
-                rows += listOf(
-                    Key("reset", "처음부터", "start over", style = KeyStyle.ACTION, maxSp = 28, onSelect = actions.reset),
-                    Key("toLevel", "얼마나 ▶", "how much", style = KeyStyle.ACTION, maxSp = 30) { actions.step(1) },
+        BoxWithConstraints(Modifier.weight(1f).fillMaxWidth()) {
+            val stripH = if (tablet) 32.dp else 24.dp
+            val split = maxHeight - stripH < PAIN_SPLIT_HEIGHT
+            val narrow = maxWidth < 500.dp
+            // Facing him, his right is on the screen's left (unless the mirror setting is on).
+            val frontLeft = if (mirror) Pain.Side.LEFT else Pain.Side.RIGHT
+            val bodyMax = if (tablet) 44 else 30
+
+            fun tint(side: Pain.Side?): Color? = when (side) {
+                Pain.Side.RIGHT -> lerp(p.key, SIDE_BLUE, 0.12f)
+                Pain.Side.LEFT -> lerp(p.key, SIDE_ORANGE, 0.12f)
+                null -> null
+            }
+
+            fun key(
+                id: String, label: String, sub: String?, figure: Figure?, weight: Float = 1f, style: KeyStyle = KeyStyle.PLAIN,
+                color: Color? = null, maxSp: Int = bodyMax, top: String? = null, enabled: Boolean = true, onSelect: () -> Unit,
+            ): Key {
+                val content: (@Composable (Color) -> Unit)? = if (pictures && figure != null) {
+                    { c -> FigureKeyContent(label, sub, c, maxSp, figure, mirror, tablet, top) }
+                } else null
+                return Key(
+                    id, label, sub, weight = weight, style = style, color = color, maxSp = maxSp, enabled = enabled,
+                    corner = if (content == null) top else null, content = content,
+                    description = listOfNotNull(label, sub, top).joinToString(" "), onSelect = onSelect,
                 )
             }
-            1 -> {
-                listOf(0..3, 4..7, 8..10).forEach { r ->
-                    rows += r.map { n ->
-                        val sub = when (n) { 0 -> "안 아픔"; 5 -> "중간"; 10 -> "최악"; else -> null }
-                        Key(
-                            "level:$n", "$n", sub,
-                            color = if (state.level == n) p.selected else p.pain[Pain.band(n)], maxSp = 64,
-                        ) { actions.level(n) }
+
+            fun placeKey(spot: Pain.Spot, side: Pain.Side? = null, weight: Float = 1f, crop: Rect? = null): Key {
+                val place = Pain.Place(spot, side)
+                val w = Pain.Where.Body(place)
+                val chosen = state.where == w
+                val id = "spot:${spot.name}" + (side?.let { ":${it.name}" } ?: "")
+                return key(
+                    id, place.ko, place.enKey, Figure(spot.view, place.zones(), crop = crop), weight,
+                    style = if (chosen) KeyStyle.SELECTED else KeyStyle.PLAIN, color = if (chosen) null else tint(side),
+                ) { actions.where(w) }
+            }
+
+            /** Sided spot on both sides with a middle key between, in screen order. */
+            fun sideRow(spot: Pain.Spot, middle: Key, left: Pain.Side, crop: Rect? = null) =
+                listOf(placeKey(spot, left, crop = crop), middle, placeKey(spot, left.other(), crop = crop))
+
+            fun deviceShortcut(d: Pain.Device): Key {
+                val w = Pain.Where.AtDevice(d)
+                val chosen = state.where == w
+                return key(
+                    "dev:${d.kind.name}:${d.side?.name ?: "NONE"}", d.ko, d.enKey,
+                    Figure(Pain.BodyView.FRONT, d.zones(), d.kind, d.side), style = if (chosen) KeyStyle.SELECTED else KeyStyle.PLAIN,
+                    color = if (chosen) null else LINE_KEY, maxSp = if (tablet) 48 else 32,
+                ) { actions.where(w) }
+            }
+
+            fun action(id: String, label: String, sub: String, enabled: Boolean = true, onSelect: () -> Unit) =
+                Key(id, label, sub, style = KeyStyle.ACTION, maxSp = 26, enabled = enabled, onSelect = onSelect)
+
+            val reset = action("reset", "처음부터", "start over", onSelect = actions.reset)
+            val toLines = action("toLines", "관·줄 전체 ▶", "all lines") { actions.page(PainPage.DEVICES) }
+            val other = action("other", "다른 곳", "spell it", onSelect = actions.other)
+            val toLevel = action("toLevel", "얼마나 ▶", "how much") { actions.step(1) }
+
+            val rows = mutableListOf<List<Key>>()
+            val weights = mutableListOf<Float>()
+            fun add(row: List<Key>, w: Float = 1f) { rows += row; weights += w }
+            var strip: Pain.Side? = null // the side on the screen's left, when the side strip is shown
+            var stripNote = ""
+
+            when (state.step) {
+                0 -> {
+                    var page = state.page
+                    if (page == PainPage.LOWER && !split) page = PainPage.FRONT
+                    if (page == PainPage.DEVICE_SIDE && state.pickDevice == null) page = PainPage.DEVICES
+                    when (page) {
+                        PainPage.FRONT, PainPage.LOWER -> {
+                            strip = frontLeft
+                            stripNote = "마주 볼 때${en(" / facing him")}"
+                            val upper = page == PainPage.FRONT
+                            if (upper) {
+                                if (devices.isEmpty()) {
+                                    add(listOf(key("lines", "관·줄 ▶", "tubes & lines · 주사줄, 콧줄, 소변줄…", null, color = LINE_KEY, maxSp = if (tablet) 48 else 32) { actions.page(PainPage.DEVICES) }), 1.3f)
+                                } else add(devices.take(3).map(::deviceShortcut), 1.3f)
+                                add(listOf(key("head", "머리·얼굴 ▶", "head, face", Figure(Pain.BodyView.FRONT, setOf(Pain.Zone.HEAD), crop = Body.HEAD_CROP)) { actions.page(PainPage.HEAD) }))
+                                add(sideRow(Pain.Spot.NECK_SIDE, placeKey(Pain.Spot.THROAT, weight = 1.3f), frontLeft))
+                                add(sideRow(Pain.Spot.SHOULDER, placeKey(Pain.Spot.CHEST, weight = 1.3f), frontLeft))
+                            }
+                            if (!split || !upper) {
+                                add(sideRow(Pain.Spot.ARM_HAND, placeKey(Pain.Spot.BELLY, weight = 1.3f), frontLeft))
+                                add(sideRow(Pain.Spot.LEG_FOOT, placeKey(Pain.Spot.WHOLE, weight = 1.3f), frontLeft))
+                            }
+                            val toBack = action("toBack", "등 쪽 ⟲", "back view") { actions.page(PainPage.BACK) }
+                            val acts = mutableListOf<Key>()
+                            if (!split) acts += reset
+                            if (split && !upper) acts += action("up", "위 ▲", "up") { actions.page(PainPage.FRONT) }
+                            acts += toBack
+                            acts += toLines
+                            if (!narrow) acts += other
+                            if (split && upper) acts += action("down", "아래 ▼", "arm, leg") { actions.page(PainPage.LOWER) }
+                            acts += toLevel
+                            add(acts, 0.75f)
+                        }
+                        PainPage.BACK -> {
+                            // From behind, his left is on the screen's left.
+                            strip = Pain.Side.LEFT
+                            stripNote = "등 쪽${en(" / his back")}"
+                            add(listOf(placeKey(Pain.Spot.OCCIPUT), placeKey(Pain.Spot.NAPE)))
+                            add(sideRow(Pain.Spot.UPPER_BACK, placeKey(Pain.Spot.UPPER_BACK, weight = 1.3f), Pain.Side.LEFT))
+                            add(sideRow(Pain.Spot.LOW_BACK, placeKey(Pain.Spot.LOW_BACK, weight = 1.3f), Pain.Side.LEFT))
+                            add(sideRow(Pain.Spot.BUTTOCK, placeKey(Pain.Spot.TAILBONE, weight = 1.3f), Pain.Side.LEFT))
+                            add(sideRow(Pain.Spot.HEEL, placeKey(Pain.Spot.REPOSITION, weight = 1.3f), Pain.Side.LEFT))
+                            val acts = mutableListOf(reset, action("toFront", "앞쪽 ⟲", "front view") { actions.page(PainPage.FRONT) }, toLines)
+                            if (!narrow) acts += other
+                            acts += toLevel
+                            add(acts, 0.75f)
+                        }
+                        PainPage.HEAD -> {
+                            strip = frontLeft
+                            stripNote = "마주 볼 때${en(" / facing him")}"
+                            val c = Body.HEAD_CROP
+                            add(sideRow(Pain.Spot.EYE, placeKey(Pain.Spot.FOREHEAD, weight = 1.3f, crop = c), frontLeft, c))
+                            add(sideRow(Pain.Spot.EAR, placeKey(Pain.Spot.NOSE, weight = 1.3f, crop = c), frontLeft, c))
+                            add(listOf(placeKey(Pain.Spot.MOUTH, crop = c), placeKey(Pain.Spot.MOUTH_INSIDE, weight = 1.3f, crop = c), placeKey(Pain.Spot.HEAD_WHOLE, crop = c)))
+                            val occiput = Pain.Where.Body(Pain.Place(Pain.Spot.OCCIPUT))
+                            add(
+                                listOf(
+                                    action("toBody", "◀ 몸 전체", "whole body") { actions.page(PainPage.FRONT) },
+                                    Key("spot:OCCIPUT", "뒤통수", "back of head", style = if (state.where == occiput) KeyStyle.SELECTED else KeyStyle.PLAIN, maxSp = 30) { actions.where(occiput) },
+                                    toLevel,
+                                ),
+                                0.75f,
+                            )
+                        }
+                        PainPage.DEVICES, PainPage.DEVICES2 -> {
+                            val ownKinds = devices.map { it.kind }.distinct()
+                            val order = ownKinds + PAIN_DEVICE_ORDER.filter { it !in ownKinds }
+                            val second = page == PainPage.DEVICES2
+                            val shown = order.drop(if (second) 8 else 0).take(8)
+                            shown.chunked(2).forEach { pair ->
+                                add(
+                                    pair.map { k ->
+                                        val own = devices.filter { it.kind == k }
+                                        val one = own.singleOrNull()
+                                        val chosen = (state.where as? Pain.Where.AtDevice)?.device?.kind == k
+                                        key(
+                                            "devkind:${k.name}", one?.name ?: k.plain, k.en,
+                                            Figure(Pain.BodyView.FRONT, one?.zones() ?: Pain.Device(k).zones(), k, one?.side),
+                                            style = if (chosen) KeyStyle.SELECTED else KeyStyle.PLAIN,
+                                            color = if (chosen) null else if (own.isNotEmpty()) LINE_KEY else null,
+                                            maxSp = if (tablet) 40 else 28,
+                                            top = if (own.isNotEmpty()) "★ 지금 있음" else null,
+                                        ) { actions.pickDevice(k) }
+                                    },
+                                )
+                            }
+                            add(
+                                listOf(
+                                    action("toBody", "◀ 몸", "body") { actions.page(PainPage.FRONT) },
+                                    action("prevLines", "◀ 앞 장", "prev", enabled = second) { actions.page(PainPage.DEVICES) },
+                                    action("nextLines", "다음 장 ▶", "next", enabled = !second) { actions.page(PainPage.DEVICES2) },
+                                    other,
+                                ),
+                                0.75f,
+                            )
+                        }
+                        PainPage.DEVICE_SIDE -> {
+                            strip = frontLeft
+                            stripNote = "마주 볼 때${en(" / facing him")}"
+                            val k = state.pickDevice!!
+                            fun sideKey(s: Pain.Side) = key(
+                                "side:${s.name}", s.ko, "${s.short} · his ${s.en}",
+                                Figure(Pain.BodyView.FRONT, Pain.Device(k, s).zones(), k, s), color = tint(s), maxSp = if (tablet) 64 else 40,
+                            ) { actions.deviceSide(s) }
+                            add(
+                                listOf(
+                                    sideKey(frontLeft), sideKey(frontLeft.other()),
+                                    key("side:NONE", "모르겠어요", "not sure", Figure(Pain.BodyView.FRONT, Pain.Device(k).zones(), k, null), maxSp = if (tablet) 44 else 30) { actions.deviceSide(null) },
+                                ),
+                            )
+                            fun saveKey(s: Pain.Side): Key {
+                                val saved = devices.any { it.kind == k && it.side == s }
+                                return Key(
+                                    "save:${s.name}", if (saved) "★ ${s.ko} (저장됨)" else "☆ ${s.ko} 저장", if (saved) "his line, saved" else "save as his line (${s.short})",
+                                    style = KeyStyle.ACTION, maxSp = 26,
+                                ) { actions.saveDevice(s) }
+                            }
+                            add(
+                                listOf(
+                                    action("toLines", "◀ 관·줄", "back") { actions.page(PainPage.DEVICES) },
+                                    saveKey(frontLeft), saveKey(frontLeft.other()),
+                                ),
+                                0.6f,
+                            )
+                        }
                     }
                 }
-                rows += listOf(
-                    Key("toPart", "◀ 어디", "where", style = KeyStyle.ACTION, maxSp = 30) { actions.step(0) },
-                    Key("toKind", "어떻게 ▶", "what kind", style = KeyStyle.ACTION, maxSp = 30) { actions.step(2) },
+                1 -> {
+                    listOf(0..3, 4..7, 8..10).forEach { r ->
+                        add(
+                            r.map { n ->
+                                val sub = when (n) { 0 -> "안 아픔"; 5 -> "중간"; 10 -> "최악"; else -> null }
+                                Key(
+                                    "level:$n", "$n", sub,
+                                    color = if (state.level == n) p.selected else p.pain[Pain.band(n)], maxSp = 64,
+                                ) { actions.level(n) }
+                            },
+                        )
+                    }
+                    add(
+                        listOf(
+                            action("toPart", if (state.where != null) "◀ 아니요, 다시" else "◀ 어디", if (state.where != null) "no, go back" else "where", onSelect = actions.back),
+                            action("flip", "⇄ 반대쪽", "other side", enabled = state.where?.sided == true, onSelect = actions.flip),
+                            action("toKind", "어떻게 ▶", "what kind") { actions.step(2) },
+                        ),
+                        0.9f,
+                    )
+                }
+                else -> {
+                    val device = state.where is Pain.Where.AtDevice
+                    val kinds = if (device && !state.bodyKinds) Pain.deviceKinds else Pain.kinds
+                    kinds.chunked(2).forEach { r ->
+                        add(
+                            r.map { k ->
+                                Key(
+                                    "kind:${k.label}", k.label, Pain.kindText(k, state.where).en.removePrefix("It's ").removeSuffix("."),
+                                    style = if (state.kind == k) KeyStyle.SELECTED else KeyStyle.PLAIN, maxSp = 34,
+                                ) { actions.kind(k) }
+                            },
+                        )
+                    }
+                    val acts = mutableListOf(action("toLevel", "◀ 얼마나", "how much") { actions.step(1) })
+                    acts += when {
+                        device && !state.bodyKinds -> action("bodyKinds", "다른 느낌 ▶", "other pain words") { actions.bodyKinds(true) }
+                        device -> action("lineKinds", "◀ 줄 느낌", "line words") { actions.bodyKinds(false) }
+                        else -> action("toWhere", "◀ 어디", "where", onSelect = actions.back)
+                    }
+                    add(acts, 0.9f)
+                }
+            }
+
+            Column(Modifier.fillMaxSize()) {
+                strip?.let { SideStrip(it, stripNote, tablet, english, Modifier.fillMaxWidth().height(stripH)) }
+                val w = state.where
+                if (state.step == 1 && w != null) {
+                    ReadBack(w, mirror, tablet, helper, english, Modifier.fillMaxWidth().height(if (tablet) 120.dp else 84.dp).padding(bottom = 6.dp))
+                }
+                KeyGrid(rows, access, Modifier.weight(1f).fillMaxWidth().testTag("pain-grid"), rowWeights = weights, signals = signals)
+            }
+        }
+    }
+}
+
+private fun sideColor(side: Pain.Side, dark: Boolean) = when (side) {
+    Pain.Side.RIGHT -> if (dark) Color(0xFF7FB0FF) else SIDE_BLUE
+    Pain.Side.LEFT -> if (dark) Color(0xFFFFA860) else SIDE_ORANGE
+}
+
+/** "◀ 환자 오른쪽 R … 환자 왼쪽 L ▶": which of HIS sides is on which side of the screen. */
+@Composable
+private fun SideStrip(left: Pain.Side, note: String, tablet: Boolean, english: Boolean, modifier: Modifier) {
+    val p = LocalPalette.current
+    val size = if (tablet) 20.sp else 16.sp
+    fun word(s: Pain.Side) = "환자 ${s.ko}" + if (english) " ${s.short}" else ""
+    Row(modifier.testTag("pain-strip"), verticalAlignment = Alignment.CenterVertically) {
+        Text("◀ ${word(left)}", color = sideColor(left, p.dark), fontSize = size, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.testTag("strip-left"))
+        Text("($note)", color = p.textDim, fontSize = if (tablet) 15.sp else 12.sp, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.weight(1f))
+        Text("${word(left.other())} ▶", color = sideColor(left.other(), p.dark), fontSize = size, fontWeight = FontWeight.Bold, maxLines = 1, modifier = Modifier.testTag("strip-right"))
+    }
+}
+
+private fun Color.isWhite() = red > 0.97f && green > 0.97f && blue > 0.97f
+
+/** A body key: the small picture on the left, the word (as big as fits) and the English on the right. */
+@Composable
+private fun FigureKeyContent(label: String, sub: String?, color: Color, maxSp: Int, figure: Figure, mirror: Boolean, tablet: Boolean, top: String?) {
+    val p = LocalPalette.current
+    val hot = if (color.isWhite()) Color(0xFFFFC400) else p.pain[3]
+    val shownSub = subText(sub, LocalShowEnglish.current)
+    BoxWithConstraints(Modifier.fillMaxSize()) {
+        // Small keys show only the word: the picture must never make the letters small.
+        val show = maxHeight >= 56.dp && maxWidth >= 150.dp
+        val crop = figure.crop ?: Body.WHOLE
+        val figW = minOf(maxWidth * (if (tablet) 0.34f else 0.28f), maxHeight * (crop.width / crop.height) * 1.15f)
+        Row(Modifier.fillMaxSize(), verticalAlignment = Alignment.CenterVertically) {
+            if (show) {
+                BodyFigure(
+                    figure.view, figure.zones, figure.device, figure.deviceSide, figure.crop,
+                    mirror = mirror && figure.view == Pain.BodyView.FRONT, outline = color, hot = hot,
+                    modifier = Modifier.width(figW).fillMaxHeight().padding(vertical = 2.dp),
                 )
             }
-            else -> {
-                Pain.kinds.chunked(2).forEach { r ->
-                    rows += r.map { k ->
-                        Key(
-                            "kind:${k.label}", k.label, k.en.removePrefix("It's ").removeSuffix("."),
-                            style = if (state.kind == k) KeyStyle.SELECTED else KeyStyle.PLAIN, maxSp = 34,
-                        ) { actions.kind(k) }
-                    }
+            Column(Modifier.weight(1f).fillMaxHeight(), verticalArrangement = Arrangement.Center) {
+                if (top != null) {
+                    Text(top, color = color, fontSize = if (tablet) 15.sp else 12.sp, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, maxLines = 1, modifier = Modifier.fillMaxWidth())
                 }
-                rows += listOf(
-                    Key("toLevel", "◀ 얼마나", "how much", style = KeyStyle.ACTION, maxSp = 30) { actions.step(1) },
-                    Key("speak", "말하기", "Speak", style = KeyStyle.SPEAK, maxSp = 34, onSelect = actions.speak),
+                FitText(
+                    label,
+                    style = TextStyle(color = color, fontWeight = FontWeight.Bold, textAlign = TextAlign.Center, lineHeight = 1.05.em, platformStyle = PlatformTextStyle(includeFontPadding = false)),
+                    minSp = 12f,
+                    maxSp = maxSp.toFloat(),
+                    modifier = Modifier.weight(1f).fillMaxWidth(),
+                    maxLines = if (' ' in label) 3 else 1,
+                    stepSp = 2f,
+                )
+                if (shownSub != null) {
+                    FitText(
+                        shownSub,
+                        style = TextStyle(color = color.copy(alpha = 0.85f), fontWeight = FontWeight.Medium, textAlign = TextAlign.Center),
+                        minSp = 10f,
+                        maxSp = if (tablet) 17f else 14f,
+                        modifier = Modifier.fillMaxWidth(),
+                        maxLines = 2,
+                    )
+                }
+            }
+        }
+    }
+}
+
+/** Step ② read-back: the chosen place on the figure and in words, for the helper to check with him. */
+@Composable
+private fun ReadBack(where: Pain.Where, mirror: Boolean, tablet: Boolean, helper: Boolean, english: Boolean, modifier: Modifier) {
+    val p = LocalPalette.current
+    val name = Pain.placeName(where)
+    val device = (where as? Pain.Where.AtDevice)?.device
+    val head = (where as? Pain.Where.Body)?.place?.spot?.area == Pain.Area.HEAD
+    Row(
+        modifier.clip(RoundedCornerShape(14.dp)).background(p.panel).padding(horizontal = 8.dp, vertical = 4.dp).testTag("pain-readback"),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        BodyFigure(
+            where.view, where.zones(), device?.kind, device?.side, if (head) Body.HEAD_CROP else null,
+            mirror = mirror && where.view == Pain.BodyView.FRONT, outline = p.text, hot = p.pain[3],
+            modifier = Modifier.width(if (head) (if (tablet) 100.dp else 70.dp) else (if (tablet) 56.dp else 40.dp)).fillMaxHeight(),
+        )
+        Column(Modifier.weight(1f).fillMaxHeight().padding(start = 10.dp), verticalArrangement = Arrangement.Center) {
+            FitText(
+                "${name.ko} — 맞아요?",
+                style = TextStyle(color = p.text, fontWeight = FontWeight.Bold, textAlign = TextAlign.Start),
+                minSp = 14f, maxSp = if (tablet) 30f else 22f, modifier = Modifier.fillMaxWidth().weight(1.4f), maxLines = 2,
+            )
+            if (english) {
+                FitText(
+                    "${name.en} — right?",
+                    style = TextStyle(color = p.textDim, fontWeight = FontWeight.Medium, textAlign = TextAlign.Start),
+                    minSp = 10f, maxSp = if (tablet) 18f else 14f, modifier = Modifier.fillMaxWidth().weight(0.7f),
+                )
+            }
+            if (helper) {
+                FitText(
+                    "보호자: 그 자리 근처를 가리키며 '여기?' 하고 꼭 쥐는지 보세요. 줄·붕대는 만지지 마세요.",
+                    style = TextStyle(color = p.textDim, textAlign = TextAlign.Start),
+                    minSp = 10f, maxSp = 15f, modifier = Modifier.fillMaxWidth().weight(0.9f), maxLines = 2,
                 )
             }
         }
-        KeyGrid(rows, access, Modifier.weight(1f).fillMaxWidth(), signals = signals)
     }
 }

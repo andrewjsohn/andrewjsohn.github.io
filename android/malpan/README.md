@@ -15,7 +15,7 @@ and speech all run on the device once the language packs are downloaded.
 | **글자** (letters) | patient | Two Hangul keyboards. **천지인**: the 12-key Korean phone keypad (ㅣ ㆍ ㅡ make every vowel; press a consonant key again for ㅋ ㄲ…), so each key is about 2.8 × 2 cm. **큰 글자** (big letters): one key per letter, with consonant and vowel pages that flip automatically. Word suggestions appear as big keys after a letter or two (갑 → 가방), learning his own words. |
 | **쓰기** (write) | patient | Draw Korean letters with a finger; the phone reads them (Google ML Kit, on the device) and shows its best guesses as big keys. 한 획 지우기 takes back the last stroke. |
 | **문장** (phrases) | patient | Huge **네 / 아니요** (yes / no) keys, a yellow **도와주세요! (Help!)** key that sounds an alarm and says "Please help me!" in English and Korean, and topics: needs, symptoms, feelings, questions, family, my phrases, recent. Five phrases a page with no scrolling. A tapped phrase is spoken in English straight away, using English written by hand (not machine-translated). |
-| **통증** (pain) | patient | Three taps: where (16 body parts) → how much (0–10, coloured) → what kind (stabbing, burning…). Builds "가슴이 아파요. 통증은 10점 중 7점이에요." / "My chest hurts. My pain is 7 out of 10." |
+| **통증** (pain) | patient | Three steps: where (a body-shaped board, or one of his tubes and lines) → how much (0–10, coloured, with a read-back to check) → what kind (stabbing, burning… or, for a line, pulling, stinging, wet…). Builds "오른쪽 목 주사줄(중심정맥관) 자리가 아파요. 통증은 10점 중 6점이에요. 따가워요. 확인해 주세요." / "It hurts where the central line goes in, on the RIGHT side of my neck. My pain is 6 out of 10. It stings. Please check it." See [The pain board](#the-pain-board). |
 | **듣기** (listen) | staff | Staff tap the microphone and speak English (or type); he reads it in big Korean. 18 common staff questions ("Are you in pain?", "Squeeze my hand") have hand-written Korean and are read out in Korean. Can also listen to Korean, to show family speech as big text. Big 네 / 아니요 / 모르겠어요 / 다시 말해 주세요 keys let him answer right there. |
 
 **The message panel** (always at the top) shows the Korean as he writes it, with the syllable still being built
@@ -27,6 +27,37 @@ freely with the phone's own keyboard, with undo and redo. **여기에 쓰기** (
 word, so the next letters he types go in the middle of the message; **끝으로 가기** (go to end) returns to the end.
 If a translation pack is missing for part of the message, 말하기 says the English it has, then "The rest is in
 Korean" and reads the rest in Korean.
+
+## The pain board
+
+**Where.** The first page is laid out like his body, facing him: his line(s) at the top, then 머리·얼굴 (head and
+face, its own page), then rows for the neck, shoulders and chest, arms and belly, legs and whole body. Every key has
+the word with its side ("오른쪽 목", "왼쪽 어깨") and a small body picture with the place in red (the pictures hide on
+small keys, so the Korean stays big). 등 쪽 turns to his back (upper back, low back, buttocks, tailbone, heels, and
+"자세 바꿔 주세요" to be turned), 관·줄 전체 lists all the usual tubes and lines, and 다른 곳 opens the letters to
+spell anywhere else.
+
+**Sides are always HIS sides.** The strip above the keys says which side of the screen is which: facing him, his
+right is on the screen's left (blue), his left on the right (orange). On the back page it is the other way round, as
+when standing behind him. If the family reads it the other way, Settings → 통증 판 → 그림 좌우 → 거울 (mirror) swaps
+the front and head pages. On day one, ask him to show a known side ("오른손 어디?") and pick the way that matches.
+
+**How much, with a read-back.** Step ② shows the chosen place on the figure and in words: "오른쪽 목 · 주사줄 자리 —
+맞아요?" ("RIGHT side of neck · central line site — right?"). The helper reads it to him and watches for a squeeze.
+If the side is wrong, **⇄ 반대쪽** swaps right and left in one press; **◀ 아니요, 다시** goes back to the page the place
+came from. Lines get their own words in step ③ (당겨요, 따가워요, 테이프 가려워요, 젖었어요·새요, 피가 나요, 빠질
+것 같아요…), and the sentence ends with "확인해 주세요 · Please check it" so staff look at the site.
+
+**His tubes and lines.** The list starts empty. Up to three of his own lines sit at the very top of the first page as
+one-press keys (with one line, a single scan signal picks it). To add his central line on the right side of his neck:
+
+- Settings → 통증 판 → **+ 오른쪽 목 주사줄** (one tap), or **+ 추가**, choose 목 주사줄, then 오른쪽 (his right); or
+- on the pain board: 관·줄 전체 ▶ → 목 주사줄 → **☆ 오른쪽 저장** (saves it and chooses it).
+
+In Settings each line can be given its side, the family's own word (for example "센트럴", used on the key and in the
+sentence), moved up or down, or removed; each shows how many days ago it was added, so the list can be checked when
+staff change lines. The usual words (목 주사줄, 콧줄, 소변줄…) are plain ward words: check them with the nurses.
+그림 보이기 turns the small pictures off.
 
 ## Pointing for him (helper mode, Settings → 짚어 주기)
 

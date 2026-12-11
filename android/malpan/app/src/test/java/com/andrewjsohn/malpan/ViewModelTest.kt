@@ -246,7 +246,7 @@ class ViewModelTest {
     }
 
     @Test fun painBoardBuildsTheMessage() = test { v ->
-        v.painPart(Pain.parts.first { it.ko == "배" })
+        v.painWhere(Pain.Where.Body(Pain.Place(Pain.Spot.BELLY)))
         v.painLevel(8)
         advanceUntilIdle()
         assertEquals("배가 아파요. 통증은 10점 중 8점이에요.", v.message.value.display)
@@ -255,9 +255,9 @@ class ViewModelTest {
     }
 
     @Test fun painBoardForgetsItselfWhenTheMessageChanges() = test { v ->
-        v.painPart(Pain.parts.first { it.ko == "배" })
+        v.painWhere(Pain.Where.Body(Pain.Place(Pain.Spot.BELLY)))
         v.clear()
-        assertEquals(null, v.pain.value.part)
+        assertEquals(null, v.pain.value.where)
         // Typed text is kept and the report goes after it.
         v.setText("어젯밤부터")
         v.painLevel(5)
