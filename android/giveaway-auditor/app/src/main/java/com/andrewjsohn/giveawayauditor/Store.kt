@@ -65,7 +65,11 @@ class Store(context: Context) {
     private fun <T> read(name: String, parse: (String) -> T): T? {
         val f = File(dir, name)
         if (!f.exists()) return null
-        return runCatching { parse(f.readText()) }.getOrNull()
+        return runCatching { parse(f.readText()) }.getOrElse {
+            // Never let an unreadable file be overwritten by an empty giveaway: keep a copy first.
+            runCatching { f.copyTo(File(dir, "$name.unreadable-${System.currentTimeMillis()}"), overwrite = false) }
+            null
+        }
     }
 
     /** Write to a temp file then rename, so a crash mid-write never corrupts the saved giveaway. */
