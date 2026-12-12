@@ -1,0 +1,18 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- A gift box with a check mark: "verified giveaway". -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp" android:height="108dp" android:viewportWidth="108" android:viewportHeight="108">
+    <!-- box -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M34,50h40v26a3,3 0,0 1,-3 3h-34a3,3 0,0 1,-3 -3z" />
+    <!-- lid -->
+    <path android:fillColor="#FFFFFFFF" android:pathData="M31,41h46a2,2 0,0 1,2 2v5a2,2 0,0 1,-2 2h-46a2,2 0,0 1,-2 -2v-5a2,2 0,0 1,2 -2z" />
+    <!-- ribbon -->
+    <path android:fillColor="#FF5B3BE6" android:pathData="M51,41h6v38h-6z" />
+    <!-- bow -->
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="4" android:fillColor="#00000000" android:strokeLineCap="round"
+        android:pathData="M54,40c-6,-10 -16,-8 -12,-1c2,3 8,2 12,1c4,1 10,2 12,-1c4,-7 -6,-9 -12,1z" />
+    <!-- check badge -->
+    <path android:fillColor="#FF2BD3A5" android:pathData="M74,72m-11,0a11,11 0,1 1,22 0a11,11 0,1 1,-22 0" />
+    <path android:strokeColor="#FFFFFFFF" android:strokeWidth="3.2" android:fillColor="#00000000" android:strokeLineCap="round" android:strokeLineJoin="round"
+        android:pathData="M69,72l3.5,3.5l6.5,-7" />
+</vector>
