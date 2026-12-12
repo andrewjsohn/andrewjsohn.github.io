@@ -61,6 +61,7 @@ class SettingsActions(
     val openVoiceSettings: () -> Unit = {},
     val managePhrases: () -> Unit = {},
     val startLook: () -> Unit = {},
+    val startLips: () -> Unit = {},
     val clearHistory: () -> Unit = {},
     val close: () -> Unit = {},
     // 자주 쓰는 말 (frequent phrases). The first List<Int> is the group being edited (its path; [] is the top level).
@@ -266,6 +267,20 @@ fun SettingsScreen(
                         "with his face lit and upright to the camera. Pictures stay on the phone and are never saved.",
                     color = p.textDim, fontSize = 14.sp,
                 )
+            }
+
+            Section("입모양 · Lips (camera)") {
+                Text(
+                    "He can mouth words but makes no sound (tracheostomy). 보기 shows his mouth large, live, with a slow " +
+                        "replay of the last 6 seconds, so you can read his lips. 가르치기 / 읽기 (experimental): teach it his " +
+                        "own phrases by recording him mouthing each 2–3 times; it then guesses among those phrases only. " +
+                        "Pictures stay in memory for a few seconds and are never saved or sent; only numbers describing " +
+                        "the mouth's movement are saved for taught phrases.",
+                    color = p.textDim, fontSize = 15.sp,
+                )
+                Toggle("탭 옆에 '입모양' 버튼 · Show the 입모양 (lips) button with the tabs", s.lipButton) { v -> set { it.copy(lipButton = v) } }
+                Toggle("입모양 좌우 반전 (거울처럼) · Mouth view mirrored", s.lipMirror) { v -> set { it.copy(lipMirror = v) } }
+                BigButton("입모양 시작 · Open lips mode", p.speak, p.speakText, Modifier.fillMaxWidth().heightIn(min = 64.dp), onClick = actions.startLips)
             }
 
             Section("누르기 · Touch (for weak fingers)") {

@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Draw
+import androidx.compose.material.icons.filled.Face
 import androidx.compose.material.icons.filled.Forum
 import androidx.compose.material.icons.filled.Hearing
 import androidx.compose.material.icons.filled.Home
@@ -85,6 +86,17 @@ import com.andrewjsohn.malpan.gaze.LookPage
 import com.andrewjsohn.malpan.ui.screens.LookActions
 import com.andrewjsohn.malpan.ui.screens.LookCamera
 import com.andrewjsohn.malpan.ui.screens.LookScreen
+import com.andrewjsohn.malpan.ui.screens.LipsActions
+import com.andrewjsohn.malpan.ui.screens.LipsScreen
+import com.andrewjsohn.malpan.lips.LipController
+import com.andrewjsohn.malpan.lips.LocalLipSource
+import com.andrewjsohn.malpan.lips.MouthPlayer
+import com.andrewjsohn.malpan.lips.MouthReel
+import androidx.compose.runtime.withFrameMillis
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.graphics.ImageBitmap
+import androidx.lifecycle.compose.currentStateAsState
+import kotlinx.coroutines.launch
 import com.andrewjsohn.malpan.ui.components.KeyPreviewLayer
 import com.andrewjsohn.malpan.ui.components.KeyPreviewState
 import com.andrewjsohn.malpan.ui.components.LocalKeyPreview
@@ -209,6 +221,7 @@ fun MalpanApp(vm: MainViewModel) {
                 Overlay.SHOW -> ShowOverlay(vm)
                 Overlay.SETTINGS -> SettingsOverlay(vm)
                 Overlay.LOOK -> LookOverlay(vm)
+                Overlay.LIPS -> LipsOverlay(vm)
                 Overlay.PHRASES_MANAGER -> PhraseManager(
                     data.categories,
                     PhraseManagerActions(
@@ -277,6 +290,7 @@ private fun MainScreen(vm: MainViewModel) {
     // The tab's content is moved, not rebuilt, when the phone turns: half-written handwriting, text typed on the
     // Listen screen and a running microphone all survive the switch between the two layouts.
     val onLook: (() -> Unit)? = if (s.lookButton) ({ vm.open(Overlay.LOOK) }) else null
+    val onLips: (() -> Unit)? = if (s.lipButton) ({ vm.open(Overlay.LIPS) }) else null
     val tabContent = remember(vm) {
         movableContentOf { t: Tab, a: Access, w: Boolean -> TabContent(vm, t, a, w) }
     }
@@ -328,7 +342,7 @@ private fun MainScreen(vm: MainViewModel) {
                 // The on-screen keyboard (typing on the Listen screen) only squeezes the tab's content, not the
                 // tabs and the message beside it.
                 Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))) {
-                    TabRail(tab, small, vm::setTab, onLook) { vm.open(Overlay.SETTINGS) }
+                    TabRail(tab, small, vm::setTab, onLook, onLips) { vm.open(Overlay.SETTINGS) }
                     Panel(Modifier.width(panelWidth), side = true)
                     Box(Modifier.weight(1f).fillMaxHeight().imePadding().padding(6.dp)) { tabContent(tab, access, true) }
                 }
@@ -336,7 +350,7 @@ private fun MainScreen(vm: MainViewModel) {
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                     Panel(Modifier, side = false)
                     Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) { tabContent(tab, access, false) }
-                    TabBar(tab, small, vm::setTab, onLook) { vm.open(Overlay.SETTINGS) }
+                    TabBar(tab, small, vm::setTab, onLook, onLips) { vm.open(Overlay.SETTINGS) }
                 }
             }
             KeyPreviewLayer(previewState, s.keyPreview, if (tab == Tab.DRAW && roomyDraw(s)) null else panelRect)
@@ -584,7 +598,7 @@ private fun ListenTab(vm: MainViewModel, access: Access, wide: Boolean) {
 }
 
 @Composable
-private fun TabBar(tab: Tab, access: Access, onTab: (Tab) -> Unit, onLook: (() -> Unit)?, onSettings: () -> Unit) {
+private fun TabBar(tab: Tab, access: Access, onTab: (Tab) -> Unit, onLook: (() -> Unit)?, onLips: (() -> Unit)?, onSettings: () -> Unit) {
     val p = LocalPalette.current
     Row(
         Modifier.fillMaxWidth().height(74.dp).background(p.panel).padding(horizontal = 6.dp, vertical = 6.dp),
@@ -597,13 +611,14 @@ private fun TabBar(tab: Tab, access: Access, onTab: (Tab) -> Unit, onLook: (() -
         TabItem(Icons.Filled.LocalHospital, "아픔·불편", tab == Tab.PAIN, access, Modifier.weight(1f)) { onTab(Tab.PAIN) }
         TabItem(Icons.Filled.Hearing, "듣기", tab == Tab.LISTEN, access, Modifier.weight(1f)) { onTab(Tab.LISTEN) }
         if (onLook != null) TabItem(Icons.Filled.Visibility, "눈", false, access, Modifier.weight(0.7f), onClick = onLook)
+        if (onLips != null) TabItem(Icons.Filled.Face, "입모양", false, access, Modifier.weight(0.8f), onClick = onLips)
         TabItem(Icons.Filled.Settings, "설정", false, access, Modifier.weight(0.7f), onClick = onSettings)
     }
 }
 
 /** The tabs as a column down the left edge, for a sideways screen. */
 @Composable
-private fun TabRail(tab: Tab, access: Access, onTab: (Tab) -> Unit, onLook: (() -> Unit)?, onSettings: () -> Unit) {
+private fun TabRail(tab: Tab, access: Access, onTab: (Tab) -> Unit, onLook: (() -> Unit)?, onLips: (() -> Unit)?, onSettings: () -> Unit) {
     val p = LocalPalette.current
     Column(
         Modifier.fillMaxHeight().width(TAB_RAIL_WIDTH).background(p.panel).padding(horizontal = 4.dp, vertical = 5.dp),
@@ -616,6 +631,7 @@ private fun TabRail(tab: Tab, access: Access, onTab: (Tab) -> Unit, onLook: (() 
         TabItem(Icons.Filled.LocalHospital, "아픔·불편", tab == Tab.PAIN, access, Modifier.weight(1f)) { onTab(Tab.PAIN) }
         TabItem(Icons.Filled.Hearing, "듣기", tab == Tab.LISTEN, access, Modifier.weight(1f)) { onTab(Tab.LISTEN) }
         if (onLook != null) TabItem(Icons.Filled.Visibility, "눈", false, access, Modifier.weight(0.8f), onClick = onLook)
+        if (onLips != null) TabItem(Icons.Filled.Face, "입모양", false, access, Modifier.weight(0.8f), onClick = onLips)
         TabItem(Icons.Filled.Settings, "설정", false, access, Modifier.weight(0.8f), onClick = onSettings)
     }
 }
@@ -724,6 +740,7 @@ private fun SettingsOverlay(vm: MainViewModel) {
             },
             managePhrases = { vm.open(Overlay.PHRASES_MANAGER) },
             startLook = { vm.open(Overlay.LOOK) },
+            startLips = { vm.open(Overlay.LIPS) },
             clearHistory = vm::clearHistory,
             close = vm::close,
             addQuick = { path, p -> vm.addQuick(p, path) },
@@ -859,6 +876,97 @@ private fun LookSession(vm: MainViewModel, rotation: Int) {
             recalibrate = controller::recalibrate,
             start = controller::start,
             setBoxes = { n -> vm.updateSettings { it.copy(lookBoxes = n) } },
+            askCamera = { ask.launch(Manifest.permission.CAMERA) },
+            close = vm::close,
+        ),
+    )
+}
+
+/**
+ * 입모양 (lips) mode, wired up: the front camera's mouth pictures go to the mouth view and its few-second replay
+ * reel (memory only); its mouth numbers go to the teach / read logic. Taught takes are saved with the rest of the
+ * data; a chosen guess becomes the message. The camera runs only while this screen is open and the app is in front.
+ */
+@Composable
+private fun LipsOverlay(vm: MainViewModel) {
+    val context = LocalContext.current
+    val owner = androidx.lifecycle.compose.LocalLifecycleOwner.current
+    val view = LocalView.current
+    val config = LocalConfiguration.current
+    val data by vm.data.collectAsState()
+    val s = data.settings
+    val message by vm.message.collectAsState()
+    val makeSource = LocalLipSource.current
+    val source = remember { makeSource(context) }
+    fun granted() = ContextCompat.checkSelfPermission(context, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED
+    var permitted by remember { mutableStateOf(!source.needsCameraPermission || granted()) }
+    var denied by remember { mutableStateOf(false) }
+    val ask = rememberLauncherForActivityResult(ActivityResultContracts.RequestPermission()) { ok ->
+        permitted = ok
+        denied = !ok
+    }
+    // Stopped in the background (the camera is let go), started again on return; restarted when the screen turns so
+    // the pictures stay upright.
+    val life by owner.lifecycle.currentStateAsState()
+    val active = life.isAtLeast(androidx.lifecycle.Lifecycle.State.STARTED)
+    val rotation = remember(config) { view.display?.rotation ?: 0 }
+    DisposableEffect(source, permitted, active, rotation) {
+        val on = permitted && active
+        if (on) source.start(owner, rotation)
+        onDispose { if (on) source.stop() }
+    }
+    val error by source.error.collectAsState()
+
+    val controller = remember { LipController(onTake = vm::addLipTake) }
+    LaunchedEffect(data.lipPhrases) { controller.phrases = data.lipPhrases }
+    val reel = remember { MouthReel<ImageBitmap>() }
+    val player = remember { MouthPlayer<ImageBitmap>() }
+    var live by remember { mutableStateOf<ImageBitmap?>(null) }
+    LaunchedEffect(source, controller) {
+        source.frames.collect { f ->
+            controller.onFrame(f.timeMs, f.features)
+            live = f.image
+            // Only pictures of his mouth go in the replay reel.
+            if (f.face && f.image != null) reel.add(f.timeMs, f.image)
+        }
+    }
+    LaunchedEffect(player.state) {
+        if (player.state == MouthPlayer.State.REPLAY) while (true) withFrameMillis { player.tick(it) }
+    }
+    val scope = rememberCoroutineScope()
+    val access = Access.of(s)
+    val wide = config.screenWidthDp > config.screenHeightDp
+    // The back gesture first returns a replay or held picture to live, then closes.
+    BackHandler(enabled = player.state != MouthPlayer.State.LIVE) { player.live() }
+
+    LipsScreen(
+        c = controller,
+        player = player,
+        live = live,
+        message = message.display,
+        mirror = s.lipMirror,
+        candidates = remember(data.settings.quickPhrases, data.categories) { vm.lipCandidates() },
+        camera = LookCamera(permitted, denied, error),
+        access = access,
+        small = access.forCaregiver(s),
+        wide = wide,
+        actions = LipsActions(
+            mode = { m -> controller.switchTo(m); player.live() },
+            replay = { player.replay(reel) },
+            freeze = { player.freeze(reel) },
+            live = player::live,
+            step = player::step,
+            speed = player::changeSpeed,
+            mirror = { v -> vm.updateSettings { it.copy(lipMirror = v) } },
+            teach = controller::teach,
+            record = controller::record,
+            stop = controller::stop,
+            deleteTake = { ko, i, t -> vm.deleteLipTake(ko, i, t) },
+            deletePhrase = vm::deleteLipPhrase,
+            checkAccuracy = { scope.launch { controller.checkAccuracy() } },
+            listen = controller::listen,
+            choose = { p -> vm.chooseLipPhrase(p); controller.listen() },
+            undo = vm::undo,
             askCamera = { ask.launch(Manifest.permission.CAMERA) },
             close = vm::close,
         ),

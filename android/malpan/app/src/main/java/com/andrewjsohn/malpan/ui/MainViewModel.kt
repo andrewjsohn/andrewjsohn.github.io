@@ -11,7 +11,10 @@ import com.andrewjsohn.malpan.data.MachineTranslator
 import com.andrewjsohn.malpan.data.MessageTranslator
 import com.andrewjsohn.malpan.data.MlKitHandwriting
 import com.andrewjsohn.malpan.data.MlKitTranslator
+import com.andrewjsohn.malpan.data.LipPhrase
+import com.andrewjsohn.malpan.data.LipTake
 import com.andrewjsohn.malpan.data.Pain
+import com.andrewjsohn.malpan.lips.LipCodec
 import com.andrewjsohn.malpan.data.Phrase
 import com.andrewjsohn.malpan.data.Predictor
 import com.andrewjsohn.malpan.data.QuickTree
@@ -41,7 +44,7 @@ import java.util.Locale
  * frequent phrases in big boxes (reached from [HOME], not a tab of its own).
  */
 enum class Tab { HOME, LETTERS, DRAW, PHRASES, PAIN, LISTEN, QUICK }
-enum class Overlay { NONE, EDIT, SHOW, SETTINGS, PHRASES_MANAGER, LOOK }
+enum class Overlay { NONE, EDIT, SHOW, SETTINGS, PHRASES_MANAGER, LOOK, LIPS }
 
 /** The helper's buttons in look mode: ✓ (a switch, volume up, or the on-screen button) and back (volume down). */
 enum class LookSignal { CONFIRM, BACK }
@@ -731,6 +734,48 @@ class MainViewModel(
         knownEnglish = p.en.takeIf { it.isNotBlank() }?.let { p.ko.trim() to it }
         change { Message(p.ko) }
         if (settings.phraseSpeaksNow) speak()
+    }
+
+    // ---------------------------------------------------------------- 입모양 (lips): taught phrases
+
+    /**
+     * A guess from the lip reader was chosen: it becomes the message like any ready-made phrase (undo brings the old
+     * one back; spoken right away only if [Settings.phraseSpeaksNow]).
+     */
+    fun chooseLipPhrase(p: LipPhrase) = choosePhrase(Phrase(p.ko, p.en))
+
+    /** Saves one take of him mouthing [ko] (the phrase is added if new). Keeps the newest [LipCodec.MAX_TAKES]. */
+    fun addLipTake(ko: String, en: String, take: LipTake) {
+        val k = ko.trim()
+        if (k.isEmpty()) return
+        updateData { d ->
+            val i = d.lipPhrases.indexOfFirst { it.ko == k }
+            val list = if (i < 0) d.lipPhrases + LipPhrase(k, en.trim(), listOf(take))
+            else d.lipPhrases.mapIndexed { j, p -> if (j == i) p.copy(en = p.en.ifBlank { en.trim() }, takes = (p.takes + take).takeLast(LipCodec.MAX_TAKES)) else p }
+            d.copy(lipPhrases = list)
+        }
+    }
+
+    /**
+     * Deletes take [index] of [ko]. With [expected] (the take the helper saw), nothing is deleted unless that take is
+     * still there, so a button left over from an older list can never remove a different take.
+     */
+    fun deleteLipTake(ko: String, index: Int, expected: LipTake? = null) = updateData { d ->
+        d.copy(
+            lipPhrases = d.lipPhrases.map { p ->
+                if (p.ko != ko || (expected != null && p.takes.getOrNull(index) != expected)) p
+                else p.copy(takes = p.takes.filterIndexed { j, _ -> j != index })
+            },
+        )
+    }
+
+    fun deleteLipPhrase(ko: String) = updateData { d -> d.copy(lipPhrases = d.lipPhrases.filter { it.ko != ko }) }
+
+    /** Phrases the helper can pick to teach: the frequent phrases and 내 문장, without repeats. */
+    fun lipCandidates(): List<Phrase> {
+        val d = _data.value
+        val saved = d.categories.firstOrNull { it.id == DefaultPhrases.SAVED }?.phrases.orEmpty()
+        return (QuickTree.leaves(d.settings.quickPhrases) + saved).distinctBy { it.ko.trim() }
     }
 
     /** Saves the message into 내 문장 (my phrases). The frequent phrases are curated separately, in Settings. */

@@ -164,6 +164,10 @@ data class Settings(
     val lookButton: Boolean = false,
     /** In look mode, say the box he is looking at when it holds a single choice. */
     val lookSpeak: Boolean = false,
+    /** Show a 입모양 (lips) button with the tabs, to open the mouth view and lip reading. */
+    val lipButton: Boolean = true,
+    /** Mouth view: shown as in a mirror (his right on the screen's right as he sees it). */
+    val lipMirror: Boolean = true,
     /** Group keyboard ([KeyboardKind.GROUPS]): how many big boxes the letters are split into. */
     val groupBoxes: Int = 6,
     /** Show the small English under the keys and phrases (Yes, space, head…). Off: Korean only. */
@@ -243,4 +247,20 @@ data class AppData(
     /** How often each word was used, to rank suggestions. */
     val wordCounts: Map<String, Int> = emptyMap(),
     val phrasesVersion: Int = DefaultPhrases.VERSION,
+    /**
+     * 입모양 (lips) mode: phrases the family taught by having him mouth them. Only numbers describing the mouth's
+     * movement are kept (never pictures). Empty at first; older files without it load unchanged.
+     */
+    val lipPhrases: List<LipPhrase> = emptyList(),
 )
+
+/** A phrase taught to the lip reader, and the takes of him mouthing it. */
+@Serializable
+data class LipPhrase(val ko: String, val en: String = "", val takes: List<LipTake> = emptyList())
+
+/**
+ * One take of him mouthing a phrase: [dim] mouth numbers per frame, [fps] frames a second, each number one byte
+ * (see `lips.LipCodec`), in base64. A few kilobytes at most.
+ */
+@Serializable
+data class LipTake(val dim: Int, val fps: Int, val data: String)

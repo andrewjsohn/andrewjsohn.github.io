@@ -18,6 +18,7 @@ and speech all run on the device once the language packs are downloaded.
 | **문장** (phrases) | patient | Huge **네 / 아니요** (yes / no) keys, a yellow **도와주세요! (Help!)** key that sounds an alarm and says "Please help me!" in English and Korean, and topics: needs, symptoms, feelings, questions, family, my phrases, recent. Five phrases a page with no scrolling. A tapped phrase is spoken in English straight away, using English written by hand (not machine-translated). |
 | **아픔·불편** (pain & discomfort) | patient | Three steps: where (a body-shaped board, or one of his tubes and lines) → how much (0–10, coloured, with a read-back to check) → what kind: pain (stabbing, burning…) or, on the **불편해요 ▶** page, discomfort (uncomfortable, itchy, numb, stiff, tight, swollen, cold, hot); for a line, pulling, stinging, wet…. Builds "오른쪽 어깨가 가려워요. 불편한 정도는 10점 중 3점이에요." / "My RIGHT shoulder itches. My discomfort is 3 out of 10." or "오른쪽 목 주사줄(중심정맥관) 자리가 아파요. 통증은 10점 중 6점이에요. 움직이면 아파요. 확인해 주세요." Until a word is chosen it says "아프거나 불편해요" / "hurts or is uncomfortable". See [The pain board](#the-pain-board). |
 | **듣기** (listen) | staff | Staff tap the microphone and speak English (or type); he reads it in big Korean. 18 common staff questions ("Are you in pain?", "Squeeze my hand") have hand-written Korean and are read out in Korean. Can also listen to Korean, to show family speech as big text. Big 네 / 아니요 / 모르겠어요 / 다시 말해 주세요 keys let him answer right there. |
+| **입모양** (lips) | helper | His mouth, large and live from the front camera, with slow replay of the last 6 seconds, so you can read his lips; and an experimental reader that picks among phrases you taught it by recording him mouthing them. See [입모양 · Lips](#입모양--lips-camera-the-입모양-button-with-the-tabs). |
 
 **The message panel** (always at the top) shows the Korean as he writes it, with the syllable still being built
 underlined in blue and the English under it. Its buttons:
@@ -248,6 +249,43 @@ and speak are on the board too.
 - Everything runs on the phone (MediaPipe face landmarks, Apache 2.0). Camera pictures are never saved or sent.
   This is a test: phone-camera gaze is much rougher than a dedicated eye tracker.
 
+## 입모양 · Lips (camera; the 입모양 button with the tabs)
+
+He has a tracheostomy: he can move his lips and mouth words, but makes no sound. **입모양** (mouth shape) helps you
+read what he mouths. The button sits with the tabs (down the side when sideways, along the bottom when upright); it
+can be hidden in Settings → 입모양. The screen has three parts, chosen along its top:
+
+- **보기 · Watch (the most reliable part).** The front camera finds his face and shows **only his mouth**, cropped,
+  steady and as large as the screen allows, so you can read his lips more easily than by leaning over the bed. **▶ 다시
+  보기 · Replay** plays the last 6 seconds again, slowly (¼×, ½× or 1×), over and over until you press **● 실시간 ·
+  Live**. **❚❚ 멈춤 · Pause** holds one picture; **◀ 한 장 / 한 장 ▶** step one picture at a time. **좌우 반전** shows
+  the picture as in a mirror (the default) or as others see him. If his face is not seen, the whole camera view is
+  shown with "얼굴이 보이게 태블릿을 맞춰 주세요", so you can aim the tablet.
+- **가르치기 · Teach (experimental).** Teach it a few phrases *he* wants to say. Press **+ 문장 고르기**, pick one of
+  the frequent phrases or 내 문장, or type a new one (Korean and English). Press **● 녹화 · Record** and have him mouth
+  it: the take starts when his mouth moves and ends by itself when his mouth has been still for about a second (or press
+  **■ 멈춤**). A bar shows how much his mouth is moving. A take that is too short is refused with a hint. Record each
+  phrase **2–3 times** (up to 5 are kept; tap a take, or 삭제 for a whole phrase, to delete it: it asks first, and a deleted take can't be brought back). **정확도 확인 · Check accuracy** tests each take
+  against all the others and says "n개 중 m개 맞음", so you know how far to trust it.
+- **읽기 · Read (experimental).** Once at least two phrases are taught, he mouths one; when his mouth stops, the three
+  closest taught phrases appear as big keys, each with **확실 / 아마 / 글쎄** (sure / maybe / not sure). It says 확실 only when the guess is well ahead of the
+  others and about as close as his own takes of that phrase are to each other, so never while each phrase has only one
+  take (then it suggests recording more). Choosing one
+  makes it the message, like choosing a frequent phrase (되돌리기 brings the old message back; it is spoken at once only
+  if phrases are spoken at once in Settings). **↻ 다시** tries again.
+
+**What it can and cannot do.** It does **not** read arbitrary Korean from his lips: no lip-reading model for Korean
+runs on a tablet, and video must not leave the ICU. Reading only ever chooses among the phrases taught to it, by
+comparing the movement of his mouth (MediaPipe's mouth shape scores and lip sizes, measured relative to his eyes) with
+the taught takes (dynamic time warping, nearest take). It works best with a few phrases that look clearly different
+on the lips, taught in the same position and light he will be in, and re-taught if he changes (swelling, a new tube
+tie, dentures). Treat a guess as a suggestion to check with him (네 / 아니요), never as his answer. The mouth view, for
+you to read, is the part to rely on.
+
+**Privacy.** Everything runs on the tablet. Pictures are kept in memory only, for the last 6 seconds, and are never
+saved or sent. For taught phrases only numbers describing the mouth's movement are saved (a few kilobytes a take);
+they are included in the backup. The camera is released when the screen is closed or the app goes to the background.
+
 ## Made for weak fingers (Settings → 누르기 / 스캔)
 
 - **The whole keyboard is the target.** There are no dead gaps: a touch between keys goes to the nearest one.
@@ -298,7 +336,7 @@ This app does not replace a medical interpreter for consent, diagnosis or other 
 ## Backup (Settings → 백업)
 
 **백업 · Back up** saves everything to one file: the frequent phrases as you have edited them, his saved lines,
-내 문장, history and settings. Keep it somewhere safe, such as Google Drive or Downloads. **복원 · Restore** reads such
+내 문장, the phrases taught to 입모양, history and settings. Keep it somewhere safe, such as Google Drive or Downloads. **복원 · Restore** reads such
 a file back. It first shows how many phrases and lines the file holds and asks before replacing anything. A file that
 isn't a Malpan backup is refused and nothing changes.
 
