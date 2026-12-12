@@ -34,6 +34,7 @@ import com.andrewjsohn.giveawayauditor.net.DrandException
 import com.andrewjsohn.giveawayauditor.net.FetchResult
 import com.andrewjsohn.giveawayauditor.net.PostId
 import com.andrewjsohn.giveawayauditor.net.XApi
+import com.andrewjsohn.giveawayauditor.net.XApiException
 import com.andrewjsohn.giveawayauditor.net.XAuth
 import com.andrewjsohn.giveawayauditor.net.XOAuth
 import kotlinx.coroutines.CancellationException
@@ -238,43 +239,93 @@ class GiveawayViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private suspend fun fetchOne(c: Criterion) {
+    /**
+     * Checks X only for entries newer than what's already collected and adds them to the existing lists
+     * (never replaces them). Rules with no X data yet get a full fetch.
+     */
+    fun updateAll() {
+        if (!canEdit()) return
+        run("Checking X for new entries…") {
+            ensurePost(reload = true)
+            val added = mutableListOf<String>()
+            for (c in settings.required()) {
+                val hasApi = project.sources[c]?.entries.orEmpty().any { it.origin == SourceEntry.ORIGIN_API }
+                val n = fetchOne(c, incremental = hasApi)
+                added += "${c.label.lowercase()} +$n"
+            }
+            status("Update done: ${added.joinToString(", ")}. Check the Entrants tab.")
+        }
+    }
+
+    /** @return how many entries the source gained. */
+    private suspend fun fetchOne(c: Criterion, incremental: Boolean = false): Int {
         val post = ensurePost()
         val x = api()
-        val (method, r: FetchResult) = when (c) {
-            Criterion.LIKE -> "X API GET /2/tweets/${post.postId}/liking_users" to x.likingUsers(post.postId)
-            Criterion.RETWEET -> "X API GET /2/tweets/${post.postId}/retweeted_by" to x.retweetedBy(post.postId)
-            Criterion.FOLLOW -> "X API GET /2/users/${post.authorId}/followers" to x.followers(post.authorId)
-            Criterion.COMMENT -> "X API ${if (settings.fullArchiveSearch) "GET /2/tweets/search/all" else "GET /2/tweets/search/recent"} conversation_id:${post.postId}" to
-                x.replies(post, settings.fullArchiveSearch)
-        }
+        val old = project.sources[c]
+        val oldEntries = old?.entries.orEmpty()
         val fetchedAt = now()
-        var complete = r.complete
-        val notes = mutableListOf<String>().apply { if (r.note.isNotEmpty()) add(r.note) }
-        val expected = when (c) { Criterion.LIKE -> post.likeCount; Criterion.RETWEET -> post.retweetCount; else -> null }
-        if (expected != null && r.entries.size < expected) {
-            notes += "X returned ${r.entries.size} of $expected"
-            if (r.entries.size >= 90) { complete = false; notes += "X caps this list at 100" }
-        }
-        if (c == Criterion.COMMENT && !settings.fullArchiveSearch) {
-            val created = post.createdAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
-            if (created != null && fetchedAt - created > 7 * 86_400_000L) {
-                complete = false
-                notes += "post is older than 7 days, so replies before ${Instant.ofEpochMilli(fetchedAt - 7 * 86_400_000L)} were not visible"
+        val created = post.createdAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+        val windowStart = fetchedAt - 7 * 86_400_000L
+        // Recent search no longer reaches the post's first replies: a fresh fetch would silently drop them.
+        val searchMissesStart = c == Criterion.COMMENT && !settings.fullArchiveSearch && created != null && created < windowStart
+        val known = if (incremental) oldEntries.mapNotNull { it.userId }.toSet() else null
+        val searchPath = if (settings.fullArchiveSearch) "GET /2/tweets/search/all" else "GET /2/tweets/search/recent"
+        var commentHow = ""
+        val (method, r: FetchResult) = when (c) {
+            Criterion.LIKE -> "X API GET /2/tweets/${post.postId}/liking_users" to x.likingUsers(post.postId, known)
+            Criterion.RETWEET -> "X API GET /2/tweets/${post.postId}/retweeted_by" to x.retweetedBy(post.postId, known)
+            Criterion.FOLLOW -> "X API GET /2/users/${post.authorId}/followers" to x.followers(post.authorId, known)
+            Criterion.COMMENT -> {
+                val newest = if (incremental) oldEntries.filter { it.origin == SourceEntry.ORIGIN_API }
+                    .mapNotNull { it.evidenceId?.toBigIntegerOrNull() }.maxOrNull()?.toString() else null
+                val res = if (newest == null) x.replies(post, settings.fullArchiveSearch) else try {
+                    commentHow = " since_id:$newest"
+                    x.replies(post, settings.fullArchiveSearch, sinceId = newest)
+                } catch (e: XApiException) {
+                    if (e.httpCode != 400) throw e
+                    // X refused since_id (e.g. older than the search window): ask from the window start instead.
+                    val from = maxOf(created ?: 0L, windowStart + 120_000L)
+                    commentHow = " start_time:${Instant.ofEpochMilli(from)}"
+                    x.replies(post, settings.fullArchiveSearch, startTime = Instant.ofEpochMilli(from).toString())
+                }
+                "X API $searchPath conversation_id:${post.postId}$commentHow" to res
             }
         }
-        // Replace the earlier API result but keep host imports and per-entrant finds.
-        val old = project.sources[c]
-        val kept = old?.entries.orEmpty().filter { it.origin != SourceEntry.ORIGIN_API }
-        val merged = mergeEntries(r.entries, kept)
+        // Incremental updates, and comment fetches that can't see the start any more, add to what's there.
+        val keepAll = incremental || (searchMissesStart && oldEntries.any { it.origin == SourceEntry.ORIGIN_API })
+        val kept = if (keepAll) oldEntries else oldEntries.filter { it.origin != SourceEntry.ORIGIN_API }
+        val merged = mergeEntries(kept, r.entries)
+        var complete = r.complete && (!keepAll || old?.complete != false)
+        val notes = mutableListOf<String>()
+        if (keepAll && old != null) notes += old.note.split("; ").filter {
+            it.isNotEmpty() && !it.startsWith("X returned ") && !it.startsWith("post is older") && !it.startsWith("earlier replies kept")
+        }
+        if (r.note.isNotEmpty() && r.note !in notes) notes += r.note
+        val apiCount = merged.filter { it.origin == SourceEntry.ORIGIN_API }.map { it.userId ?: it.username }.distinct().size
+        val expected = when (c) { Criterion.LIKE -> post.likeCount; Criterion.RETWEET -> post.retweetCount; else -> null }
+        if (expected != null && apiCount < expected) {
+            complete = false
+            notes += "X returned $apiCount of $expected (X leaves out deleted, suspended and protected accounts)"
+        }
+        if (searchMissesStart) {
+            if (keepAll) notes += "earlier replies kept from the previous fetch (recent search no longer reaches the start of the post)"
+            else {
+                complete = false
+                notes += "post is older than 7 days, so replies before ${Instant.ofEpochMilli(windowStart)} were not visible"
+            }
+        }
         val extraTags = old?.method.orEmpty().split(" + ").filter { it.isNotEmpty() && !it.startsWith("X API GET /2/tweets/") && !it.startsWith("X API GET /2/users/${post.authorId}") }
-        val src = SourceList(c, (listOf(method) + extraTags).distinct().joinToString(" + "), fetchedAt, merged, complete, notes.joinToString("; "),
+        val baseMethod = if (c == Criterion.COMMENT) "X API $searchPath conversation_id:${post.postId}" else method
+        val src = SourceList(c, (listOf(baseMethod) + extraTags).distinct().joinToString(" + "), fetchedAt, merged, complete, notes.joinToString("; "),
             Sha256.hex(Canonical.sourceCsv(merged)))
-        setProject(log(project.copy(sources = project.sources + (c to src)), "SOURCE_FETCHED", mapOf(
-            "criterion" to c.name, "method" to method, "api_count" to "${r.entries.size}", "kept_non_api" to "${kept.size}",
+        val gained = (merged.size - (if (keepAll) oldEntries.size else kept.size)).coerceAtLeast(0)
+        setProject(log(project.copy(sources = project.sources + (c to src)), if (incremental) "SOURCE_UPDATED" else "SOURCE_FETCHED", mapOf(
+            "criterion" to c.name, "method" to method + if (incremental) " (only entries newer than those already collected)" else "",
+            "api_count" to "${r.entries.size}", (if (keepAll) "kept_previous" else "kept_non_api") to "${kept.size}",
             "pages" to "${r.pages}", "complete" to "$complete", "note" to src.note, "sha256" to src.sha256,
         )))
-        status("${c.label}: ${merged.size} accounts.")
+        status("${c.label}: ${merged.size} entries${if (incremental) " ($gained new)" else ""}.")
+        return if (incremental) gained else r.entries.size
     }
 
     private fun mergeEntries(a: List<SourceEntry>, b: List<SourceEntry>): List<SourceEntry> {
@@ -538,4 +589,4 @@ class GiveawayViewModel(app: Application) : AndroidViewModel(app) {
     }
 }
 
-object BuildConfigVersion { const val NAME = "1.0.0" }
+object BuildConfigVersion { const val NAME = "1.1.0" }

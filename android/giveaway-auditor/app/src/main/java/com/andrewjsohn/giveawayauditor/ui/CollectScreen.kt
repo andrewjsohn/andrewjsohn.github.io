@@ -24,6 +24,7 @@ import com.andrewjsohn.giveawayauditor.GiveawayViewModel
 import com.andrewjsohn.giveawayauditor.Platform
 import com.andrewjsohn.giveawayauditor.UiState
 import com.andrewjsohn.giveawayauditor.core.Criterion
+import com.andrewjsohn.giveawayauditor.core.SourceEntry
 import com.andrewjsohn.giveawayauditor.net.PostId
 import java.time.Instant
 import java.time.ZoneOffset
@@ -61,16 +62,30 @@ fun CollectScreen(vm: GiveawayViewModel, state: UiState, platform: Platform) {
                 } else {
                     Hint("Not loaded yet.")
                 }
+                val hasData = state.project.sources.values.any { s -> s.entries.any { it.origin == SourceEntry.ORIGIN_API } }
                 FlowRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                     OutlinedButton(onClick = vm::loadPost, enabled = !state.busy && !locked) { Text(if (post == null) "Load post" else "Reload counts") }
-                    Button(onClick = vm::fetchAll, enabled = !state.busy && !locked) { Text("Fetch all from X") }
+                    if (hasData) {
+                        Button(onClick = vm::updateAll, enabled = !state.busy && !locked) { Text("Update: new entries only") }
+                        OutlinedButton(onClick = vm::fetchAll, enabled = !state.busy && !locked) { Text("Re-fetch everything") }
+                    } else {
+                        Button(onClick = vm::fetchAll, enabled = !state.busy && !locked) { Text("Fetch all from X") }
+                    }
                 }
+                if (hasData) Hint("Update asks X only for likes, reposts, follows and replies newer than what you already have and adds them " +
+                    "to your lists, so you pay only for the new ones (plus a small overlap). Re-fetch everything downloads and bills every list again.")
                 val hours = post?.createdAt?.let { runCatching { (System.currentTimeMillis() - Instant.parse(it).toEpochMilli()) / 3_600_000 }.getOrNull() }
+                val haveComments = state.project.sources[Criterion.COMMENT]?.entries.orEmpty().any { it.origin == SourceEntry.ORIGIN_API }
                 if (hours != null && hours >= 6 * 24 && !state.settings.fullArchiveSearch) {
                     Text(
-                        if (hours >= 7 * 24) "This post is over 7 days old. Recent search can't see its replies any more: turn on full-archive search in Settings, or import the commenters."
-                        else "Recent search only covers 7 days. Fetch the comments before ${post.createdAt?.let { TIME.format(Instant.parse(it).plusSeconds(7 * 86400)) }}.",
-                        color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall,
+                        when {
+                            hours >= 7 * 24 && haveComments -> "This post is over 7 days old, so X's search no longer reaches its first replies. " +
+                                "The replies you already collected are kept; Update adds new ones."
+                            hours >= 7 * 24 -> "This post is over 7 days old. Recent search can't see its first replies any more: turn on full-archive search in Settings, or import the commenters."
+                            else -> "Recent search only covers 7 days. Fetch the comments before ${post.createdAt?.let { TIME.format(Instant.parse(it).plusSeconds(7 * 86400)) }}."
+                        },
+                        color = if (hours >= 7 * 24 && haveComments) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                        style = MaterialTheme.typography.bodySmall,
                     )
                 }
             }
@@ -85,8 +100,8 @@ fun CollectScreen(vm: GiveawayViewModel, state: UiState, platform: Platform) {
                         Hint("${src.method}\n${TIME.format(Instant.ofEpochMilli(src.fetchedAtMs))}${if (!src.complete) " — INCOMPLETE" else ""}${if (src.note.isNotEmpty()) "\n${src.note}" else ""}")
                     }
                     Hint(when (c) {
-                        Criterion.LIKE -> "X shows apps at most 100 likers per post. If there are more likes, confirm the rest by hand: in the X app open the post → Likes, then tap the Like chip next to each person on the Entrants tab. Or import a list."
-                        Criterion.RETWEET -> "X lists only the 100 most recent reposters. Use \"Check each entrant\" below to look through each remaining entrant's own posts for the repost."
+                        Criterion.LIKE -> "X leaves out likes from deleted, suspended and protected accounts. To count someone X didn't list, check the post's Likes in the X app, then tap the Like chip next to them on the Entrants tab. Or import a list."
+                        Criterion.RETWEET -> "X leaves out some reposters (deleted, suspended or protected accounts, and sometimes more). Use \"Check each entrant\" below to look through the posts of entrants who are missing only a repost."
                         Criterion.FOLLOW -> "Reads the host's full follower list (1,000 per request, about 15,000 per 15 minutes)."
                         Criterion.COMMENT -> "Replies found by search (${if (state.settings.fullArchiveSearch) "full archive" else "last 7 days"}). Counts: ${state.settings.commentScope.label.lowercase()}."
                     })

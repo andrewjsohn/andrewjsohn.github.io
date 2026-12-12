@@ -138,4 +138,40 @@ class XApiTest {
         val early = DrandClient { _, _, _, _ -> HttpResponse(425, emptyMap(), "") }
         try { early.round("https://r", "c", 5); fail() } catch (e: DrandException) { assertTrue(e.tooEarly) }
     }
+
+    @Test
+    fun incrementalUsersStopAtFirstAllKnownPage() = runTest {
+        // Newest first: page 1 has two new likers and one known, page 2 is all known, page 3 must not be requested.
+        val http = FakeHttp { url ->
+            when {
+                !url.contains("pagination_token") -> ok("""{"data":[{"id":"9","username":"new9"},{"id":"8","username":"new8"},{"id":"1","username":"a"}],"meta":{"next_token":"P2"}}""")
+                url.contains("pagination_token=P2") -> ok("""{"data":[{"id":"2","username":"b"},{"id":"3","username":"c"}],"meta":{"next_token":"P3"}}""")
+                else -> ok("""{"data":[{"id":"4","username":"d"}],"meta":{}}""")
+            }
+        }
+        val r = XApi("https://api.x.com", FakeAuth(), http, sleep = {}).likingUsers("5", known = setOf("1", "2", "3", "4"))
+        assertEquals(listOf("new9", "new8"), r.entries.map { it.username })
+        assertTrue(r.complete)
+        assertEquals(2, http.urls.size)
+        assertTrue(http.urls[0].contains("max_results=${XApi.INCREMENTAL_PAGE}&"))
+    }
+
+    @Test
+    fun fullFetchStillUsesLargePages() = runTest {
+        val http = FakeHttp { ok("""{"data":[{"id":"1","username":"a"}],"meta":{}}""") }
+        XApi("https://api.x.com", FakeAuth(), http, sleep = {}).followers("42")
+        assertTrue(http.urls[0].contains("max_results=1000&"))
+    }
+
+    @Test
+    fun repliesSinceIdAsksOnlyForNewer() = runTest {
+        val http = FakeHttp { ok("""{"data":[{"id":"700","author_id":"7","created_at":"2026-12-12T20:00:00.000Z",
+            "referenced_tweets":[{"type":"replied_to","id":"2129336305997762783"}]}],
+            "includes":{"users":[{"id":"7","username":"late"}]},"meta":{}}""") }
+        val r = XApi("https://api.x.com", FakeAuth(), http, sleep = {}).replies(post, fullArchive = false, sinceId = "650")
+        assertEquals(listOf("late"), r.entries.map { it.username })
+        assertTrue(http.urls[0].contains("/2/tweets/search/recent?"))
+        assertTrue(http.urls[0].contains("&since_id=650"))
+        assertFalse(http.urls[0].contains("start_time"))
+    }
 }

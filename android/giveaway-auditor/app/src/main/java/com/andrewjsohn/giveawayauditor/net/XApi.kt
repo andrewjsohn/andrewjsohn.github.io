@@ -78,22 +78,37 @@ class XApi(
     /** The signed-in account's username. */
     suspend fun me(): String = get("${base()}/2/users/me")["data"]?.jsonObject?.str("username") ?: ""
 
-    suspend fun likingUsers(postId: String) =
-        pagedUsers("${base()}/2/tweets/$postId/liking_users?max_results=100&user.fields=username", "pagination_token", "Likes")
+    /**
+     * @param known for an incremental update: account ids already collected. X lists newest first, so paging
+     * stops after the first page made up only of known accounts, and small pages keep the overlap (which X
+     * bills per account) low.
+     */
+    suspend fun likingUsers(postId: String, known: Set<String>? = null) =
+        pagedUsers("${base()}/2/tweets/$postId/liking_users?max_results=${pageSize(100, known)}&user.fields=username", "pagination_token", "Likes", known)
 
-    suspend fun retweetedBy(postId: String) =
-        pagedUsers("${base()}/2/tweets/$postId/retweeted_by?max_results=100&user.fields=username", "pagination_token", "Reposts")
+    suspend fun retweetedBy(postId: String, known: Set<String>? = null) =
+        pagedUsers("${base()}/2/tweets/$postId/retweeted_by?max_results=${pageSize(100, known)}&user.fields=username", "pagination_token", "Reposts", known)
 
-    suspend fun followers(userId: String) =
-        pagedUsers("${base()}/2/users/$userId/followers?max_results=1000&user.fields=username", "pagination_token", "Followers")
+    suspend fun followers(userId: String, known: Set<String>? = null) =
+        pagedUsers("${base()}/2/users/$userId/followers?max_results=${pageSize(1000, known)}&user.fields=username", "pagination_token", "Followers", known)
 
-    /** All replies in the post's conversation (recent search: last 7 days; full archive if enabled). */
-    suspend fun replies(post: PostInfo, fullArchive: Boolean): FetchResult {
+    private fun pageSize(full: Int, known: Set<String>?) = if (known == null) full else INCREMENTAL_PAGE
+
+    /**
+     * Replies in the post's conversation (recent search: last 7 days; full archive if enabled).
+     * @param sinceId for an incremental update: only replies newer than this reply id (X bills per post returned).
+     * @param startTime used instead of [sinceId] when X refuses it: only replies from this time on.
+     */
+    suspend fun replies(post: PostInfo, fullArchive: Boolean, sinceId: String? = null, startTime: String? = null): FetchResult {
         val path = if (fullArchive) "/2/tweets/search/all" else "/2/tweets/search/recent"
         var url = "${base()}$path?query=${urlEncode("conversation_id:${post.postId}")}&max_results=100" +
             "&tweet.fields=author_id,created_at,conversation_id,in_reply_to_user_id,referenced_tweets" +
             "&expansions=author_id&user.fields=username"
-        if (fullArchive && post.createdAt != null) url += "&start_time=${urlEncode(post.createdAt)}"
+        when {
+            sinceId != null -> url += "&since_id=${urlEncode(sinceId)}"
+            startTime != null -> url += "&start_time=${urlEncode(startTime)}"
+            fullArchive && post.createdAt != null -> url += "&start_time=${urlEncode(post.createdAt)}"
+        }
         val out = mutableListOf<SourceEntry>()
         var token: String? = null
         var pages = 0
@@ -125,7 +140,7 @@ class XApi(
 
     /**
      * Looks through one account's own posts since the giveaway post for a repost of it.
-     * Used because retweeted_by only lists the 100 most recent reposters.
+     * Used because retweeted_by can leave reposters out.
      */
     suspend fun hasReposted(userId: String, post: PostInfo): RepostCheck {
         var url = "${base()}/2/users/$userId/tweets?max_results=100&exclude=replies&tweet.fields=referenced_tweets"
@@ -150,22 +165,28 @@ class XApi(
         return if (token == null) RepostCheck.NotFound else RepostCheck.Unknown("more than $pages pages of posts")
     }
 
-    private suspend fun pagedUsers(url: String, tokenParam: String, label: String): FetchResult {
+    private suspend fun pagedUsers(url: String, tokenParam: String, label: String, known: Set<String>? = null): FetchResult {
         val out = LinkedHashMap<String, SourceEntry>()
         var token: String? = null
         var pages = 0
+        var reachedKnown = false
         do {
             val o = get(if (token == null) url else "$url&$tokenParam=${urlEncode(token)}")
             pages++
-            for (u in o["data"]?.jsonArray.orEmpty().map { it.jsonObject }) {
+            val page = o["data"]?.jsonArray.orEmpty().map { it.jsonObject }
+            var fresh = 0
+            for (u in page) {
                 val id = u.str("id") ?: continue
                 val name = u.str("username") ?: continue
-                out[id] = SourceEntry(name, id)
+                if (known == null || id !in known) { out[id] = SourceEntry(name, id); fresh++ }
             }
             token = o["meta"]?.jsonObject?.str("next_token")
-            progress("$label: ${out.size} accounts (page $pages)")
-        } while (token != null && pages < MAX_PAGES)
-        return FetchResult(out.values.toList(), token == null, pages, if (token == null) "" else "stopped after $pages pages")
+            progress("$label: ${out.size} ${if (known == null) "accounts" else "new accounts"} (page $pages)")
+            // Incremental: a page with nothing new means we've reached what was already collected.
+            if (known != null && page.isNotEmpty() && fresh == 0) reachedKnown = true
+        } while (token != null && !reachedKnown && pages < MAX_PAGES)
+        val done = token == null || reachedKnown
+        return FetchResult(out.values.toList(), done, pages, if (done) "" else "stopped after $pages pages")
     }
 
     private fun base() = baseUrl.trim().trimEnd('/')
@@ -207,6 +228,9 @@ class XApi(
 
     companion object {
         const val MAX_PAGES = 5_000
+
+        /** Page size for incremental updates: a page of already-known accounts costs at most this many user reads. */
+        const val INCREMENTAL_PAGE = 20
 
         fun errorText(o: JsonObject?): String {
             if (o == null) return ""

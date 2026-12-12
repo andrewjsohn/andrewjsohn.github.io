@@ -24,9 +24,11 @@ from that list with public, verifiable randomness. It writes an audit bundle tha
 1. **Collect**: tap *Fetch* on each rule.
    - Comments: X's recent search only reaches back 7 days. Fetch them before the post turns 7 days old,
      or turn on *full-archive search* in Settings.
-   - Likes: X returns at most 100 likers per post.
-   - Reposts: X returns only the 100 most recent reposters. Use *Check reposts per entrant* to look
-     through each candidate's own timeline.
+   - Likes and reposts: X leaves out deleted, suspended and protected accounts. Use *Check reposts per
+     entrant* to look through the posts of candidates who are missing only a repost.
+   - Later checks: tap **Update: new entries only**. It asks X only for entries newer than the ones you
+     already have and adds them to your lists, so you pay only for the new ones. Replies collected
+     before the 7-day limit are kept.
    - For anything X can't list, use *Import* (paste usernames) or tap a rule chip on an entrant in
      **Entrants** to confirm it by hand. These are marked as host-supplied in the audit bundle.
 2. **Entrants**: review the list and exclude anyone who shouldn't count. Each exclusion is logged
