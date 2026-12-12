@@ -197,10 +197,33 @@ class DrawPageTest {
             assertTrue("$t at $b, pad $pad", b.left > pad.right)
             assertTrue("$t at $b, pad $pad", pad.top - b.bottom >= 14f * rule.density.density)
         }
+        // By default touching the message does nothing at all: no tap, no long press.
         val msg = rule.onNodeWithTag("draw-message").fetchSemanticsNode().config
         assertFalse(msg.contains(SemanticsActions.OnClick))
+        assertFalse(msg.contains(SemanticsActions.OnLongClick))
+        // With the setting on, a long press opens the editor (a plain tap still does not).
+        vm.updateSettings { it.copy(tapMessageToEdit = true) }
+        rule.mainClock.advanceTimeBy(300)
+        assertFalse(rule.onNodeWithTag("draw-message").fetchSemanticsNode().config.contains(SemanticsActions.OnClick))
         rule.onNodeWithTag("draw-message").performSemanticsAction(SemanticsActions.OnLongClick)
         rule.mainClock.advanceTimeBy(300)
+        assertEquals(com.andrewjsohn.malpan.ui.Overlay.EDIT, vm.overlay.value)
+    }
+
+    /** The message panel (every other page): touching the message opens the editor only with the setting on. */
+    @Test fun tappingTheMessageEditsOnlyWhenTurnedOn() {
+        assertFalse(Settings().tapMessageToEdit)
+        vm.updateSettings { it.copy(drawFullScreen = false) }
+        start()
+        vm.setTab(Tab.LETTERS)
+        rule.mainClock.advanceTimeBy(300)
+        assertFalse(rule.onNodeWithTag("message").fetchSemanticsNode().config.contains(SemanticsActions.OnClick))
+        rule.onNodeWithTag("message").performTouchInput { down(center); up() }
+        rule.mainClock.advanceTimeBy(600)
+        assertEquals(com.andrewjsohn.malpan.ui.Overlay.NONE, vm.overlay.value)
+        vm.updateSettings { it.copy(tapMessageToEdit = true) }
+        rule.mainClock.advanceTimeBy(300)
+        click("message")
         assertEquals(com.andrewjsohn.malpan.ui.Overlay.EDIT, vm.overlay.value)
     }
 

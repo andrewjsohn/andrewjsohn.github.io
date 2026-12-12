@@ -133,6 +133,11 @@ data class Settings(
     val drawFullScreen: Boolean = true,
     /** 쓰기 page: a big 말하기 (speak) key beside the guesses. Off: speaking is done from another page or 보여주기. */
     val drawSpeak: Boolean = false,
+    /**
+     * Tapping the message (the panel's text, or a long press on the 쓰기 page's strip) opens the editor. Off by default:
+     * a stray touch on the message would open the edit screen; the 고치기 button still does.
+     */
+    val tapMessageToEdit: Boolean = false,
     val orientation: ScreenOrientation = ScreenOrientation.PORTRAIT,
     val keyPreview: KeyPreview = KeyPreview.OFF,
     /** Say the key under the finger (in Korean) as the finger moves onto it, before anything is chosen. */

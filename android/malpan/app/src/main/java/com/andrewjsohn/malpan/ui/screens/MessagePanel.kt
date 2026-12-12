@@ -82,7 +82,7 @@ class PanelActions(
 /**
  * The message, always on screen: the Korean being written (the syllable still being composed is underlined in blue),
  * the English staff will hear under it, and buttons to undo, edit, clear, save, show full screen and speak.
- * Tapping the message opens the editor.
+ * Tapping the message opens the editor, if [tapToEdit] (a setting, off by default).
  */
 @Composable
 fun MessagePanel(
@@ -98,6 +98,8 @@ fun MessagePanel(
     side: Boolean = false,
     /** Sideways only: drawn in place of the English and the buttons, under the message (one more group box). */
     slot: (@Composable (Modifier) -> Unit)? = null,
+    /** Tapping the message opens the editor. */
+    tapToEdit: Boolean = true,
 ) {
     val slotted = side && slot != null
     val p = LocalPalette.current
@@ -128,7 +130,7 @@ fun MessagePanel(
                 .then(if (side) Modifier.weight(1f).padding(bottom = if (slotted) 3.dp else 0.dp) else Modifier.heightIn(min = (86 * scale * big).dp, max = (150 * scale * big).dp))
                 .onSizeChanged { boxPx = it.height }
                 .clip(RoundedCornerShape(14.dp))
-                .accessibleClick(access, label = "고치기 · Edit") { actions.edit() }
+                .then(if (tapToEdit) Modifier.accessibleClick(access, label = "고치기 · Edit") { actions.edit() } else Modifier)
                 .testTag("message")
                 .verticalScroll(scroll)
                 .padding(vertical = 4.dp),

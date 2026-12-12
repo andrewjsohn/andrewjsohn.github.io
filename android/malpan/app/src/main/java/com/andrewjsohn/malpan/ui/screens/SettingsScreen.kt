@@ -296,6 +296,7 @@ fun SettingsScreen(
                 Toggle("영어 작은 글씨 · Small English under keys and phrases", s.showEnglish) { v -> set { it.copy(showEnglish = v) } }
                 Toggle("어두운 화면 · Dark screen", s.dark) { v -> set { it.copy(dark = v) } }
                 Toggle("화면 켜 두기 · Keep screen on", s.keepScreenOn) { v -> set { it.copy(keepScreenOn = v) } }
+                Toggle("글을 누르면 고치기 화면 · Touching the message opens the editor", s.tapMessageToEdit) { v -> set { it.copy(tapMessageToEdit = v) } }
             }
 
             Section("소리 · Sound") {

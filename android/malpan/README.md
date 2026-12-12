@@ -22,7 +22,7 @@ and speech all run on the device once the language packs are downloaded.
 **The message panel** (always at the top) shows the Korean as he writes it, with the syllable still being built
 underlined in blue and the English under it. Its buttons:
 되돌리기 (undo, every step), 고치기 (edit), 새로 (clear), 저장 (save to My phrases), 보여주기 (full screen, can be
-turned upside down for someone across the bed) and **말하기** (speak). Tapping the message opens the **edit screen**:
+turned upside down for someone across the bed) and **말하기** (speak). **고치기** opens the **edit screen** (tapping the message itself does too, if *글을 누르면 고치기 화면* is turned on in Settings → 화면; it is off by default, so a stray touch on the message does nothing):
 every word is a big button. Tap one, then delete it, move it earlier or later, or retype it. A helper can also edit
 freely with the phone's own keyboard, with undo and redo. **여기에 쓰기** (write here) puts the cursor after the chosen
 word, so the next letters he types go in the middle of the message; **끝으로 가기** (go to end) returns to the end.
@@ -90,7 +90,7 @@ guesses: **한 획 지우기** (undo the last stroke), **다시 쓰기** (clear 
 
 So he has as much room as possible to write, the page takes the whole screen: the tabs and the message panel are
 hidden there. A slim strip along the top keeps the message in sight (one line; when it is long, its start gives way to
-"…" so the end being written stays visible; press and hold it to edit), with a small **설정** (and **눈** when the Look
+"…" so the end being written stays visible; with *글을 누르면 고치기 화면* on, press and hold it to edit), with a small **설정** (and **눈** when the Look
 button is on) and **◀ 처음** at its right end, to leave the page (the tabs and the panel come back at once). The
 buttons sit above the guesses, not the pad, and there is a clear gap under the strip, so a stroke started a little too
 high doesn't leave the page. Sideways the pad is about two-thirds of the width and keeps a margin from the left edge

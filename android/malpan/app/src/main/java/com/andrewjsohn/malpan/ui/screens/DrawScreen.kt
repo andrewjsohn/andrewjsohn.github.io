@@ -321,7 +321,8 @@ fun DrawScreen(
 /** What the slim strip above the roomy 쓰기 page can do. */
 class DrawStripActions(
     val home: () -> Unit = {},
-    val edit: () -> Unit = {},
+    /** Opens the editor on a long press on the message; null: the message does nothing when touched. */
+    val edit: (() -> Unit)? = {},
     val settings: () -> Unit = {},
     /** Starts Look mode (the 눈 button); null when that button is turned off in settings. */
     val look: (() -> Unit)? = null,
@@ -359,8 +360,13 @@ fun DrawStrip(
                 .weight(1f)
                 .fillMaxHeight()
                 .clip(RoundedCornerShape(12.dp))
-                .pointerInput(Unit) { detectTapGestures(onLongPress = { actions.edit() }) }
-                .semantics { onLongClick("고치기 · Edit") { actions.edit(); true } }
+                .then(
+                    actions.edit?.let { edit ->
+                        Modifier
+                            .pointerInput(Unit) { detectTapGestures(onLongPress = { edit() }) }
+                            .semantics { onLongClick("고치기 · Edit") { edit(); true } }
+                    } ?: Modifier,
+                )
                 .testTag("draw-message")
                 .padding(horizontal = 8.dp),
             verticalArrangement = Arrangement.Center,

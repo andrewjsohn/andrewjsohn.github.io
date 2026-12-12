@@ -262,6 +262,7 @@ private fun MainScreen(vm: MainViewModel) {
         access = access,
         side = side,
         slot = panelSlot,
+        tapToEdit = s.tapMessageToEdit,
     )
     if (s.speakPointed) PointedSpeech(previewState, vm::speakPointed)
     // The tab's content is moved, not rebuilt, when the phone turns: half-written handwriting, text typed on the
@@ -291,7 +292,7 @@ private fun MainScreen(vm: MainViewModel) {
                 val strip: @Composable () -> Unit = {
                     DrawStrip(
                         message, translation, access,
-                        DrawStripActions(home = vm::goHome, edit = { vm.open(Overlay.EDIT) }, settings = { vm.open(Overlay.SETTINGS) }, look = onLook),
+                        DrawStripActions(home = vm::goHome, edit = if (s.tapMessageToEdit) ({ vm.open(Overlay.EDIT) }) else null, settings = { vm.open(Overlay.SETTINGS) }, look = onLook),
                     )
                 }
                 val insets = if (wide) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))
