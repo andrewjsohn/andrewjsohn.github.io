@@ -1,0 +1,362 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Giveaway draw verifier · andrewjsohn.com</title>
+  <meta name="description" content="Check a Giveaway Auditor draw yourself: re-hash the entry list, fetch the public drand round, and recompute the winners in your browser.">
+  <meta name="color-scheme" content="dark light">
+  <link rel="canonical" href="https://andrewjsohn.com/giveaway-verify/">
+  <style>
+    :root { --bg: #0f0e15; --card: #1a1824; --text: #f1eef8; --dim: #a9a4ba; --ok: #39d98a; --bad: #ff5d6c; --accent: #a996ff; }
+    @media (prefers-color-scheme: light) { :root { --bg: #f6f5fb; --card: #fff; --text: #17151f; --dim: #5d596b; --ok: #0e8a4f; --bad: #c62536; --accent: #5b3be6; } }
+    * { box-sizing: border-box; }
+    body { margin: 0; background: var(--bg); color: var(--text); font: 15px/1.55 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; }
+    main { max-width: 760px; margin: 0 auto; padding: 32px 18px 64px; }
+    h1 { font-size: 24px; margin: 0 0 4px; }
+    p.lead { color: var(--dim); margin: 0 0 20px; }
+    .card { background: var(--card); border-radius: 14px; padding: 18px; margin: 14px 0; box-shadow: 0 1px 3px rgba(0,0,0,.15); }
+    .drop { border: 2px dashed var(--dim); border-radius: 12px; padding: 26px; text-align: center; cursor: pointer; }
+    .drop.over { border-color: var(--accent); }
+    button { background: var(--accent); color: #fff; border: 0; border-radius: 10px; padding: 10px 16px; font: inherit; font-weight: 600; cursor: pointer; }
+    label { color: var(--dim); font-size: 13px; }
+    input[type=text] { width: 100%; padding: 9px; border-radius: 8px; border: 1px solid var(--dim); background: transparent; color: var(--text); font: 13px ui-monospace, monospace; }
+    .row { margin: 6px 0; display: flex; gap: 10px; align-items: baseline; }
+    .tag { font: 700 12px ui-monospace, monospace; min-width: 44px; }
+    .pass { color: var(--ok); } .fail { color: var(--bad); } .warn { color: #e0a100; } .skip, .note { color: var(--dim); }
+    code, .mono { font: 12.5px ui-monospace, SFMono-Regular, Menlo, monospace; word-break: break-all; }
+    h2 { font-size: 16px; margin: 18px 0 6px; }
+    .result { font-size: 20px; font-weight: 700; margin-top: 16px; }
+    ol { padding-left: 20px; }
+  </style>
+</head>
+<body>
+<main>
+  <h1>Giveaway draw verifier</h1>
+  <p class="lead">Check a draw made with the Giveaway Auditor Android app. Everything runs in your browser. The only network request is to the public drand randomness beacon.</p>
+
+  <div class="card">
+    <div id="drop" class="drop" tabindex="0">
+      <strong>Drop the audit ZIP here</strong> (or <em>audit.json</em> + <em>eligible_entries.txt</em>)<br>
+      <span class="note">or click to choose files</span>
+      <input id="files" type="file" multiple accept=".zip,.json,.txt,.csv" hidden>
+    </div>
+    <p class="note" style="margin-bottom:0">Offline? Untick to skip downloading the drand round (the beacon values in the bundle are still checked for internal consistency).</p>
+    <label><input id="online" type="checkbox" checked> Download the drand round from public relays</label>
+  </div>
+
+  <div id="out" class="card" hidden></div>
+
+  <div class="card">
+    <h2 style="margin-top:0">What gets checked</h2>
+    <ol>
+      <li><b>Eligibility:</b> who qualified is rebuilt from the source lists in the bundle (likers, reposters, followers, replies, imports, hand confirmations) with the rules that were locked, and must equal the locked list.</li>
+      <li><b>Entry list:</b> the SHA-256 of <code>eligible_entries.txt</code> equals the fingerprint that was locked (and that the host should have posted on X <em>before</em> the draw).</li>
+      <li><b>Timing:</b> the drand round was chosen when the list was locked and is produced <em>after</em> the lock; the recorded commitment post's id (which encodes its time) predates the round.</li>
+      <li><b>Randomness:</b> the round's randomness is SHA-256 of its signature and matches what the public drand network published.</li>
+      <li><b>Winners:</b> recomputed with the same steps as drand's official <a href="https://github.com/drand/dchoose" style="color:var(--accent)">dchoose</a> tool: <code>state = SHA-256(hex(SHA-256(list)) ‖ randomness)</code>, then per pick <code>state = SHA-256(state)</code>, index = state as a little-endian number mod entries left.</li>
+      <li><b>Audit log:</b> every event's hash covers the previous one, so edits or deletions show; a lock discarded after its round, or a restart of an already-drawn giveaway, fails.</li>
+    </ol>
+    <p class="note">Also open the host's commitment post on X and confirm it shows the same SHA-256 and round number. The bundle also contains <code>verify.py</code>, which runs the same checks offline with Python. To check drand's BLS signature as well, use drand's own client with the chain hash and round.</p>
+  </div>
+</main>
+<script>
+(() => {
+  const $ = (id) => document.getElementById(id);
+  const enc = new TextEncoder();
+  const RELAYS = ['https://api.drand.sh', 'https://api2.drand.sh', 'https://api3.drand.sh', 'https://drand.cloudflare.com'];
+  const GENESIS = '0'.repeat(64);
+
+  const hex = (buf) => [...new Uint8Array(buf)].map((b) => b.toString(16).padStart(2, '0')).join('');
+  const unhex = (h) => new Uint8Array(h.match(/../g).map((x) => parseInt(x, 16)));
+  const sha = async (bytes) => new Uint8Array(await crypto.subtle.digest('SHA-256', bytes));
+  const cat = (...arrs) => { const out = new Uint8Array(arrs.reduce((n, a) => n + a.length, 0)); let o = 0; for (const a of arrs) { out.set(a, o); o += a.length; } return out; };
+  const leBig = (b) => { let x = 0n; for (let i = b.length - 1; i >= 0; i--) x = x * 256n + BigInt(b[i]); return x; };
+  const esc = (s) => String(s).replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
+
+  // Minimal ZIP reader (stored or deflated entries) using the central directory.
+  async function unzip(buf) {
+    const dv = new DataView(buf); const u8 = new Uint8Array(buf);
+    let eocd = -1;
+    for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+    if (eocd < 0) throw new Error('Not a ZIP file');
+    const count = dv.getUint16(eocd + 10, true); let p = dv.getUint32(eocd + 16, true);
+    const files = {};
+    for (let n = 0; n < count; n++) {
+      if (dv.getUint32(p, true) !== 0x02014b50) throw new Error('Bad ZIP directory');
+      const method = dv.getUint16(p + 10, true), csize = dv.getUint32(p + 20, true);
+      const nlen = dv.getUint16(p + 28, true), xlen = dv.getUint16(p + 30, true), clen = dv.getUint16(p + 32, true);
+      const local = dv.getUint32(p + 42, true);
+      const name = new TextDecoder().decode(u8.subarray(p + 46, p + 46 + nlen));
+      const start = local + 30 + dv.getUint16(local + 26, true) + dv.getUint16(local + 28, true);
+      const data = u8.subarray(start, start + csize);
+      files[name] = method === 0 ? data.slice() : new Uint8Array(await new Response(new Blob([data]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+      p += 46 + nlen + xlen + clen;
+    }
+    return files;
+  }
+
+  async function draw(lines, randomnessHex, picks, winners) {
+    const sorted = [...lines].sort(); // JS default sort = dchoose
+    let chosen;
+    if (picks >= sorted.length) chosen = sorted.map((l, i) => [0, sorted.length - i, l]);
+    else {
+      const listHash = hex(await sha(enc.encode(sorted.join('\n'))));
+      let state = await sha(cat(enc.encode(listHash), unhex(randomnessHex)));
+      const pool = [...sorted]; chosen = [];
+      for (let k = 0; k < picks; k++) {
+        state = await sha(state);
+        const n = pool.length; const idx = Number(leBig(state) % BigInt(n));
+        chosen.push([idx, n, pool.splice(idx, 1)[0]]);
+      }
+    }
+    return chosen.map(([index, poolSize, line], k) => {
+      const c = line.lastIndexOf(',');
+      return { rank: k + 1, isAlternate: k >= winners, index, poolSize, username: line.slice(0, c), userId: line.slice(c + 1) || null };
+    });
+  }
+
+  async function eventHash(e) {
+    let body = `${e.prevHash}\n${e.seq}\n${e.atMs}\n${e.type}\n`;
+    // Kotlin's toSortedMap() orders keys by UTF-16 code units, like JS's default sort.
+    for (const k of Object.keys(e.details).sort()) body += `${k}=${e.details[k].replace(/\\/g, '\\\\').replace(/\n/g, '\\n')}\n`;
+    return hex(await sha(enc.encode(body)));
+  }
+
+  async function fetchJson(path) {
+    for (const r of RELAYS) {
+      try { const res = await fetch(`${r}${path}`); if (res.ok) return [r, await res.json()]; } catch (_) { /* next relay */ }
+    }
+    return [null, null];
+  }
+
+  const iso = (ms) => new Date(ms).toISOString().replace('T', ' ').replace(/\.\d+Z$/, ' UTC');
+  const CRITERIA = [['LIKE', 'requireLike'], ['RETWEET', 'requireRetweet'], ['FOLLOW', 'requireFollow'], ['COMMENT', 'requireComment']];
+
+  // Same strings as verify.py's parse_instant: 2026-12-12T23:59:59(.fff)Z. Returns ns since epoch as a BigInt.
+  function parseInstant(str) {
+    const m = /^(\d{4})-(\d\d)-(\d\d)T(\d\d):(\d\d):(\d\d)(\.\d{1,9})?Z$/.exec((str || '').trim());
+    if (!m) return null;
+    const [y, mo, d, h, mi, se] = m.slice(1, 7).map(Number);
+    const ms = Date.UTC(y, mo - 1, d, h, mi, se);
+    const t = new Date(ms);
+    if (t.getUTCFullYear() !== y || t.getUTCMonth() !== mo - 1 || t.getUTCDate() !== d || h > 23 || mi > 59 || se > 59) return null;
+    return BigInt(ms / 1000) * 1000000000n + BigInt((m[7] || '.').slice(1).padEnd(9, '0'));
+  }
+
+  function readCsv(bytes) {
+    const rows = new TextDecoder().decode(bytes).split('\n');
+    const head = rows[0].split(',');
+    return rows.slice(1).filter(Boolean).map((r) => { const v = r.split(','); const o = {}; head.forEach((k, i) => { if (i < v.length) o[k] = v[i]; }); return o; });
+  }
+
+  function replyCounts(row, settings, postId, cutoffNs) {
+    const target = row.in_reply_to_id || null;
+    if (settings.commentScope === 'DIRECT_REPLY' && postId && target && target !== postId) return false;
+    const when = row.evidence_time || null;
+    if (cutoffNs !== null && when !== null) { const t = parseInstant(when); if (t === null || t > cutoffNs) return false; }
+    return true;
+  }
+
+  // Mirror of verify.py rebuild_eligibility (and Eligibility.compute in the app).
+  function rebuildEligibility(audit, lock, sources) {
+    const s = lock.settings || {};
+    const required = CRITERIA.filter(([, f]) => s[f] !== false).map(([c]) => c);
+    const marks = audit.manualMarks || [];
+    const missing = required.filter((c) => !(c in sources) && !marks.some((m) => m.criterion === c));
+    const post = audit.post || {};
+    const postId = lock.postId;
+    const cutoff = (s.replyCutoffUtc || '').trim() ? parseInstant(s.replyCutoffUtc) : null;
+    const byKey = new Map(), nameToKey = new Map();
+    for (const withId of [true, false]) {
+      for (const c of required) {
+        for (const r of sources[c] || []) {
+          const uid = r.user_id || null;
+          if ((uid !== null) !== withId) continue;
+          if (c === 'COMMENT' && !replyCounts(r, s, postId, cutoff)) continue;
+          const name = r.username.toLowerCase();
+          let k;
+          if (uid !== null) { k = 'id:' + uid; if (!nameToKey.has(name)) nameToKey.set(name, k); }
+          else { if (!nameToKey.has(name)) nameToKey.set(name, 'u:' + name); k = nameToKey.get(name); }
+          if (!byKey.has(k)) byKey.set(k, { username: r.username, userId: uid, met: new Set(), api: new Set() });
+          const acc = byKey.get(k);
+          acc.met.add(c);
+          if ((r.origin || 'api') !== 'import') acc.api.add(c);
+        }
+      }
+    }
+    for (const m of marks) {
+      if (!required.includes(m.criterion)) continue;
+      const k = nameToKey.get(m.username.toLowerCase());
+      if (k !== undefined && byKey.has(k)) byKey.get(k).met.add(m.criterion);
+    }
+    const excluded = new Set((audit.exclusions || []).map((e) => e.username.toLowerCase()));
+    const hostId = post.authorId ?? null, hostName = (post.authorUsername || '').toLowerCase() || null;
+    const eligible = new Set(); let hostSupplied = 0;
+    for (const [k, a] of byKey) {
+      const isHost = s.excludeHost !== false && ((hostId !== null && a.userId === hostId) || a.username.toLowerCase() === hostName);
+      if (isHost || excluded.has(a.username.toLowerCase()) || required.some((c) => !a.met.has(c))) continue;
+      eligible.add(k);
+      if ([...a.met].some((c) => !a.api.has(c))) hostSupplied++;
+    }
+    return { eligible: missing.length ? new Set() : eligible, hostSupplied, missing };
+  }
+
+  async function verify(files) {
+    const out = $('out'); out.hidden = false; out.innerHTML = '';
+    let fails = 0, warns = 0;
+    const line = (cls, tag, html) => { const d = document.createElement('div'); d.className = 'row'; d.innerHTML = `<span class="tag ${cls}">${tag}</span><span>${html}</span>`; out.appendChild(d); };
+    const check = (ok, html) => { if (!ok) fails++; line(ok ? 'pass' : 'fail', ok ? 'PASS' : 'FAIL', html); return ok; };
+    const warn = (html) => { warns++; line('warn', 'WARN', html); };
+    const note = (html) => line('note', 'NOTE', html);
+    const h2 = (t) => { const e = document.createElement('h2'); e.textContent = t; out.appendChild(e); };
+
+    const get = (name) => files[name] || files[Object.keys(files).find((k) => k.endsWith('/' + name))];
+    if (!get('audit.json') || !get('eligible_entries.txt')) { out.innerHTML = '<span class="fail">Need the whole audit ZIP (or at least audit.json and eligible_entries.txt).</span>'; return; }
+    const audit = JSON.parse(new TextDecoder().decode(get('audit.json')));
+    const raw = get('eligible_entries.txt');
+    const { lock, draw: result } = audit;
+    const log = audit.log || [];
+    if (!lock) { out.innerHTML = '<span class="fail">This bundle has no locked entry list.</span>'; return; }
+    const post = audit.post || {};
+    note(`Post: <a style="color:var(--accent)" href="https://x.com/${esc(post.authorUsername || 'i')}/status/${esc(lock.postId)}">x.com/${esc(post.authorUsername || '?')}/status/${esc(lock.postId)}</a>`);
+
+    h2('1. Entry list');
+    const text = new TextDecoder().decode(raw);
+    const lines = text.split('\n');
+    const entries = text.trim().split('\n').filter(Boolean);
+    check(hex(await sha(raw)) === lock.listSha256, `SHA-256 of eligible_entries.txt = <code>${esc(lock.listSha256)}</code>`);
+    check(JSON.stringify(entries) === JSON.stringify(lock.entries.map((e) => `${e.username},${e.userId || ''}`)), `file matches the locked list in audit.json (${entries.length} entries)`);
+    const keys = entries.map((l) => l.slice(0, l.lastIndexOf(',')).toLowerCase());
+    check(JSON.stringify([...lines].sort()) === JSON.stringify(lines) && new Set(keys).size === keys.length, 'lines sorted (dchoose order), no duplicate accounts');
+
+    h2('2. Who was eligible (rebuilt from the source lists with the locked rules)');
+    const sources = {};
+    for (const s of audit.sources || []) {
+      const f = get(s.file);
+      if (!f) { check(false, `${esc(s.file)} is missing from the bundle`); continue; }
+      check(hex(await sha(f)) === s.sha256, `${esc(s.file)} matches its recorded SHA-256 (${s.count} rows; ${esc(s.method)}${s.complete ? '' : '; INCOMPLETE: ' + esc(s.note)})`);
+      sources[s.criterion] = readCsv(f);
+    }
+    if ((audit.manualMarks || []).length) {
+      const f = get('sources/manual_marks.csv');
+      check(!!f && hex(await sha(f)) === audit.manualMarksSha256, `sources/manual_marks.csv present and matches its SHA-256 (${audit.manualMarks.length} hand confirmations)`);
+    }
+    if (!lock.settings) check(false, 'the lock has no rule settings (bundle from an older app version?)');
+    else {
+      const { eligible, hostSupplied, missing } = rebuildEligibility(audit, lock, sources);
+      if (missing.length) check(false, `no data at all for required rule(s): ${esc(missing.join(', '))}`);
+      const locked = new Set(lock.entries.map((e) => e.userId ? 'id:' + e.userId : 'u:' + e.username.toLowerCase()));
+      const extra = [...locked].filter((k) => !eligible.has(k)), absent = [...eligible].filter((k) => !locked.has(k));
+      check(!extra.length && !absent.length, `rebuilt eligible list equals the locked list (${eligible.size})` +
+        (extra.length || absent.length ? `: ${extra.length} locked but not eligible, ${absent.length} eligible but not locked` : ''));
+      note('rules: ' + esc(lock.rules || ''));
+      if (hostSupplied) warn(`${hostSupplied} of ${eligible.size} eligible entrants qualify partly on host-supplied data (imported lists or hand confirmations), not X data`);
+    }
+
+    h2('3. Commitment and timing');
+    const ct = lock.commitmentText || '';
+    check(ct.includes(lock.listSha256) && ct.includes(`round ${lock.round}`) && ct.includes(`dchoose -c ${lock.picks} `)
+      && ct.includes('Log: ' + String(lock.logHeadAtLock || '').slice(0, 16)) && ct.includes(`${lock.winners} winner`),
+      'commitment text states the list SHA-256, round, number of picks/winners and log head');
+    const locks = log.filter((e) => e.type === 'LIST_LOCKED');
+    const last = locks[locks.length - 1];
+    check(!!last && last.prevHash === lock.logHeadAtLock && last.details.list_sha256 === lock.listSha256
+      && last.details.drand_round === String(lock.round) && last.details.picks === String(lock.picks),
+      `LIST_LOCKED log event matches the lock and follows log head ${esc(String(lock.logHeadAtLock || '').slice(0, 16))}`);
+    check(lock.drandGenesis + (lock.round - 1) * lock.drandPeriod === lock.roundTimeSec, `round ${lock.round} is produced at ${iso(lock.roundTimeSec * 1000)}`);
+    check(lock.roundTimeSec * 1000 > lock.lockedAtMs, `lock (${iso(lock.lockedAtMs)}, host's phone clock) is before the round`);
+    const c = audit.commitment;
+    if (c) {
+      const posted = Number((BigInt(c.postId) >> 22n) + 1288834974657n);
+      note(`commitment post: <a style="color:var(--accent)" href="${esc(c.url)}">${esc(c.url)}</a>. Open it and confirm it shows the same SHA-256 and round number.`);
+      check(posted === c.postedAtMs, `post id ${esc(c.postId)} encodes the recorded time ${iso(posted)}`);
+      check(posted < lock.roundTimeSec * 1000, `commitment post was made BEFORE the round (${iso(posted)} &lt; ${iso(lock.roundTimeSec * 1000)})`);
+    } else warn(`no commitment post recorded: ask the host for the X post with this SHA-256, and check it predates ${iso(lock.roundTimeSec * 1000)}`);
+
+    if (!result) note('No draw yet: the list fingerprint above is what to compare with the host\'s commitment post.');
+    else {
+      h2(`4. Randomness (drand round ${lock.round})`);
+      check(result.round === lock.round, 'draw used the pre-announced round');
+      check(hex(await sha(unhex(result.signature))) === result.randomness.toLowerCase(), 'randomness = SHA-256(signature)');
+      if ($('online').checked) {
+        const [r1, info] = await fetchJson(`/${lock.drandChainHash}/info`);
+        if (check(!!info, info ? `downloaded chain info from ${esc(r1)}` : 'could not download the chain info from any drand relay')) {
+          check(info.genesis_time === lock.drandGenesis && info.period === lock.drandPeriod && String(info.public_key || '').toLowerCase() === String(lock.drandPublicKey || '').toLowerCase()
+            && info.hash === lock.drandChainHash, 'chain genesis, period and public key match the lock');
+        }
+        const [r2, b] = await fetchJson(`/${lock.drandChainHash}/public/${lock.round}`);
+        if (check(!!b, b ? `downloaded round ${lock.round} from ${esc(r2)}` : 'could not download the round from any drand relay')) {
+          check(b.randomness.toLowerCase() === result.randomness.toLowerCase(), `public randomness matches: <code>${esc(b.randomness)}</code>`);
+          check(b.signature.toLowerCase() === result.signature.toLowerCase(), 'public signature matches the bundle');
+        }
+      } else warn('drand not contacted (offline): the randomness is not confirmed as drand\'s');
+
+      h2('5. Winners');
+      const picks = await draw(entries, result.randomness, lock.picks, lock.winners);
+      picks.forEach((p, i) => {
+        const q = result.picks[i] || {};
+        const same = ['rank', 'index', 'poolSize', 'username', 'isAlternate'].every((k) => p[k] === q[k]) && (p.userId || null) === (q.userId || null);
+        check(same, `${p.isAlternate ? 'Alternate' : 'Winner'} #${p.rank}: <b>@${esc(p.username)}</b> (entry ${p.index} of ${p.poolSize})`);
+      });
+      check(picks.length === result.picks.length, `same number of picks (${picks.length})`);
+      const draws = log.filter((e) => e.type === 'DRAW');
+      check(draws.length === 1 && draws[0].details.randomness === result.randomness
+        && draws[0].details.picks === picks.map((p) => `${p.rank}:${p.username}`).join(' '), 'exactly one DRAW in the log, matching these picks');
+      note(`Cross-check with drand's own tool: <span class="mono">npx dchoose -f eligible_entries.txt -c ${lock.picks} -r ${esc(result.randomness)}</span>`);
+    }
+
+    h2('6. Audit log and earlier attempts');
+    let prev = GENESIS, ok = true, at = 0;
+    for (const [i, e] of log.entries()) {
+      if (e.seq !== i + 1 || e.prevHash !== prev || e.hash !== await eventHash(e)) { ok = false; at = i + 1; break; }
+      prev = e.hash;
+    }
+    check(ok, ok ? `${log.length} events, each linked to the one before` : `chain broken at event ${at} of ${log.length}`);
+    for (const e of log) {
+      const d = e.details;
+      if (e.type === 'LOCK_DISCARDED') {
+        const late = e.atMs >= Number(d.round_time_sec || 0) * 1000;
+        check(!late, `a lock (list ${esc((d.list_sha256 || '').slice(0, 16))}…, round ${esc(d.drand_round)}) was discarded at ${iso(e.atMs)}` +
+          (late ? ' AFTER its round was public (a possible re-roll)' : `, before its round; reason: ${esc(d.reason || '')}`));
+      }
+      if (e.type === 'NEW_GIVEAWAY' && d.previous_post_id === lock.postId) {
+        if (d.previous_drawn === 'true' || d.previous_round_public === 'true')
+          check(false, `an earlier giveaway for THIS post was drawn or reached its round, then restarted (winners then: ${esc(d.previous_winners || 'not drawn')})`);
+        else if (d.previous_list_sha256) warn(`an earlier giveaway for this post was locked (list ${esc(d.previous_list_sha256.slice(0, 16))}…) and restarted before its round`);
+      }
+    }
+    for (const h of audit.deviceHistory || []) {
+      if (h.postId === lock.postId && (h.drawn || h.roundPublicAtEnd) &&
+          !log.some((e) => e.type === 'NEW_GIVEAWAY' && e.details.previous_log_head === h.logHead))
+        check(false, `this device has an earlier drawn giveaway for the same post (log head ${esc(h.logHead.slice(0, 16))}…)`);
+    }
+    if (locks.length > 1) note(`the list was locked ${locks.length} times: ` + locks.map((e) => `<code>${esc(e.details.list_sha256)}</code> round ${esc(e.details.drand_round)}`).join('; '));
+    note('Check the host\'s X timeline has no other commitment posts for this giveaway.');
+
+    const r = document.createElement('div'); r.className = 'result ' + (fails ? 'fail' : warns ? 'warn' : 'pass');
+    r.textContent = fails ? `${fails} check(s) failed` : warns ? `Passed, with ${warns} warning(s) to review` : 'All checks passed';
+    out.appendChild(r);
+  }
+
+  async function load(fileList) {
+    const files = {};
+    for (const f of fileList) {
+      const buf = await f.arrayBuffer();
+      if (f.name.toLowerCase().endsWith('.zip')) Object.assign(files, await unzip(buf));
+      else files[f.name] = new Uint8Array(buf);
+    }
+    try { await verify(files); } catch (e) { $('out').hidden = false; $('out').innerHTML = `<span class="fail">Error: ${esc(e.message)}</span>`; }
+  }
+
+  const drop = $('drop');
+  drop.addEventListener('click', () => $('files').click());
+  drop.addEventListener('keydown', (e) => { if (e.key === 'Enter' || e.key === ' ') $('files').click(); });
+  $('files').addEventListener('change', (e) => load(e.target.files));
+  drop.addEventListener('dragover', (e) => { e.preventDefault(); drop.classList.add('over'); });
+  drop.addEventListener('dragleave', () => drop.classList.remove('over'));
+  drop.addEventListener('drop', (e) => { e.preventDefault(); drop.classList.remove('over'); load(e.dataTransfer.files); });
+})();
+</script>
+</body>
+</html>
