@@ -42,6 +42,7 @@ import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.geometry.Size
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.platform.LocalView
 import androidx.compose.ui.platform.testTag
@@ -122,9 +123,21 @@ data class Access(
     val scan: ScanMode = ScanMode.OFF,
     val scanMs: Int = 1500,
     val haptics: Boolean = true,
+    /** Refuse a press while two places touch the screen at once (see [Settings.multiTouchGuard]). */
+    val multiTouchGuard: Boolean = true,
 ) {
+    /**
+     * The same settings for the caregiver's small buttons (tabs, message panel buttons, the 쓰기 strip): with
+     * [Settings.smallButtonsInstant] on, no hold time, so they respond at once. The two-touch guard stays: a knuckle
+     * landing on one of them while a finger is on a key must not clear, speak or show the message.
+     */
+    fun forCaregiver(s: Settings): Access = if (s.smallButtonsInstant) copy(holdMs = 0) else this
+
     companion object {
-        fun of(s: Settings) = Access(s.selectOn, s.holdMs, s.repeatGuardMs, s.scan, s.scanMs, s.haptics)
+        fun of(s: Settings) = Access(s.selectOn, s.holdMs, s.repeatGuardMs, s.scan, s.scanMs, s.haptics, s.multiTouchGuard)
+
+        /** With [SelectOn.PRESS] and the two-touch guard, how long a touch waits before choosing, to see whether a second one follows. */
+        const val SETTLE_MS = 90
     }
 }
 
@@ -134,7 +147,12 @@ data class Access(
  * - The whole grid is one touch target: there are no dead gaps, and a touch between keys goes to the nearest one.
  * - With [SelectOn.RELEASE] the key under the finger lights up and is chosen when the finger lifts, so a finger that
  *   lands on the wrong key can slide to the right one first.
- * - With a hold time, a key is chosen only after the finger rests on it that long (a ring fills up).
+ * - With a hold time (the shortest press that counts), a bar fills on the key under the finger: with
+ *   [SelectOn.RELEASE] the key is chosen on lift only if the finger has been on it that long (a brush is ignored); with
+ *   [SelectOn.PRESS] it is chosen once the bar is full.
+ * - With [Access.multiTouchGuard], nothing is chosen while two places touch the screen (a finger and a knuckle): a
+ *   second touch cancels the press, and a press begun while another touch is down is ignored. "Touches" then waits
+ *   [Access.SETTLE_MS] before choosing, so a second touch landing just after the first is caught too.
  * - Touches right after a choice are ignored ([Access.repeatGuardMs]), so a tremor doesn't type twice.
  * - Scanning: rows, then keys, light up in turn and any touch anywhere on the grid (or a switch press arriving on
  *   [signals]) picks the lit one. In step mode a swipe moves the light and a tap picks.
@@ -186,6 +204,7 @@ fun KeyGrid(
 
     // The big preview (if on): shared by every grid; this grid's own token, so it only ever hides its own key.
     val preview = LocalKeyPreview.current
+    val touchGuard = LocalTouchGuard.current
     val previewOwner = remember { Any() }
     // The key under the finger that has just been chosen: the preview stops showing it (and it isn't read out)
     // until the finger moves to another key, since what it would make has now been made.
@@ -334,41 +353,75 @@ fun KeyGrid(
 
                     var cur = hit(down.position)
                     chosen = null
+                    // Two places touching (here or anywhere on the screen): this press is never chosen.
+                    fun crowded(ev: PointerEvent) = access.multiTouchGuard &&
+                        (touchGuard?.crowded == true || ev.changes.count { it.pressed } > 1)
+                    var spoiled = crowded(currentEvent)
+                    fun spoil(at: Long) {
+                        spoiled = true
+                        pressed = null
+                        preview?.hide(previewOwner)
+                        touchGuard?.refused(at)
+                    }
                     pressed = cur
+                    if (spoiled) spoil(down.uptimeMillis)
                     try {
+                    // When the finger came onto the key it is on: by the clock (for waiting) and by the touch's own time
+                    // (for how long it was held when it lifts).
                     var enteredAt = SystemClock.uptimeMillis()
+                    var enteredAtEvent = down.uptimeMillis
+                    var lastAt = down.uptimeMillis
                     var fired = false
-                    if (access.holdMs == 0 && access.selectOn == SelectOn.PRESS && cur != null) {
+                    val press = access.selectOn == SelectOn.PRESS
+                    // With "touches": the hold time, or (with the two-touch guard) a moment to see whether a second
+                    // touch follows; nothing to wait for with "lifts".
+                    val waitMs = when {
+                        !press -> 0
+                        access.holdMs > 0 -> access.holdMs
+                        access.multiTouchGuard -> Access.SETTLE_MS
+                        else -> 0
+                    }
+                    if (press && waitMs == 0 && cur != null && !spoiled) {
                         fire(cur.first, cur.second); fired = true
                     }
                     while (true) {
-                        val waitDwell = access.holdMs > 0 && !fired && cur != null
-                        val ev = if (waitDwell) {
-                            val left = access.holdMs - (SystemClock.uptimeMillis() - enteredAt)
+                        val waiting = waitMs > 0 && !fired && cur != null && !spoiled
+                        val ev = if (waiting) {
+                            val left = waitMs - (SystemClock.uptimeMillis() - enteredAt)
                             if (left <= 0) null else withTimeoutOrNull(left) { awaitPointerEvent() }
                         } else awaitPointerEvent()
                         if (ev == null) {
-                            cur?.let { fire(it.first, it.second) }
+                            if (access.multiTouchGuard && touchGuard?.crowded == true) spoil(lastAt)
+                            else cur?.let { fire(it.first, it.second) }
                             fired = true
                             continue
                         }
                         val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
+                        lastAt = ch.uptimeMillis
+                        if (!spoiled && crowded(ev)) spoil(ch.uptimeMillis)
                         if (!ch.pressed) {
-                            if (!fired && access.holdMs == 0 && access.selectOn == SelectOn.RELEASE && cur != null) {
-                                fire(cur.first, cur.second)
+                            val c = cur
+                            if (!fired && !spoiled && c != null) {
+                                // "Lifts": chosen now if the finger was on this key long enough. "Touches" with the
+                                // two-touch guard, lifted before the settle time: chosen now (a quick tap still counts).
+                                val held = ch.uptimeMillis - enteredAtEvent
+                                if (!press && held >= access.holdMs) fire(c.first, c.second)
+                                else if (press && access.holdMs == 0) fire(c.first, c.second)
                             }
                             break
                         }
                         ch.consume()
+                        if (spoiled) continue
                         val h = hit(ch.position)
                         if (h != cur) {
                             cur = h
                             chosen = null
                             enteredAt = SystemClock.uptimeMillis()
+                            enteredAtEvent = ch.uptimeMillis
                             pressed = h
                             dwellToken++
                             // Sliding onto another key after a hold-choice lets the next key be chosen by holding too.
-                            if (access.holdMs > 0) fired = false
+                            if (press && access.holdMs > 0) fired = false
                         }
                     }
                     } finally {

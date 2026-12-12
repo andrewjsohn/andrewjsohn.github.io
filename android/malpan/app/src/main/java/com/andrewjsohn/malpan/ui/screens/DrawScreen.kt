@@ -40,6 +40,8 @@ import androidx.compose.ui.text.withStyle
 import com.andrewjsohn.malpan.hangul.Message
 import com.andrewjsohn.malpan.ui.TranslationUi
 import com.andrewjsohn.malpan.ui.components.accessibleClick
+import com.andrewjsohn.malpan.ui.components.LocalTouchGuard
+import androidx.compose.ui.input.pointer.PointerEvent
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.systemGestureExclusion
 import androidx.compose.material3.Button
@@ -118,6 +120,8 @@ fun DrawScreen(
     var padSize by remember { mutableStateOf(IntSize.Zero) }
     var version by remember { mutableIntStateOf(0) }
     val currentActions by rememberUpdatedState(actions)
+    val touchGuard = LocalTouchGuard.current
+    val guardOn = access.multiTouchGuard
 
     fun clearPad() { strokes.clear(); times.clear(); live = emptyList(); version++ }
 
@@ -210,24 +214,36 @@ fun DrawScreen(
                 .onSizeChanged { padSize = it }
                 .systemGestureExclusion()
                 .testTag("drawpad")
-                .pointerInput(Unit) {
+                .pointerInput(guardOn) {
+                    // Two places touching (a finger and a knuckle): the stroke in progress is dropped, and none is
+                    // started until every touch has lifted.
+                    fun crowded(ev: PointerEvent) = guardOn && (touchGuard?.crowded == true || ev.changes.count { it.pressed } > 1)
                     awaitEachGesture {
                         val down = awaitFirstDown()
                         down.consume()
+                        var spoiled = crowded(currentEvent)
                         val pts = mutableListOf(down.position)
                         val ts = mutableListOf(SystemClock.uptimeMillis())
-                        live = pts.toList()
-                        version++ // a new stroke postpones reading
+                        version++ // any touch on the pad postpones reading, even a refused one
+                        if (spoiled) touchGuard?.refused(down.uptimeMillis) else live = pts.toList()
                         while (true) {
                             val ev = awaitPointerEvent()
                             val ch = ev.changes.firstOrNull { it.id == down.id } ?: break
                             ch.consume()
+                            if (!spoiled && crowded(ev)) {
+                                spoiled = true
+                                live = emptyList()
+                                touchGuard?.refused(ch.uptimeMillis)
+                            }
                             if (!ch.pressed) break
+                            if (spoiled) continue
                             pts += ch.position
                             ts += SystemClock.uptimeMillis()
                             live = pts.toList()
                         }
                         live = emptyList()
+                        // (Reading what was already written waits until this touch has lifted.)
+                        if (spoiled) { version++; return@awaitEachGesture }
                         // A brush or a dot is almost always a slip (Hangul has no dot strokes): drop it.
                         val length = pts.zipWithNext { a, b -> (b - a).getDistance() }.sum()
                         if (length >= 8.dp.toPx()) {

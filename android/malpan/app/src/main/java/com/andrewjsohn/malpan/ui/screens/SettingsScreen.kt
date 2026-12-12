@@ -202,8 +202,8 @@ fun SettingsScreen(
                 Text(
                     "Try it: turns the screen sideways (the keys get most of the screen), uses the big-letter keyboard " +
                         "(or the groups, if chosen above), " +
-                        "shows the big copy above your finger, and chooses a key only when you lift (no hold time, no " +
-                        "scanning). Back to normal puts all of those back as they were.",
+                        "shows the big copy above your finger, and chooses a key only when you lift (no scanning, and no hold time over 0.2 s). " +
+                        "Back to normal puts all of those back as they were.",
                     color = p.textDim, fontSize = 14.sp,
                 )
                 Label("화면 방향 · Screen")
@@ -230,10 +230,16 @@ fun SettingsScreen(
                         color = p.danger, fontSize = 15.sp,
                     )
                 }
-                if (s.holdMs > 0) {
+                if (s.holdMs > Settings.HELPER_MAX_HOLD_MS) {
                     Text(
-                        "Hold time is on (Touch below): a key is chosen when your finger rests on it, not when you lift.",
+                        "The hold time (Touch below) is long for pointing: rest on each key until its bar fills before lifting. " +
+                            "Helper mode keeps 0.2 s or less.",
                         color = p.danger, fontSize = 15.sp,
+                    )
+                } else if (s.holdMs > 0) {
+                    Text(
+                        "Hold time ${s.holdMs / 1000f} s (Touch below): rest on the key a moment before you lift; a quick slide past is ignored.",
+                        color = p.textDim, fontSize = 15.sp,
                     )
                 }
                 if (s.scan != ScanMode.OFF) {
@@ -267,12 +273,31 @@ fun SettingsScreen(
                 Choice(listOf("뗄 때 · lifts (slide to fix)" to SelectOn.RELEASE, "닿을 때 · touches" to SelectOn.PRESS), s.selectOn) { v ->
                     set { it.copy(selectOn = v) }
                 }
-                Label("누르고 있어야 하는 시간 · Hold time before a key counts")
-                Choice(listOf("없음 off" to 0, "0.3초" to 300, "0.6초" to 600, "1초" to 1000, "1.5초" to 1500), s.holdMs) { v -> set { it.copy(holdMs = v) } }
+                Label("누르고 있어야 하는 시간 · Shortest press that counts")
+                Choice(
+                    listOf("없음 off" to 0, "0.1초" to 100, "0.2초" to 200, "0.3초" to 300, "0.6초" to 600, "1초" to 1000, "1.5초" to 1500),
+                    s.holdMs,
+                ) { v -> set { it.copy(holdMs = v) } }
+                Text(
+                    if (s.selectOn == SelectOn.PRESS) "A touch shorter than this is ignored; a key is chosen once the finger has rested on it this long (a bar fills)."
+                    else "A touch shorter than this is ignored: a bar fills on the key under the finger, and lifting chooses it only once the bar is full.",
+                    color = p.textDim, fontSize = 14.sp,
+                )
                 Label("떨림 방지: 다시 누름 무시 · Ignore repeat touches for")
                 Choice(listOf("없음" to 0, "0.2초" to 200, "0.35초" to 350, "0.6초" to 600, "1초" to 1000), s.repeatGuardMs) { v ->
                     set { it.copy(repeatGuardMs = v) }
                 }
+                Toggle("두 군데 동시에 닿으면 무시 · Ignore a press while two places touch the screen", s.multiTouchGuard) { v -> set { it.copy(multiTouchGuard = v) } }
+                Text(
+                    "E.g. a finger on a key and a knuckle resting elsewhere: nothing is chosen until both lift; then press again with one finger." +
+                        if (s.selectOn == SelectOn.PRESS) " With \"touches\", a key waits a moment (0.09 s) to see whether a second touch follows." else "",
+                    color = p.textDim, fontSize = 14.sp,
+                )
+                Toggle("작은 버튼은 바로 · Small buttons (tabs, message buttons) respond at once", s.smallButtonsInstant) { v -> set { it.copy(smallButtonsInstant = v) } }
+                Text(
+                    "The caregiver's buttons (the tabs, 되돌리기 고치기 새로 저장 보여주기 말하기, and 처음 설정 눈 on the 쓰기 page) ignore the hold time; the big keys always follow it. Two touches at once are refused on both.",
+                    color = p.textDim, fontSize = 14.sp,
+                )
                 Toggle("진동 · Vibrate on each key", s.haptics) { v -> set { it.copy(haptics = v) } }
             }
 

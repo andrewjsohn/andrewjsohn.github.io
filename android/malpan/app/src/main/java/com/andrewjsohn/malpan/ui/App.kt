@@ -96,6 +96,10 @@ import com.andrewjsohn.malpan.ui.components.Key
 import com.andrewjsohn.malpan.ui.components.KeyStyle
 import com.andrewjsohn.malpan.ui.components.LocalScanNav
 import com.andrewjsohn.malpan.ui.components.accessibleClick
+import com.andrewjsohn.malpan.ui.components.LocalTouchGuard
+import com.andrewjsohn.malpan.ui.components.TouchGuard
+import com.andrewjsohn.malpan.ui.components.TwoTouchesNotice
+import com.andrewjsohn.malpan.ui.components.observeTouches
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.collectAsState
@@ -183,8 +187,11 @@ fun MalpanApp(vm: MainViewModel) {
             // The back gesture never closes the app by accident: it only steps back inside it.
             if (overlay != Overlay.NONE) vm.close() else if (tab != Tab.HOME) vm.goHome()
         }
-        Box(Modifier.fillMaxSize().background(LocalPalette.current.bg)) {
-            MainScreen(vm)
+        // Every touch on the screen is counted here first, so a key can refuse a press while two places touch.
+        val touchGuard = remember { TouchGuard() }
+        Box(Modifier.fillMaxSize().background(LocalPalette.current.bg).observeTouches(touchGuard)) {
+            CompositionLocalProvider(LocalTouchGuard provides touchGuard) { MainScreen(vm) }
+            TwoTouchesNotice(touchGuard)
             if (overlay != Overlay.NONE) {
                 // Full-screen layers swallow every touch, so nothing reaches the keys underneath.
                 Box(Modifier.fillMaxSize().pointerInput(Unit) {
@@ -224,6 +231,8 @@ private fun MainScreen(vm: MainViewModel) {
     val canUndo by vm.canUndo.collectAsState()
     val tab by vm.tab.collectAsState()
     val access = Access.of(s)
+    // The caregiver's small buttons (tabs, the message panel's buttons, the 쓰기 strip): at once, by default.
+    val small = access.forCaregiver(s)
     val nav = if (s.scan == ScanMode.OFF) emptyList() else listOf(
         Key("nav:next", "화면 ▶", "next screen", style = KeyStyle.SELECTED, maxSp = 30) { vm.setTab(nextScanTab(tab)) },
         Key("nav:undo", "되돌리기", "undo", style = KeyStyle.ACTION, maxSp = 26, onSelect = vm::undo),
@@ -259,7 +268,7 @@ private fun MainScreen(vm: MainViewModel) {
         staffLanguageName = s.staffLanguage.uppercase(),
         actions = panelActions,
         modifier = modifier.onGloballyPositioned { panelRect = it.boundsInRoot() },
-        access = access,
+        access = small,
         side = side,
         slot = panelSlot,
         tapToEdit = s.tapMessageToEdit,
@@ -291,7 +300,7 @@ private fun MainScreen(vm: MainViewModel) {
             if (roomyDraw) {
                 val strip: @Composable () -> Unit = {
                     DrawStrip(
-                        message, translation, access,
+                        message, translation, small,
                         DrawStripActions(home = vm::goHome, edit = if (s.tapMessageToEdit) ({ vm.open(Overlay.EDIT) }) else null, settings = { vm.open(Overlay.SETTINGS) }, look = onLook),
                     )
                 }
@@ -319,7 +328,7 @@ private fun MainScreen(vm: MainViewModel) {
                 // The on-screen keyboard (typing on the Listen screen) only squeezes the tab's content, not the
                 // tabs and the message beside it.
                 Row(Modifier.fillMaxSize().windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))) {
-                    TabRail(tab, access, vm::setTab, onLook) { vm.open(Overlay.SETTINGS) }
+                    TabRail(tab, small, vm::setTab, onLook) { vm.open(Overlay.SETTINGS) }
                     Panel(Modifier.width(panelWidth), side = true)
                     Box(Modifier.weight(1f).fillMaxHeight().imePadding().padding(6.dp)) { tabContent(tab, access, true) }
                 }
@@ -327,7 +336,7 @@ private fun MainScreen(vm: MainViewModel) {
                 Column(Modifier.fillMaxSize().statusBarsPadding().navigationBarsPadding().imePadding()) {
                     Panel(Modifier, side = false)
                     Box(Modifier.weight(1f).fillMaxWidth().padding(horizontal = 8.dp, vertical = 8.dp)) { tabContent(tab, access, false) }
-                    TabBar(tab, access, vm::setTab, onLook) { vm.open(Overlay.SETTINGS) }
+                    TabBar(tab, small, vm::setTab, onLook) { vm.open(Overlay.SETTINGS) }
                 }
             }
             KeyPreviewLayer(previewState, s.keyPreview, if (tab == Tab.DRAW && roomyDraw(s)) null else panelRect)

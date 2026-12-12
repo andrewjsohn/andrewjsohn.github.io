@@ -196,7 +196,7 @@ in step ② comes back to the same boxes. The sentences are the same as on the u
 
 For when he can only squeeze a hand or nod. A helper slides a finger slowly across the letters; when he signals at
 the right one, the helper lifts the finger and that key is chosen. **한 번에 켜기 (Try it)** turns on all of this at
-once; it also sets the keyboard to big letters, chooses a key on lift with no hold time, and turns scanning off,
+once; it also sets the keyboard to big letters, chooses a key on lift (a hold time over 0.2 s is turned off), and turns scanning off,
 since those get in the way of pointing. **원래대로 (Back to normal)** puts every one of those settings back the way it was.
 Turning the phone keeps what was typed, a half-drawn letter, and a running microphone.
 
@@ -253,7 +253,20 @@ and speak are on the board too.
 - **The whole keyboard is the target.** There are no dead gaps: a touch between keys goes to the nearest one.
 - **Slide to fix (default).** The key under the finger lights up and is chosen when the finger *lifts*, so a finger
   that lands on the wrong key can slide to the right one first.
-- **Hold time** (0.3–1.5 s). A key counts only after the finger rests on it (a bar fills), for fingers that brush keys.
+- **Hold time** (0.1–1.5 s): the shortest press that counts, for fingers that brush or bump keys. A bar fills on the
+  key under the finger. With *lifts* (the default) the key is chosen when the finger lifts, but only if it has been on
+  that key at least the hold time; a quicker touch, or sliding onto a key and lifting at once, does nothing (slide to
+  fix still works: rest on the right key until its bar fills, then lift). With *touches* the key is chosen once the bar
+  is full. Helper mode keeps a hold time of 0.2 s or less.
+- **Two touches at once are ignored (on by default).** While two places touch the screen (a finger on a key and a
+  knuckle on the message, say), no key is chosen: a second touch cancels the press under way, and a press that starts
+  while another touch is down is ignored until everything has lifted. A small note, 두 군데가 닿았어요 · Two touches,
+  shows for a moment. On the 쓰기 pad the stroke being drawn is dropped. With *touches*, a key waits 0.09 s before
+  choosing, so a knuckle landing just after the finger is caught too. Scanning is not affected.
+- **Small buttons respond at once (on by default).** The caregiver's buttons (the tabs down the left or along the
+  bottom, the message panel's 되돌리기 고치기 새로 저장 보여주기 말하기, and 처음 설정 눈 on the 쓰기 page) ignore the
+  hold time; the big keys he presses always follow it. The two-touch check and the tremor filter apply to both, so a
+  knuckle landing on 새로 or 말하기 while a finger is on a key does nothing.
 - **Tremor filter.** Touches within 0.35 s (adjustable) of a chosen key are ignored, so a shake doesn't type twice.
 - **Scanning,** for when pointing is too hard. Rows, then keys, light up in turn and *any touch anywhere* picks the
   lit one. Step mode moves the light with a swipe and picks with a tap. A Bluetooth button switch (paired as a

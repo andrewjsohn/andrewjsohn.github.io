@@ -101,10 +101,24 @@ data class HelperBackup(
 data class Settings(
     val keyboard: KeyboardKind = KeyboardKind.CHEONJIIN,
     val selectOn: SelectOn = SelectOn.RELEASE,
-    /** How long a finger must rest on a key before it counts (0 = no wait). */
+    /**
+     * The shortest press that counts (0 = any). With [SelectOn.RELEASE] the key under the finger is chosen on lift only
+     * if the finger has been on that key at least this long (a bar fills); a shorter brush or bump is ignored. With
+     * [SelectOn.PRESS] the key is chosen once the finger has rested on it this long.
+     */
     val holdMs: Int = 0,
     /** Touches this soon after a key was chosen are ignored, so a shaky finger doesn't type twice. */
     val repeatGuardMs: Int = 350,
+    /**
+     * The caregiver's small buttons (the tabs, the message panel's buttons, the 쓰기 page's strip) respond at once:
+     * the hold time applies only to the big keys he presses. The repeat guard and [multiTouchGuard] still apply.
+     */
+    val smallButtonsInstant: Boolean = true,
+    /**
+     * While two places touch the screen at once (a finger and a knuckle), no key is chosen: a press is cancelled if a
+     * second touch appears, and a press that starts while another touch is down is ignored until both lift.
+     */
+    val multiTouchGuard: Boolean = true,
     val scan: ScanMode = ScanMode.OFF,
     val scanMs: Int = 1500,
     /** A Bluetooth or USB switch (or keyboard) sending Space/Enter acts as the scanning signal. */
@@ -181,12 +195,15 @@ data class Settings(
     val quickPhrases: List<Phrase> = DefaultPhrases.quick,
 ) {
 
-    /** Helper mode, all at once: sideways, big letters (or the groups, if chosen), big preview, chosen on lift with no hold time, no scanning. */
+    /**
+     * Helper mode, all at once: sideways, big letters (or the groups, if chosen), big preview, chosen on lift, no
+     * scanning. A short hold time (up to [HELPER_MAX_HOLD_MS]) is kept; a longer one is turned off.
+     */
     fun withHelperMode(): Settings = copy(
         beforeHelper = beforeHelper ?: HelperBackup(keyboard, selectOn, holdMs, scan, orientation, keyPreview),
         orientation = ScreenOrientation.LANDSCAPE, keyboard = if (keyboard == KeyboardKind.GROUPS) keyboard else KeyboardKind.BIG_JAMO,
         keyPreview = if (keyPreview == KeyPreview.OFF) KeyPreview.NEAR_FINGER else keyPreview,
-        selectOn = SelectOn.RELEASE, holdMs = 0, scan = ScanMode.OFF,
+        selectOn = SelectOn.RELEASE, holdMs = if (holdMs <= HELPER_MAX_HOLD_MS) holdMs else 0, scan = ScanMode.OFF,
     )
 
     /** The pain board's "where" as big boxes (see [painBigBoxes]). */
@@ -194,14 +211,26 @@ data class Settings(
 
     val helperModeOn: Boolean
         get() = orientation == ScreenOrientation.LANDSCAPE && keyboard != KeyboardKind.CHEONJIIN && keyPreview != KeyPreview.OFF &&
-            selectOn == SelectOn.RELEASE && holdMs == 0 && scan == ScanMode.OFF
+            selectOn == SelectOn.RELEASE && holdMs <= HELPER_MAX_HOLD_MS && scan == ScanMode.OFF
 
-    /** Undoes [withHelperMode] (everything it changed goes back), and turns off reading the pointed key. */
+    /**
+     * Undoes [withHelperMode] (everything it changed goes back), and turns off reading the pointed key. The hold time is
+     * put back only if helper mode turned it off (it was longer than [HELPER_MAX_HOLD_MS]) and it is still off; a hold
+     * time chosen while helper mode was on is kept.
+     */
     fun withoutHelperMode(): Settings {
         val b = beforeHelper
         val base = copy(beforeHelper = null, speakPointed = false)
         return if (b == null) base.copy(orientation = ScreenOrientation.PORTRAIT, keyPreview = KeyPreview.OFF)
-        else base.copy(keyboard = b.keyboard, selectOn = b.selectOn, holdMs = b.holdMs, scan = b.scan, orientation = b.orientation, keyPreview = b.keyPreview)
+        else base.copy(keyboard = b.keyboard, selectOn = b.selectOn, holdMs = if (b.holdMs > HELPER_MAX_HOLD_MS && holdMs == 0) b.holdMs else holdMs, scan = b.scan, orientation = b.orientation, keyPreview = b.keyPreview)
+    }
+
+    companion object {
+        /**
+         * The longest hold time helper mode keeps: a short minimum press (0.1 or 0.2 s) still lets the helper slide and
+         * lift; longer holds make pointing slow.
+         */
+        const val HELPER_MAX_HOLD_MS = 200
     }
 }
 
