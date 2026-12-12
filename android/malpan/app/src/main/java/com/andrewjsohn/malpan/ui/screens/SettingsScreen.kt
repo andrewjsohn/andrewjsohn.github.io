@@ -310,6 +310,13 @@ fun SettingsScreen(
             Section("손글씨 · Handwriting") {
                 Label("손을 떼고 기다리는 시간 · Wait after writing before reading")
                 Choice(listOf("0.6초" to 600, "0.9초" to 900, "1.3초" to 1300, "2초" to 2000), s.inkPauseMs) { v -> set { it.copy(inkPauseMs = v) } }
+                Text(
+                    "쓰기 화면 넓게: the 쓰기 page hides the tabs and the message panel, so he gets a much bigger pad and bigger " +
+                        "guesses; the message stays in a thin line at the top, with ◀ 처음 to leave the page.",
+                    color = p.textDim, fontSize = 15.sp,
+                )
+                Toggle("쓰기 화면 넓게 · Writing page: hide the tabs and message panel", s.drawFullScreen) { v -> set { it.copy(drawFullScreen = v) } }
+                Toggle("쓰기 화면에 말하기 버튼 · Speak button on the writing page", s.drawSpeak) { v -> set { it.copy(drawSpeak = v) } }
             }
 
             Section("아픔·불편 판 · Pain & discomfort board") {

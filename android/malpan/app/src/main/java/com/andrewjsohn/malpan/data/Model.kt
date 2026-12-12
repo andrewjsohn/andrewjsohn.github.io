@@ -126,6 +126,13 @@ data class Settings(
     val keepScreenOn: Boolean = true,
     /** How long the finger must be off the drawing pad before handwriting is read. */
     val inkPauseMs: Int = 900,
+    /**
+     * 쓰기 (handwriting) page: the tabs and the message panel are hidden there, so the writing pad and the guesses get
+     * the whole screen. A slim strip along the top shows the message and a 처음 (home) button to leave the page.
+     */
+    val drawFullScreen: Boolean = true,
+    /** 쓰기 page: a big 말하기 (speak) key beside the guesses. Off: speaking is done from another page or 보여주기. */
+    val drawSpeak: Boolean = false,
     val orientation: ScreenOrientation = ScreenOrientation.PORTRAIT,
     val keyPreview: KeyPreview = KeyPreview.OFF,
     /** Say the key under the finger (in Korean) as the finger moves onto it, before anything is chosen. */

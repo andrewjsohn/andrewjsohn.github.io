@@ -26,7 +26,7 @@ import org.robolectric.shadows.ShadowLooper
  * every tab.
  */
 class RotationTest {
-    fun go(panel: Boolean, preview: KeyPreview) {
+    fun go(panel: Boolean, preview: KeyPreview, tabs: List<Tab> = Tab.entries, strokes: Boolean = false) {
         com.google.mlkit.common.sdkinternal.MlKitContext.initializeIfNeeded(ApplicationProvider.getApplicationContext())
         val s = ActivityScenario.launch(MainActivity::class.java)
         ShadowLooper.idleMainLooper()
@@ -34,9 +34,14 @@ class RotationTest {
         s.onActivity { vm = ViewModelProvider(it)[MainViewModel::class.java] }
         vm.updateSettings { it.copy(keyboard = KeyboardKind.GROUPS).withHelperMode().copy(orientation = ScreenOrientation.AUTO, groupPanelBox = panel, keyPreview = preview) }
         ShadowLooper.idleMainLooper()
-        for (t in Tab.entries) {
+        for (t in tabs) {
             vm.setTab(t)
             ShadowLooper.idleMainLooper()
+            // Guesses showing on the 쓰기 page while it turns.
+            if (strokes && t == Tab.DRAW) {
+                vm.readInk(listOf(com.andrewjsohn.malpan.data.Stroke(listOf(Triple(0f, 0f, 0L), Triple(9f, 9f, 9L)))), 100f, 100f)
+                ShadowLooper.idleMainLooper()
+            }
             for (q in listOf("w800dp-h1280dp-port", "w1280dp-h800dp-land", "w800dp-h1280dp-port", "w1280dp-h800dp-land")) {
                 RuntimeEnvironment.setQualifiers(q)
                 s.onActivity { a ->
@@ -53,4 +58,6 @@ class RotationTest {
     }
     @Test fun helperWithPanelBox() = go(true, KeyPreview.OFF)
     @Test fun helperWithBigPreview() = go(false, KeyPreview.MESSAGE_AREA)
+    /** The roomy 쓰기 page (no tabs or panel, the default) turning, with guesses up. */
+    @Test fun roomyDrawPage() = go(false, KeyPreview.MESSAGE_AREA, listOf(Tab.DRAW, Tab.HOME, Tab.DRAW), strokes = true)
 }

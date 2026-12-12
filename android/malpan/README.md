@@ -14,7 +14,7 @@ and speech all run on the device once the language packs are downloaded.
 | --- | --- | --- |
 | **처음** (home) | patient + helper | The landing board the app opens on: three big boxes, **자주 쓰는 말** (a frequent phrase), **글자로 쓰기** (spell it) and **아프거나 불편한 곳** (pain or discomfort). See [The 처음 (home) board](#the-처음-home-board). |
 | **글자** (letters) | patient | Two Hangul keyboards. **천지인**: the 12-key Korean phone keypad (ㅣ ㆍ ㅡ make every vowel; press a consonant key again for ㅋ ㄲ…), so each key is about 2.8 × 2 cm. **큰 글자** (big letters): one key per letter, with consonant and vowel pages that flip automatically. Word suggestions appear as big keys after a letter or two (갑 → 가방), learning his own words. |
-| **쓰기** (write) | patient | Draw Korean letters with a finger; the phone reads them (Google ML Kit, on the device) and shows its best guesses as big keys. 한 획 지우기 takes back the last stroke. |
+| **쓰기** (write) | patient | Draw Korean letters with a finger; the phone reads them (Google ML Kit, on the device) and shows its best guesses as big keys. 한 획 지우기 takes back the last stroke. The page takes the whole screen: see [The 쓰기 (writing) page](#the-쓰기-writing-page). |
 | **문장** (phrases) | patient | Huge **네 / 아니요** (yes / no) keys, a yellow **도와주세요! (Help!)** key that sounds an alarm and says "Please help me!" in English and Korean, and topics: needs, symptoms, feelings, questions, family, my phrases, recent. Five phrases a page with no scrolling. A tapped phrase is spoken in English straight away, using English written by hand (not machine-translated). |
 | **아픔·불편** (pain & discomfort) | patient | Three steps: where (a body-shaped board, or one of his tubes and lines) → how much (0–10, coloured, with a read-back to check) → what kind: pain (stabbing, burning…) or, on the **불편해요 ▶** page, discomfort (uncomfortable, itchy, numb, stiff, tight, swollen, cold, hot); for a line, pulling, stinging, wet…. Builds "오른쪽 어깨가 가려워요. 불편한 정도는 10점 중 3점이에요." / "My RIGHT shoulder itches. My discomfort is 3 out of 10." or "오른쪽 목 주사줄(중심정맥관) 자리가 아파요. 통증은 10점 중 6점이에요. 움직이면 아파요. 확인해 주세요." Until a word is chosen it says "아프거나 불편해요" / "hurts or is uncomfortable". See [The pain board](#the-pain-board). |
 | **듣기** (listen) | staff | Staff tap the microphone and speak English (or type); he reads it in big Korean. 18 common staff questions ("Are you in pain?", "Squeeze my hand") have hand-written Korean and are read out in Korean. Can also listen to Korean, to show family speech as big text. Big 네 / 아니요 / 모르겠어요 / 다시 말해 주세요 keys let him answer right there. |
@@ -81,6 +81,28 @@ App updates never replace a saved list: the starting list above is only for a ne
 sentence is saved exactly as before (`{"ko":…,"en":…}`); only groups carry `"group":true` and `"children"`, so a list
 saved by an older version loads unchanged, and old backups restore. Tests check both. The hand-written English of every
 sentence inside a group is used for the translation too.
+
+## The 쓰기 (writing) page
+
+He writes with a finger on the big pad; after a short pause (Settings → 손글씨) the phone reads it and up to five
+guesses come up beside it, one per row, the best first (blue, with a ★). Tap one to add it to the message. Under the
+guesses: **한 획 지우기** (undo the last stroke), **다시 쓰기** (clear the pad), **⌫** and **띄어쓰기** (space).
+
+So he has as much room as possible to write, the page takes the whole screen: the tabs and the message panel are
+hidden there. A slim strip along the top keeps the message in sight (one line; when it is long, its start gives way to
+"…" so the end being written stays visible; press and hold it to edit), with a small **설정** (and **눈** when the Look
+button is on) and **◀ 처음** at its right end, to leave the page (the tabs and the panel come back at once). The
+buttons sit above the guesses, not the pad, and there is a clear gap under the strip, so a stroke started a little too
+high doesn't leave the page. Sideways the pad is about two-thirds of the width and keeps a margin from the left edge
+(where a swipe would be taken as the system Back gesture); a phone held sideways shows the best three guesses, so each
+stays big. Upright the guesses are two rows above the pad and the editing keys one row below it. Half-written strokes
+survive turning the screen.
+
+Two settings, under Settings → 손글씨 · Handwriting, bring things back:
+
+- **쓰기 화면 넓게** (on by default): off puts the tabs and the message panel (with its 되돌리기, 고치기, 새로, 저장,
+  보여주기, 말하기 buttons) back beside a smaller pad, as before. While scanning is on, the usual layout is always used.
+- **쓰기 화면에 말하기 버튼** (off by default): a big green 말하기 (speak) key under the editing keys.
 
 ## The pain board
 

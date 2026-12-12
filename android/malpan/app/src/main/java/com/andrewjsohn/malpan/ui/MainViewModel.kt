@@ -928,7 +928,7 @@ class MainViewModel(
         _ink.value = InkUi(reading = true)
         inkJob = viewModelScope.launch {
             val c = handwriting.read(strokes, width, height, _message.value.head)
-            _ink.value = InkUi(c.take(4), reading = false)
+            _ink.value = InkUi(c.take(INK_GUESSES), reading = false)
         }
     }
 
@@ -1067,6 +1067,9 @@ class MainViewModel(
 
     companion object {
         const val RECENT = "recent"
+
+        /** How many handwriting guesses are shown (the 쓰기 page stacks them as big keys, best first). */
+        const val INK_GUESSES = 5
 
         /**
          * The frequent phrases as board items, in their order: sentences and groups (a group's item stands for the

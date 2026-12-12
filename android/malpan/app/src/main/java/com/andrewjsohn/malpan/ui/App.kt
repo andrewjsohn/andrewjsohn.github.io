@@ -61,6 +61,8 @@ import androidx.compose.runtime.movableContentOf
 import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.windowInsetsPadding
+import androidx.compose.foundation.layout.systemGestures
+import androidx.compose.ui.unit.LayoutDirection
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
@@ -116,6 +118,8 @@ import com.andrewjsohn.malpan.ui.components.Access
 import com.andrewjsohn.malpan.ui.screens.CheonjiinKeyboard
 import com.andrewjsohn.malpan.ui.screens.DrawActions
 import com.andrewjsohn.malpan.ui.screens.DrawScreen
+import com.andrewjsohn.malpan.ui.screens.DrawStrip
+import com.andrewjsohn.malpan.ui.screens.DrawStripActions
 import com.andrewjsohn.malpan.ui.screens.EditActions
 import com.andrewjsohn.malpan.ui.screens.EditScreen
 import com.andrewjsohn.malpan.ui.screens.GroupActions
@@ -279,7 +283,30 @@ private fun MainScreen(vm: MainViewModel) {
         Box(Modifier.fillMaxSize().onSizeChanged { measured = it }) {
             // Sideways: tabs down the left edge, then the message, and the keys get the rest (most) of the screen.
             val wide = maxWidth > maxHeight
-            if (wide) {
+            // The 쓰기 page, roomy (the default): no tabs and no message panel, only a slim strip with the message
+            // and ◀ 처음 along the top, so the pad and the guesses get the whole screen. The same movable content is
+            // used, so half-written strokes survive turning the screen and switching layouts.
+            val roomyDraw = tab == Tab.DRAW && roomyDraw(s)
+            if (roomyDraw) {
+                val strip: @Composable () -> Unit = {
+                    DrawStrip(
+                        message, translation, access,
+                        DrawStripActions(home = vm::goHome, edit = { vm.open(Overlay.EDIT) }, settings = { vm.open(Overlay.SETTINGS) }, look = onLook),
+                    )
+                }
+                val insets = if (wide) Modifier.windowInsetsPadding(WindowInsets.safeDrawing.exclude(WindowInsets.ime))
+                else Modifier.statusBarsPadding().navigationBarsPadding()
+                // Sideways the bars are hidden and the pad would reach the left edge, where a stroke starting near it
+                // is taken as the system Back gesture (Android only keeps 200dp of an edge for the app). So the pad
+                // keeps clear of that edge: at least the system's gesture zone, and never less than 28dp.
+                val gestureLeft = with(density) { WindowInsets.systemGestures.getLeft(this, LayoutDirection.Ltr).toDp() }
+                val start = if (wide) maxOf(gestureLeft, 28.dp) else 8.dp
+                Column(Modifier.fillMaxSize().then(insets).imePadding()) {
+                    strip()
+                    // A clear gap under the strip, so a stroke started a little too high still lands on the pad.
+                    Box(Modifier.weight(1f).fillMaxWidth().padding(start = start, top = 14.dp, end = 8.dp, bottom = 8.dp)) { tabContent(tab, access, wide) }
+                }
+            } else if (wide) {
                 // Narrow enough that the keys come out bigger than when upright.
                 val tablet = LocalConfiguration.current.smallestScreenWidthDp >= TABLET_DP
                 val panelWidth = when {
@@ -302,12 +329,15 @@ private fun MainScreen(vm: MainViewModel) {
                     TabBar(tab, access, vm::setTab, onLook) { vm.open(Overlay.SETTINGS) }
                 }
             }
-            KeyPreviewLayer(previewState, s.keyPreview, panelRect)
+            KeyPreviewLayer(previewState, s.keyPreview, if (tab == Tab.DRAW && roomyDraw(s)) null else panelRect)
         }
     }
 }
 
 private val TAB_RAIL_WIDTH = 70.dp
+
+/** The 쓰기 page takes the whole screen (chosen in settings; not while scanning, which keeps the usual layout). */
+private fun roomyDraw(s: com.andrewjsohn.malpan.data.Settings) = s.drawFullScreen && s.scan == ScanMode.OFF
 
 /** Whether the group keyboard puts its last box in the side panel (sideways, chosen in settings, not scanning). */
 private fun groupPanelBox(s: com.andrewjsohn.malpan.data.Settings, wide: Boolean) =
@@ -343,6 +373,8 @@ private fun TabContent(vm: MainViewModel, tab: Tab, access: Access, wide: Boolea
                 ),
                 modifier = Modifier.fillMaxSize(),
                 wide = wide,
+                speak = s.drawSpeak,
+                roomy = roomyDraw(s),
             )
         }
         Tab.PHRASES -> {

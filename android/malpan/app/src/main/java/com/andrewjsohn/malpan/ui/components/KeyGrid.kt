@@ -475,6 +475,9 @@ private fun KeyCell(key: Key, pressed: Boolean, lit: Boolean, dwell: Float, p: P
                 modifier = Modifier.weight(1f).fillMaxWidth(),
                 maxLines = if (' ' in key.label || '\n' in key.label) 3 else 1,
                 stepSp = 2f,
+                // A label kept in whole words (word joiners between its letters, see keepParts) shrinks rather than
+                // breaking inside a word.
+                wholeWords = '\u2060' in key.label,
             )
             val sub = subText(key.sub, LocalShowEnglish.current)
             if (sub != null) {
