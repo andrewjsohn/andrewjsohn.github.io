@@ -256,7 +256,7 @@ class MainViewModel(
         lastKey = key
         if (after == before) return
         undoStack.addLast(before)
-        if (undoStack.size > 300) undoStack.removeFirst()
+        if (undoStack.size > UNDO_LIMIT) undoStack.removeFirst()
         redoStack.clear()
         setMessage(after)
     }
@@ -269,7 +269,13 @@ class MainViewModel(
         _suggestions.value = predictor.suggest(m.lastWord)
         // The group keyboard starts again from the top with the new words; only its own last pick can be taken back.
         groupNav.show(groupNav.page, _suggestions.value)
-        if (m !== groupPick?.after) groupPick = null
+        // Undone with the panel's 되돌리기 back to an earlier pick's message: ◀뒤로 carries on from that pick.
+        // Changed any other way: the board's picks no longer describe the message, so they are dropped.
+        if (!picking && groupPicks.isNotEmpty() && m !== groupPicks.last().after) {
+            val i = groupPicks.indexOfLast { it.after === m }
+            while (groupPicks.size > i + 1) groupPicks.removeAt(groupPicks.lastIndex)
+            pickCountChanged()
+        }
         if (m !== quickPick?.after) quickPick = null
         scheduleTranslation()
     }
@@ -374,10 +380,24 @@ class MainViewModel(
         nav.show(next, _suggestions.value)
     }
 
-    /** The group keyboard's last pick: where the board was just before it, and the message it made. */
+    /** A group keyboard pick: where the board was just before it, and the message it made. */
     private class GroupPick(val before: LookNav.Snapshot, val typed: Boolean, val after: Message)
-    private var groupPick: GroupPick? = null
-        set(v) { field = v; _canTakeBackPick.value = v != null }
+
+    /**
+     * The group keyboard's picks, oldest first: ◀뒤로 takes them back one at a time, as far back as he likes (up to
+     * [UNDO_LIMIT], the same as the undo history).
+     */
+    private val groupPicks = ArrayList<GroupPick>()
+
+    /** Set while a group pick is changing the message, so the picks so far are kept (the new one is added after). */
+    private var picking = false
+    private fun pickCountChanged() { _canTakeBackPick.value = groupPicks.isNotEmpty() }
+    private fun pushGroupPick(p: GroupPick) {
+        groupPicks += p
+        if (groupPicks.size > UNDO_LIMIT) groupPicks.removeAt(0)
+        pickCountChanged()
+    }
+    private fun clearGroupPicks() { groupPicks.clear(); pickCountChanged() }
     private val _canTakeBackPick = MutableStateFlow(false)
 
     /** True when "back a step" can take back the last pick (the message is still what that pick made). */
@@ -388,28 +408,34 @@ class MainViewModel(
         val before = groupNav.snapshot()
         val item = groupNav.open(z) ?: return
         val message = _message.value
-        chooseBoardItem(groupNav, item)
+        picking = true
+        try { chooseBoardItem(groupNav, item) } finally { picking = false }
         // Speaking changes nothing to take back; anything else (even just turning the page) can be taken back.
-        if (item.kind != LookItem.Kind.SPEAK) groupPick = GroupPick(before, _message.value !== message, _message.value)
+        if (item.kind != LookItem.Kind.SPEAK) pushGroupPick(GroupPick(before, _message.value !== message, _message.value))
     }
 
     /**
-     * Group keyboard: one step back. Inside a group, back up one level; right after a pick, take the pick back (undo
-     * what it typed) and show the boxes as they were just before it, so the right one can be chosen.
+     * Group keyboard: one step back. Inside a group, back up one level; otherwise take back the last pick (undo what
+     * it typed) and show the boxes as they were just before it, so the right one can be chosen. Pressed again, it
+     * takes back the pick before that, and so on, letter by letter, back to where he started; then it goes home.
      */
     fun groupBack() {
         if (groupNav.back()) return
-        val pick = groupPick ?: return goHome()
-        groupPick = null
+        val pick = groupPicks.removeLastOrNull() ?: return goHome()
+        pickCountChanged()
         if (pick.typed && _message.value === pick.after) undo()
         groupNav.restore(pick.before)
     }
 
     /** Group keyboard: clears the whole message (undo brings it back) and starts again from the consonants. */
     fun groupClearAll() {
-        clear()
-        groupPick = null
+        val before = groupNav.snapshot()
+        val message = _message.value
+        picking = true
+        try { clear() } finally { picking = false }
         groupNav.show(LookPage.CONSONANTS, _suggestions.value)
+        // ◀뒤로 brings the message back, like any other pick.
+        if (_message.value !== message) pushGroupPick(GroupPick(before, true, _message.value))
     }
     fun setCjNumbers(on: Boolean) { _cjNumbers.value = on }
 
@@ -980,6 +1006,8 @@ class MainViewModel(
         updateData { it.copy(settings = f(it.settings)) }
         voice.setRate(settings.speechRate)
         groupNav.resize(settings.groupBoxes)
+        // Board states saved with the picks were split for the old box count.
+        if (before.groupBoxes != settings.groupBoxes) clearGroupPicks()
         groupNav.setExtras(settings.groupAskSpeak, settings.groupAskSpeak)
         quickNav.resize(settings.groupBoxes)
         painNav.resize(settings.groupBoxes)
@@ -1067,6 +1095,9 @@ class MainViewModel(
 
     companion object {
         const val RECENT = "recent"
+
+        /** How many steps 되돌리기 (and the group keyboard's ◀뒤로) can take back: practically without limit. */
+        const val UNDO_LIMIT = 10_000
 
         /** How many handwriting guesses are shown (the 쓰기 page stacks them as big keys, best first). */
         const val INK_GUESSES = 5

@@ -112,6 +112,46 @@ class GroupKeyboardTest {
         shot("51-groups-opened")
     }
 
+    /** ◀뒤로 takes back pick after pick, letter by letter, as far as he likes (it once stopped after one). */
+    @Test fun backAStepGoesBackAsFarAsNeeded() {
+        vm.updateSettings { it.copy(groupPanelBox = true, groupBoxes = 5) }
+        start()
+        val word = listOf("jㅁ", "jㅜ", "jㅁ", "jㅏ")
+        val shown = mutableListOf(vm.message.value.display)
+        var picks = 0
+        for (id in word) { picks += pick(id); shown += vm.message.value.display }
+        assertEquals("무마", vm.message.value.display)
+        // Pressed again and again, ◀뒤로 steps back through every letter (and the boxes on the way), never stopping.
+        val seen = mutableListOf(vm.message.value.display)
+        var presses = 0
+        while (vm.message.value.display.isNotEmpty() || vm.canTakeBackPick.value) {
+            choose("key:groupBack")
+            if (seen.last() != vm.message.value.display) seen += vm.message.value.display
+            assertTrue(++presses <= picks * 2 + 2)
+        }
+        assertEquals(shown.reversed().distinct(), seen)
+        assertEquals(com.andrewjsohn.malpan.ui.Tab.LETTERS, vm.tab.value)
+        // Nothing left to take back: up out of any open box, then home.
+        repeat(3) { if (vm.tab.value == com.andrewjsohn.malpan.ui.Tab.LETTERS) choose("key:groupBack") }
+        assertEquals(com.andrewjsohn.malpan.ui.Tab.HOME, vm.tab.value)
+    }
+
+    /** Long words: the view model keeps hundreds of picks, and 전체 지우기 can be taken back too. */
+    @Test fun manyPicksAndClearAllTakeBack() {
+        start()
+        var picks = 0
+        repeat(40) { picks += pick("jㅁ"); picks += pick("jㅏ") }
+        val long = vm.message.value.display
+        assertEquals(40, long.length)
+        choose("key:groupClear")
+        assertEquals("", vm.message.value.display)
+        vm.groupBack(); rule.mainClock.advanceTimeBy(300)
+        assertEquals(long, vm.message.value.display)
+        repeat(picks) { vm.groupBack() }
+        rule.mainClock.advanceTimeBy(300)
+        assertEquals("", vm.message.value.display)
+    }
+
     @Test fun backAStepUndoesAWrongBox() {
         start()
         // At the top, ◀뒤로 goes to the 처음 (home) board instead.
