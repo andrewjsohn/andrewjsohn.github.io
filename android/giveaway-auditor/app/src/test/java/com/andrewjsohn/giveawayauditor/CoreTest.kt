@@ -132,6 +132,19 @@ class EligibilityTest {
     )
 
     @Test
+    fun lockRefusesTwoEligibleAccountsWithTheSameName() {
+        // Account 2 was @alice when collected; account 9 took the name @alice later and also entered.
+        fun both(c: Criterion) = src(c, SourceEntry("alice", "2"), SourceEntry("Alice", "9"),
+            SourceEntry("x", "8", if (c == Criterion.COMMENT) "300" else null, if (c == Criterion.COMMENT) "2026-12-06T10:00:00.000Z" else null, if (c == Criterion.COMMENT) "100" else null))
+        val p = Project(post = post, sources = Criterion.entries.associateWith { c ->
+            if (c == Criterion.COMMENT) src(c, SourceEntry("alice", "2", "201", "2026-12-06T10:00:00.000Z", "100"), SourceEntry("Alice", "9", "205", "2026-12-06T10:00:00.000Z", "100"))
+            else both(c) })
+        val chain = Steps.Chain(Drand.QUICKNET_CHAIN_HASH, "pk", "bls-unchained-g1-rfc9380", 1692803367, 3)
+        val e = runCatching { Steps.lock(p, Settings(replyCutoffUtc = ""), chain, "relay", 1_765_000_000_000) }.exceptionOrNull()
+        assertTrue(e?.message ?: "no error", e?.message?.contains("share a username") == true)
+    }
+
+    @Test
     fun requiresEverythingCaseInsensitively() {
         val r = Eligibility.compute(project(), Settings())
         assertEquals(listOf("alice", "Bob"), r.eligible.map { it.username })

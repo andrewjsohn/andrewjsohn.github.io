@@ -73,7 +73,8 @@ fun CollectScreen(vm: GiveawayViewModel, state: UiState, platform: Platform) {
                     }
                 }
                 if (hasData) Hint("Update asks X only for likes, reposts, follows and replies newer than what you already have and adds them " +
-                    "to your lists, so you pay only for the new ones (plus a small overlap). Re-fetch everything downloads and bills every list again.")
+                    "to your lists, so you pay only for the new ones (plus a small overlap). It never removes anyone, so someone who un-likes or unfollows " +
+                    "afterwards stays counted. Re-fetch everything downloads and bills every list again (and refreshes changed usernames).")
                 val hours = post?.createdAt?.let { runCatching { (System.currentTimeMillis() - Instant.parse(it).toEpochMilli()) / 3_600_000 }.getOrNull() }
                 val haveComments = state.project.sources[Criterion.COMMENT]?.entries.orEmpty().any { it.origin == SourceEntry.ORIGIN_API }
                 if (hours != null && hours >= 6 * 24 && !state.settings.fullArchiveSearch) {

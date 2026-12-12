@@ -192,7 +192,10 @@ class GiveawayViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    private fun api() = XApi(settings.apiBaseUrl, auth).also { it.progress = ::status }
+    /** Tests replace the network with a fake X. */
+    internal var httpForTests: com.andrewjsohn.giveawayauditor.net.Http? = null
+
+    private fun api() = XApi(settings.apiBaseUrl, auth, httpForTests ?: com.andrewjsohn.giveawayauditor.net.UrlHttp).also { it.progress = ::status }
 
     // ---- collecting ----------------------------------------------------------------------
 
@@ -257,12 +260,13 @@ class GiveawayViewModel(app: Application) : AndroidViewModel(app) {
         }
     }
 
-    /** @return how many entries the source gained. */
+    /** @return how many accounts the source gained (incremental) or how many entries X returned (full fetch). */
     private suspend fun fetchOne(c: Criterion, incremental: Boolean = false): Int {
         val post = ensurePost()
         val x = api()
         val old = project.sources[c]
         val oldEntries = old?.entries.orEmpty()
+        val oldHasApi = oldEntries.any { it.origin == SourceEntry.ORIGIN_API }
         val fetchedAt = now()
         val created = post.createdAt?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
         val windowStart = fetchedAt - 7 * 86_400_000L
@@ -271,20 +275,29 @@ class GiveawayViewModel(app: Application) : AndroidViewModel(app) {
         val known = if (incremental) oldEntries.mapNotNull { it.userId }.toSet() else null
         val searchPath = if (settings.fullArchiveSearch) "GET /2/tweets/search/all" else "GET /2/tweets/search/recent"
         var commentHow = ""
+        // For comments: the earliest time the new search covers, when it doesn't continue seamlessly from the old list.
+        var newCoverageFrom: Long? = null
         val (method, r: FetchResult) = when (c) {
             Criterion.LIKE -> "X API GET /2/tweets/${post.postId}/liking_users" to x.likingUsers(post.postId, known)
             Criterion.RETWEET -> "X API GET /2/tweets/${post.postId}/retweeted_by" to x.retweetedBy(post.postId, known)
             Criterion.FOLLOW -> "X API GET /2/users/${post.authorId}/followers" to x.followers(post.authorId, known)
             Criterion.COMMENT -> {
-                val newest = if (incremental) oldEntries.filter { it.origin == SourceEntry.ORIGIN_API }
-                    .mapNotNull { it.evidenceId?.toBigIntegerOrNull() }.maxOrNull()?.toString() else null
-                val res = if (newest == null) x.replies(post, settings.fullArchiveSearch) else try {
+                val newestApi = if (incremental) oldEntries.filter { it.origin == SourceEntry.ORIGIN_API }
+                    .maxByOrNull { it.evidenceId?.toBigIntegerOrNull() ?: java.math.BigInteger.ZERO } else null
+                val newest = newestApi?.evidenceId?.takeIf { it.toBigIntegerOrNull() != null }
+                val res = if (newest == null) {
+                    if (searchMissesStart) newCoverageFrom = windowStart
+                    x.replies(post, settings.fullArchiveSearch)
+                } else try {
                     commentHow = " since_id:$newest"
                     x.replies(post, settings.fullArchiveSearch, sinceId = newest)
                 } catch (e: XApiException) {
                     if (e.httpCode != 400) throw e
-                    // X refused since_id (e.g. older than the search window): ask from the window start instead.
-                    val from = maxOf(created ?: 0L, windowStart + 120_000L)
+                    // X refused since_id (e.g. older than the search window): search by time instead.
+                    val newestTime = newestApi.evidenceTime?.let { runCatching { Instant.parse(it).toEpochMilli() }.getOrNull() }
+                    val from = if (settings.fullArchiveSearch) (newestTime ?: created ?: windowStart)
+                        else maxOf(created ?: 0L, windowStart + 30_000L)
+                    newCoverageFrom = from
                     commentHow = " start_time:${Instant.ofEpochMilli(from)}"
                     x.replies(post, settings.fullArchiveSearch, startTime = Instant.ofEpochMilli(from).toString())
                 }
@@ -292,15 +305,26 @@ class GiveawayViewModel(app: Application) : AndroidViewModel(app) {
             }
         }
         // Incremental updates, and comment fetches that can't see the start any more, add to what's there.
-        val keepAll = incremental || (searchMissesStart && oldEntries.any { it.origin == SourceEntry.ORIGIN_API })
+        val keepAll = incremental || (searchMissesStart && oldHasApi)
         val kept = if (keepAll) oldEntries else oldEntries.filter { it.origin != SourceEntry.ORIGIN_API }
         val merged = mergeEntries(kept, r.entries)
-        var complete = r.complete && (!keepAll || old?.complete != false)
+
+        // Notes: keep only the lasting ones from before (coverage gaps, "cumulative"); recompute the rest.
         val notes = mutableListOf<String>()
-        if (keepAll && old != null) notes += old.note.split("; ").filter {
-            it.isNotEmpty() && !it.startsWith("X returned ") && !it.startsWith("post is older") && !it.startsWith("earlier replies kept")
+        if (keepAll && old != null) notes += old.note.split("; ").filter { it.startsWith(GAP_NOTE) || it.startsWith(CUMULATIVE_NOTE) }
+        if (r.note.isNotEmpty()) notes += r.note
+        var complete = r.complete
+        // A comment search that starts after the old list ends leaves replies nobody checked.
+        val coverageFrom = newCoverageFrom
+        if (keepAll && c == Criterion.COMMENT && coverageFrom != null && old != null && old.fetchedAtMs < coverageFrom) {
+            notes += "$GAP_NOTE replies posted between ${Instant.ofEpochMilli(old.fetchedAtMs)} and ${Instant.ofEpochMilli(coverageFrom)} " +
+                "could not be checked (outside X's search window)"
         }
-        if (r.note.isNotEmpty() && r.note !in notes) notes += r.note
+        if (notes.any { it.startsWith(GAP_NOTE) }) complete = false
+        if (incremental && c != Criterion.COMMENT && notes.none { it.startsWith(CUMULATIVE_NOTE) }) {
+            notes += "$CUMULATIVE_NOTE first fetched ${Instant.ofEpochMilli(old?.fetchedAtMs ?: fetchedAt)}, later Updates add new accounts only; " +
+                "un-likes, un-reposts and unfollows after that are not detected"
+        }
         val apiCount = merged.filter { it.origin == SourceEntry.ORIGIN_API }.map { it.userId ?: it.username }.distinct().size
         val expected = when (c) { Criterion.LIKE -> post.likeCount; Criterion.RETWEET -> post.retweetCount; else -> null }
         if (expected != null && apiCount < expected) {
@@ -318,13 +342,18 @@ class GiveawayViewModel(app: Application) : AndroidViewModel(app) {
         val baseMethod = if (c == Criterion.COMMENT) "X API $searchPath conversation_id:${post.postId}" else method
         val src = SourceList(c, (listOf(baseMethod) + extraTags).distinct().joinToString(" + "), fetchedAt, merged, complete, notes.joinToString("; "),
             Sha256.hex(Canonical.sourceCsv(merged)))
-        val gained = (merged.size - (if (keepAll) oldEntries.size else kept.size)).coerceAtLeast(0)
+        // New accounts (not rows): an extra reply from someone already counted doesn't count.
+        fun keys(e: List<SourceEntry>) = e.map { it.userId?.let { id -> "id:$id" } ?: ("u:" + Canonical.key(it.username)) }.toSet()
+        val oldKeys = keys(oldEntries) + oldEntries.map { "u:" + Canonical.key(it.username) }
+        val gained = merged.filter { e -> (e.userId?.let { "id:$it" } ?: ("u:" + Canonical.key(e.username))) !in oldKeys &&
+            ("u:" + Canonical.key(e.username)) !in oldKeys }.map { it.userId ?: Canonical.key(it.username) }.distinct().size
         setProject(log(project.copy(sources = project.sources + (c to src)), if (incremental) "SOURCE_UPDATED" else "SOURCE_FETCHED", mapOf(
             "criterion" to c.name, "method" to method + if (incremental) " (only entries newer than those already collected)" else "",
             "api_count" to "${r.entries.size}", (if (keepAll) "kept_previous" else "kept_non_api") to "${kept.size}",
+            "new_accounts" to "$gained",
             "pages" to "${r.pages}", "complete" to "$complete", "note" to src.note, "sha256" to src.sha256,
         )))
-        status("${c.label}: ${merged.size} entries${if (incremental) " ($gained new)" else ""}.")
+        status("${c.label}: ${merged.size} entries${if (incremental) " ($gained new accounts)" else ""}.")
         return if (incremental) gained else r.entries.size
     }
 
@@ -579,6 +608,10 @@ class GiveawayViewModel(app: Application) : AndroidViewModel(app) {
     }
 
     companion object {
+        /** Lasting source notes: a stretch of time nobody checked, and lists that only ever grow. */
+        const val GAP_NOTE = "GAP:"
+        const val CUMULATIVE_NOTE = "cumulative:"
+
         fun fmt(sec: Long): String = Steps.fmt(sec)
 
         /** X post ids encode their creation time (ms) in the top bits. */

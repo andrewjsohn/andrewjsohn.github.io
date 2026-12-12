@@ -26,6 +26,11 @@ object Steps {
         val report = Eligibility.compute(project, settings)
         if (!report.ready) throw IllegalStateException(
             if (report.missingSources.isNotEmpty()) "Collect these first: ${report.missingSources.joinToString { it.label }}." else "Nobody is eligible yet.")
+        val dupes = report.eligible.groupBy { Canonical.key(it.username) }.filterValues { it.size > 1 }
+        if (dupes.isNotEmpty()) throw IllegalStateException(
+            "Two eligible accounts share a username (an account was renamed and its old name reused): " +
+                dupes.values.joinToString { g -> g.joinToString(" / ") { "@${it.username} (id ${it.userId ?: "?"})" } } +
+                ". Tap Re-fetch everything to refresh usernames, or exclude one of them.")
         val entries = Canonical.sortEntries(report.eligible.map { Entry(it.username, it.userId) })
         val listHash = Draw.listHash(entries)
         val round = Drand.firstRoundAtOrAfter(nowMs / 1000 + settings.roundDelaySeconds.coerceAtLeast(30), chain.genesis, chain.period)

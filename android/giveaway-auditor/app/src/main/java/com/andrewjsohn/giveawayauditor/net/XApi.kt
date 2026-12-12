@@ -175,15 +175,17 @@ class XApi(
             pages++
             val page = o["data"]?.jsonArray.orEmpty().map { it.jsonObject }
             var fresh = 0
+            var trailingKnown = 0
             for (u in page) {
                 val id = u.str("id") ?: continue
                 val name = u.str("username") ?: continue
-                if (known == null || id !in known) { out[id] = SourceEntry(name, id); fresh++ }
+                if (known == null || id !in known) { out[id] = SourceEntry(name, id); fresh++; trailingKnown = 0 } else trailingKnown++
             }
             token = o["meta"]?.jsonObject?.str("next_token")
             progress("$label: ${out.size} ${if (known == null) "accounts" else "new accounts"} (page $pages)")
-            // Incremental: a page with nothing new means we've reached what was already collected.
-            if (known != null && page.isNotEmpty() && fresh == 0) reachedKnown = true
+            // Incremental (lists are newest first): a page with nothing new, or a run of already-collected
+            // accounts after the last new one, means we've reached what was collected before.
+            if (known != null && page.isNotEmpty() && (fresh == 0 || trailingKnown >= KNOWN_RUN_TO_STOP)) reachedKnown = true
         } while (token != null && !reachedKnown && pages < MAX_PAGES)
         val done = token == null || reachedKnown
         return FetchResult(out.values.toList(), done, pages, if (done) "" else "stopped after $pages pages")
@@ -231,6 +233,9 @@ class XApi(
 
         /** Page size for incremental updates: a page of already-known accounts costs at most this many user reads. */
         const val INCREMENTAL_PAGE = 20
+
+        /** Incremental: this many already-collected accounts in a row after the last new one ends the update. */
+        const val KNOWN_RUN_TO_STOP = 5
 
         fun errorText(o: JsonObject?): String {
             if (o == null) return ""

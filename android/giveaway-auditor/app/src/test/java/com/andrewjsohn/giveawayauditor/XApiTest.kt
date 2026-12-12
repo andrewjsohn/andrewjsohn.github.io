@@ -174,4 +174,12 @@ class XApiTest {
         assertTrue(http.urls[0].contains("&since_id=650"))
         assertFalse(http.urls[0].contains("start_time"))
     }
+
+    @Test
+    fun incrementalStopsAfterRunOfKnownAccounts() = runTest {
+        val http = FakeHttp { ok("""{"data":[{"id":"9","username":"n"},{"id":"1","username":"a"},{"id":"2","username":"b"},{"id":"3","username":"c"},{"id":"4","username":"d"},{"id":"5","username":"e"}],"meta":{"next_token":"P2"}}""") }
+        val r = XApi("https://api.x.com", FakeAuth(), http, sleep = {}).followers("42", known = setOf("1", "2", "3", "4", "5"))
+        assertEquals(listOf("n"), r.entries.map { it.username })
+        assertEquals(1, http.urls.size)
+    }
 }
