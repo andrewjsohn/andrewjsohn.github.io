@@ -291,8 +291,8 @@ fun DrawScreen(
         strokes.removeAt(strokes.lastIndex); times.removeAt(times.lastIndex); version++
         if (strokes.isEmpty()) currentActions.clearCandidates()
     }
-    val clear = Key("clearpad", "다시 쓰기", en("clear pad"), style = KeyStyle.ACTION, maxSp = editSp) { clearPad(); currentActions.clearCandidates() }
-    val back = Key("back", "⌫", if (short) null else "지우기", description = "지우기", style = KeyStyle.DANGER, onSelect = actions.backspace)
+    val clear = Key("clearpad", "다시 쓰기", en("clear pad"), style = KeyStyle.DANGER, maxSp = editSp) { clearPad(); currentActions.clearCandidates() }
+    val back = Key("back", "⌫", if (short) null else "지우기", description = "지우기", style = KeyStyle.ACTION, onSelect = actions.backspace)
     val space = Key("space", "띄어쓰기", en("space"), style = KeyStyle.ACTION, maxSp = if (short) editSp else 28, onSelect = actions.space)
     val speakKey = Key("speak", "말하기", "Speak", weight = 1.4f, style = KeyStyle.SPEAK, maxSp = 34, onSelect = actions.speak)
 

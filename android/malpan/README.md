@@ -98,7 +98,7 @@ sentence inside a group is used for the translation too.
 
 He writes with a finger on the big pad; after a short pause (Settings → 손글씨) the phone reads it and up to five
 guesses come up beside it, one per row, the best first (blue, with a ★). Tap one to add it to the message. Under the
-guesses: **한 획 지우기** (undo the last stroke), **다시 쓰기** (clear the pad), **⌫** and **띄어쓰기** (space).
+guesses: **한 획 지우기** (undo the last stroke), **다시 쓰기** (clear the pad, in red), **⌫** and **띄어쓰기** (space).
 
 So he has as much room as possible to write, the page takes the whole screen: the tabs and the message panel are
 hidden there. A slim strip along the top keeps the message in sight (one line; when it is long, its start gives way to
