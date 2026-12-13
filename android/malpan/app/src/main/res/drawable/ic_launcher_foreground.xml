@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="108dp"
+    android:height="108dp"
+    android:viewportWidth="108"
+    android:viewportHeight="108">
+    <!-- Speech bubble -->
+    <path
+        android:fillColor="#FFFFFFFF"
+        android:pathData="M30,32h48a6,6 0,0 1,6 6v28a6,6 0,0 1,-6 6h-26l-12,10v-10h-10a6,6 0,0 1,-6 -6v-28a6,6 0,0 1,6 -6z" />
+    <!-- 가: the consonant ㄱ and the vowel ㅏ -->
+    <path
+        android:fillColor="#00000000"
+        android:strokeColor="#FF0B7A3B"
+        android:strokeWidth="5"
+        android:strokeLineCap="round"
+        android:strokeLineJoin="round"
+        android:pathData="M37,41h17c0,9 -4,17 -14,23 M64,38v28 M64,51h8" />
+</vector>
