@@ -12,6 +12,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.BlurOn
 import androidx.compose.material.icons.filled.ChatBubble
+import androidx.compose.material.icons.filled.Draw
 import androidx.compose.material.icons.filled.FlashOn
 import androidx.compose.material.icons.filled.FolderOpen
 import androidx.compose.material.icons.filled.PanTool
@@ -205,6 +206,31 @@ fun quickBoxKey(groups: List<List<LookItem>>, i: Int, open: (Int) -> Unit): Key 
             else SameSizeLines(items.map { l -> keepParts(if (l.isGroup) groupLabel(l.label) else l.label) }, c, marked = marked, markColor = tint)
         },
     ) { open(i) }
+}
+
+/** The 손글씨 box's id (its test tag is "key:quick:write"). */
+const val QUICK_WRITE = "quick:write"
+
+/** The 손글씨 box is blue, like nothing else on the board. */
+private val WRITE_TINT = Color(0xFF2F6FE0)
+
+/**
+ * The frequent-phrases board's 손글씨 box (first, top left, at the top of every level): a big pencil and
+ * "손글씨 쓰기 / write by hand"; it opens the 쓰기 (handwriting) page.
+ */
+@Composable
+fun quickWriteKey(write: () -> Unit): Key {
+    val p = LocalPalette.current
+    return Key(
+        QUICK_WRITE, "손글씨 쓰기", "write by hand", color = lerp(p.key, WRITE_TINT, if (p.dark) 0.4f else 0.22f),
+        description = "손글씨 쓰기 · Write by hand",
+        content = { c ->
+            HomeBoxContent("손글씨 쓰기", "write by hand", c, pictureShare = 0.42f) { m ->
+                Icon(Icons.Filled.Draw, null, m, tint = lerp(c, WRITE_TINT, 0.5f))
+            }
+        },
+        onSelect = write,
+    )
 }
 
 /**

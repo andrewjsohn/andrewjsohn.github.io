@@ -140,6 +140,14 @@ fun SettingsScreen(
             }
 
             Section("자주 쓰는 말 · Frequent phrases") {
+                Toggle("자주 쓰는 말에 손글씨 칸 · A box on the frequent phrases board that opens handwriting", s.quickWriteBox) { v ->
+                    set { it.copy(quickWriteBox = v) }
+                }
+                Text(
+                    "The first box (top left, at every level) is a pencil, 손글씨 쓰기: it goes straight to the 쓰기 page to write " +
+                        "by hand; the phrases share the other boxes. (Not while switch scanning is on.)",
+                    color = p.textDim, fontSize = 15.sp,
+                )
                 QuickPhraseSettings(s.quickPhrases, message, actions)
             }
 

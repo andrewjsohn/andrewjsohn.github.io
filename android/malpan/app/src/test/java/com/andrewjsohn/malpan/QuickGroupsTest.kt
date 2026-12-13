@@ -96,6 +96,8 @@ class QuickGroupsTest {
     private val quick get() = vm.data.value.settings.quickPhrases
 
     @Test fun intoAGroupAndOutAgainAtSixBoxes() {
+        // Without the 손글씨 box (Settings): every box is for phrases.
+        vm.updateSettings { it.copy(quickWriteBox = false) }
         assertEquals(DefaultPhrases.quick, quick)
         vm.type("물")
         vm.chooseHome(HomeChoice.PHRASES)
@@ -165,6 +167,8 @@ class QuickGroupsTest {
      * top at the new count, and ◀뒤로 never brings back a box split for the old count.
      */
     @Test fun changingTheBoxCountStartsTheBoardAgain() {
+        // Without the 손글씨 box (Settings): every box is for phrases.
+        vm.updateSettings { it.copy(quickWriteBox = false) }
         vm.chooseHome(HomeChoice.PHRASES)
         start()
         choose(boxWith("대소변"))
@@ -192,6 +196,8 @@ class QuickGroupsTest {
 
     /** Five boxes, the last under the message: a group's phrases fill them, the last one under the message too. */
     @Test fun fiveBoxesWithThePanelBox() {
+        // Without the 손글씨 box (Settings): every box is for phrases.
+        vm.updateSettings { it.copy(quickWriteBox = false) }
         vm.updateSettings { it.copy(groupBoxes = 5, groupPanelBox = true) }
         vm.chooseHome(HomeChoice.PHRASES)
         start()

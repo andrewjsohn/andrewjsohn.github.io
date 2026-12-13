@@ -52,6 +52,17 @@ makes it the message (replacing what was there; undo or ◀뒤로 right after br
 goes back to its very top. Pain is left to the pain board. Keep sentences that belong together next to each other,
 since they share a box.
 
+**The 손글씨 box (write by hand).** The first box of the board (top left) is a blue box with a big pencil,
+**손글씨 쓰기 / write by hand**: choosing it goes straight to the 쓰기 handwriting page, with no narrowing step. It is
+there at the top of every level, inside groups too, always in the same place, so he always knows where to find it; the
+sentences share the other boxes (with 6 boxes, five boxes of sentences; with 5 and the box under the message, three
+beside the pencil and the last box of sentences under the message, never the pencil). Inside a box of several
+sentences that has been opened it steps aside, so every box is for those sentences. With an empty list it sits beside
+the note. It follows the same touch rules as every box (the hold time, two touches at once refused). Not shown while switch scanning is on (the 쓰기 page turns scanning off, so a switch user could not get back), nor with fewer
+than 3 boxes (it would take half the board). **Settings → 자주 쓰는 말 → 자주 쓰는 말에 손글씨 칸** turns it off (on at
+first, also for settings saved before it existed); turning it on or off, like changing the number of boxes, starts the
+board again from its top.
+
 **Groups (묶음).** An item can be a group that opens into its own sentences (and further groups, any depth). On the
 board a group is tinted green with ▸ after its name (and an open-folder picture when it has a box to itself; in a box
 with sentences it sits on a green band), so the helper knows it opens. Choosing it shows its contents in the big boxes,

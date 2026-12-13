@@ -169,6 +169,8 @@ class BigBoardsTest {
     }
 
     @Test fun frequentPhrasesNarrowDownAndBecomeTheMessage() {
+        // Without the 손글씨 box (Settings): every box is for phrases.
+        vm.updateSettings { it.copy(quickWriteBox = false) }
         vm.type("물")
         vm.chooseHome(HomeChoice.PHRASES)
         start()

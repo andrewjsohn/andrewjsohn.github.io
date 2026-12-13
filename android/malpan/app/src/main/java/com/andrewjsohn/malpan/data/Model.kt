@@ -197,6 +197,11 @@ data class Settings(
      * groups ([Phrase.group]) that open into more phrases; see [QuickTree].
      */
     val quickPhrases: List<Phrase> = DefaultPhrases.quick,
+    /**
+     * 자주 쓰는 말 board: its first box (top left, at every level) is 손글씨 / 쓰기, a pencil that opens the 쓰기
+     * handwriting page; the phrases share the other boxes. Not with fewer than 3 boxes (it would take half the board).
+     */
+    val quickWriteBox: Boolean = true,
 ) {
 
     /**

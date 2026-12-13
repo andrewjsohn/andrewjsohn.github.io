@@ -38,6 +38,8 @@ import com.andrewjsohn.malpan.ui.screens.homeKeys
 import com.andrewjsohn.malpan.ui.screens.painBoxKey
 import com.andrewjsohn.malpan.ui.screens.panelSplit
 import com.andrewjsohn.malpan.ui.screens.quickBoxKey
+import com.andrewjsohn.malpan.ui.screens.quickWriteKey
+import com.andrewjsohn.malpan.ui.screens.QUICK_WRITE
 import androidx.compose.material.icons.filled.Keyboard
 import androidx.compose.material.icons.filled.LocalHospital
 import androidx.compose.material.icons.filled.Settings
@@ -268,7 +270,7 @@ private fun MainScreen(vm: MainViewModel) {
     val panelSlot: (@Composable (Modifier) -> Unit)? = if (tab == Tab.LETTERS && groupPanelBox(s, wide = true)) {
         { m -> KeyGrid(listOf(listOf(groupBoxKey(groupNav.groups, groupNav.boxes - 1, groupNav.page, message, vm::openGroup))), access, m.testTag("panel-box")) }
     } else if (bigKeys != null && groupPanelBox(s, wide = true)) {
-        val last = panelSplit(bigKeys, panel = true).second!!
+        val last = bigPanelSplit(bigKeys, panel = true).second!!
         val slot: @Composable (Modifier) -> Unit = { m -> KeyGrid(listOf(listOf(last)), access, m.testTag("panel-box")) }
         slot
     } else null
@@ -442,6 +444,10 @@ fun nextScanTab(t: Tab): Tab = when (t) {
 
 private const val QUICK_EMPTY = "quick:empty"
 
+/** A big-box board's keys between the grid and the box under the message; the empty-list note stays in the grid. */
+private fun bigPanelSplit(keys: List<Key>, panel: Boolean): Pair<List<Key>, Key?> =
+    if (panel && keys.any { it.id == QUICK_EMPTY }) keys to Key("panel:blank", "", enabled = false) {} else panelSplit(keys, panel)
+
 /** Whether the pain board shows "where" as big boxes now (step ①, not on the full lines pages). */
 private fun painBigShown(s: com.andrewjsohn.malpan.data.Settings, pain: PainUi) =
     s.painBig && pain.step == 0 && pain.page != PainPage.DEVICES && pain.page != PainPage.DEVICES2 && pain.page != PainPage.DEVICE_SIDE
@@ -454,8 +460,11 @@ private fun bigBoardKeys(vm: MainViewModel, tab: Tab): List<Key>? {
     return when (tab) {
         Tab.HOME -> homeKeys(vm::chooseHome, s.bodyMirror)
         Tab.QUICK -> vm.quickNav.groups.let { g ->
+            // The 손글씨 box first (top left), at the top of every level; not inside a box of phrases opened, where every
+            // box is for those phrases.
+            val write = if (MainViewModel.quickWriteShown(s) && !vm.quickNav.deep) listOf(quickWriteKey(vm::quickWrite)) else emptyList()
             // Every phrase deleted in Settings: one box that says so, instead of a board of nothing.
-            if (g.isEmpty()) listOf(Key(QUICK_EMPTY, keepParts("목록이 비어 있어요"), "설정 › 자주 쓰는 말에서 추가 · Add phrases in Settings", enabled = false) {})
+            write + if (g.isEmpty()) listOf(Key(QUICK_EMPTY, keepParts("목록이 비어 있어요"), "설정 › 자주 쓰는 말에서 추가 · Add phrases in Settings", enabled = false) {})
             else List(g.size) { quickBoxKey(g, it, vm::openQuick) }
         }
         Tab.PAIN -> {
@@ -477,7 +486,9 @@ private fun BigTab(vm: MainViewModel, tab: Tab, access: Access, wide: Boolean) {
     val boxes = s.groupBoxes
     val shown = if (panel) boxes - 1 else boxes
     // The empty-list note spans the boxes' columns, so ◀뒤로 and 전체 지우기 keep their usual width.
-    val grid = panelSplit(keys, panel).first.map { if (it.id == QUICK_EMPTY) it.reweighted(groupGrid(shown, wide).second.toFloat()) else it }
+    // (Beside the 손글씨 box, one column fewer.)
+    val noteSpan = groupGrid(shown, wide).second - keys.count { it.id == QUICK_WRITE }
+    val grid = bigPanelSplit(keys, panel).first.map { if (it.id == QUICK_EMPTY) it.reweighted(noteSpan.toFloat().coerceAtLeast(1f)) else it }
     val hasMessage = message.display.isNotEmpty()
     val m = Modifier.fillMaxSize()
     when (tab) {

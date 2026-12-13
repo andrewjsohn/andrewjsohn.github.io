@@ -18,6 +18,7 @@ import com.andrewjsohn.malpan.lips.LipCodec
 import com.andrewjsohn.malpan.data.Phrase
 import com.andrewjsohn.malpan.data.Predictor
 import com.andrewjsohn.malpan.data.QuickTree
+import com.andrewjsohn.malpan.data.ScanMode
 import com.andrewjsohn.malpan.data.Settings
 import com.andrewjsohn.malpan.data.Store
 import com.andrewjsohn.malpan.data.Stroke
@@ -216,7 +217,10 @@ class MainViewModel(
      * The 자주 쓰는 말 (frequent phrases) board: the family's list split evenly into the big boxes, narrowed box by box.
      * A group opens into its own list ([quickCrumbs] says which).
      */
-    val quickNav = LookNav(settings.groupBoxes, even = true).also { it.showItems(quickItems(settings.quickPhrases)) }
+    val quickNav = LookNav(settings.groupBoxes, even = true).also {
+        it.reserveTop(quickWriteSpare(settings))
+        it.showItems(quickItems(settings.quickPhrases))
+    }
 
     /** One group opened on the frequent-phrases board, and the board as it was just before (◀뒤로 goes back to it). */
     private class QuickLevel(val group: Phrase, val before: LookNav.Snapshot)
@@ -510,6 +514,16 @@ class MainViewModel(
         if (pick.typed && _message.value === pick.after) undo()
         quickTrail = pick.trail
         quickNav.restore(pick.before)
+    }
+
+    /**
+     * Frequent phrases' 손글씨 box: straight to the 쓰기 (handwriting) page. The board starts again from its top for
+     * the next time (as it does whenever it is opened from 처음).
+     */
+    fun quickWrite() {
+        quickPick = null
+        quickTop()
+        setTab(Tab.DRAW)
     }
 
     fun quickClearAll() {
@@ -1055,8 +1069,11 @@ class MainViewModel(
         if (before.groupBoxes != settings.groupBoxes) clearGroupPicks()
         groupNav.setExtras(settings.groupAskSpeak, settings.groupAskSpeak)
         quickNav.resize(settings.groupBoxes)
+        quickNav.reserveTop(quickWriteSpare(settings))
         painNav.resize(settings.groupBoxes)
-        if (before.quickPhrases != settings.quickPhrases || before.groupBoxes != settings.groupBoxes) {
+        if (before.quickPhrases != settings.quickPhrases || before.groupBoxes != settings.groupBoxes ||
+            quickWriteShown(before) != quickWriteShown(settings)
+        ) {
             // Saved board states (a group's way back, a pick's undo) were split for the old list or box count:
             // start again from the top so ◀뒤로 never brings back a split that doesn't fit.
             quickTop()
@@ -1156,6 +1173,17 @@ class MainViewModel(
             phrases.mapIndexedNotNull { i, p ->
                 if (!QuickTree.hasLeaves(p)) null else LookItem("$prefix$i", p.ko, p.en, LookItem.Kind.PHRASE, 1f, data = p)
             }
+
+        /**
+         * Whether the frequent-phrases board has its 손글씨 box: on in Settings, and with at least 3 boxes (so the phrases
+         * keep two or more; with 2 it would take half the board, and one box of phrases could never narrow down), and not
+         * while switch scanning is on: the 쓰기 page turns scanning off (finger writing needs a finger), so a switch user
+         * who chose it could not get back without help.
+         */
+        fun quickWriteShown(s: Settings) = s.quickWriteBox && s.groupBoxes >= 3 && s.scan == ScanMode.OFF
+
+        /** The boxes the 손글씨 box takes from the phrases at each level's top. */
+        fun quickWriteSpare(s: Settings) = if (quickWriteShown(s)) 1 else 0
 
         private fun painRegions(s: Settings) = PainBig.regions(s.painDevices, s.bodyMirror, s.groupBoxes)
     }

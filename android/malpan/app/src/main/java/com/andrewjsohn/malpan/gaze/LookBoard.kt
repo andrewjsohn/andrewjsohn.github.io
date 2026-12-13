@@ -260,8 +260,24 @@ class LookNav(boxes: Int, private val even: Boolean = false) {
     private var root: List<LookItem> = emptyList()
     private var stack by mutableStateOf<List<List<LookItem>>>(emptyList())
 
+    /**
+     * Boxes kept for something else at the top level of the items (not inside a box opened from it): the frequent
+     * phrases' 손글씨 box. There the items are split into [boxes] − [spare] boxes; a box opened uses them all.
+     */
+    var spare by mutableStateOf(0)
+        private set
+
     /** What is in each box now. */
-    val groups: List<List<LookItem>> get() = LookBoard.splitWithin(root, stack.lastOrNull() ?: root, boxes, even)
+    val groups: List<List<LookItem>> get() = (stack.lastOrNull() ?: root).let { g ->
+        LookBoard.splitWithin(root, g, if (stack.size <= 1) (boxes - spare).coerceAtLeast(1) else boxes, even)
+    }
+
+    /** Sets [spare] to [n]; if that changes anything, the items are shown again from the top. */
+    fun reserveTop(n: Int) {
+        if (n == spare) return
+        spare = n
+        top()
+    }
 
     /** Whether the ? and 말하기 items are on the board. */
     var showAsk = true
